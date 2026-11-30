@@ -369,3 +369,29 @@ test("Blocked review conditions prevent ledger from populating earned-income bas
   assert.equal(policyPending.canPopulatePrototypeEarnedIncomeBase, false);
   assert.equal(policyPending.requiresPolicyDecision, true);
 });
+
+
+test("Household slide layout: the 16:9 desktop slide is fitted without a visible inner scrollbar", () => {
+  const presentationSource = fs.readFileSync(
+    path.join(__dirname, "../src/presentation/PresentationV3.jsx"),
+    "utf8"
+  );
+  const shellSource = fs.readFileSync(
+    path.join(__dirname, "../src/presentation/DeckShell.jsx"),
+    "utf8"
+  );
+  const cssSource = fs.readFileSync(
+    path.join(__dirname, "../src/presentation/presentation-v3.css"),
+    "utf8"
+  );
+
+  assert.match(shellSource, /data-slide-id=\{activeSlideId\}/);
+  assert.match(presentationSource, /v3-household-layout/);
+  assert.match(presentationSource, /Record the household\. Do not infer its income\./);
+  assert.match(presentationSource, /Support &amp; vulnerability indicators/);
+  assert.match(cssSource, /\.v3-slide\[data-slide-id="household"\]\s*\{[^}]*overflow-y:\s*hidden/s);
+  assert.match(cssSource, /\.v3-deck-topbar\s*\{[^}]*flex-wrap:\s*nowrap/s);
+  assert.match(cssSource, /grid-template-rows:\s*46px minmax\(0, 1fr\) 44px/);
+  assert.match(presentationSource, /Regulation 18\(1\)–\(2\) rates\./);
+  assert.doesNotMatch(presentationSource, /Regulation 17\(1\)–\(2\)|Regulation 17\(2\), non-salaried/);
+});
