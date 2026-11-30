@@ -2013,6 +2013,16 @@
 .v3-slide[data-slide-id="scenario"] .v3-demo-kind{max-width:112px;white-space:normal;text-align:center;font-size:9px;line-height:1.35;padding:4px 7px}
 .v3-slide[data-slide-id="scenario"] .v3-scenario-seed-note{padding:12px 16px;margin-top:4px;font-size:12px;line-height:1.5}
 
+
+/* Explicit slide anchors make each composition easy to tune independently. */
+.v3-slide[data-slide-id="household"] .v3-household-layout{align-items:center}
+.v3-slide[data-slide-id="living"] .v3-two-col-grid{align-items:center}
+.v3-slide[data-slide-id="income"] .v3-ledger-wrap{margin-bottom:16px}
+.v3-slide[data-slide-id="other"] .v3-ledger-wrap{margin-top:2px}
+.v3-slide[data-slide-id="review"] .v3-review-board{align-content:center}
+.v3-slide[data-slide-id="logic"] .v3-math-ledger{align-self:stretch}
+.v3-slide[data-slide-id="methods"] .v3-method-compare{align-content:center}
+
 /* 04/05 — forms */
 .v3-two-col-grid{grid-template-columns:minmax(0,1.5fr) minmax(235px,.68fr);gap:clamp(34px,4vw,58px);align-items:center}
 .v3-form-sheet{padding:26px 30px;border:1px solid #E7E3D9;background:#FCFBF7}
