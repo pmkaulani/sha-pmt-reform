@@ -1,0 +1,371 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+import {
+  PRESETS,
+  calculateProposedModel,
+  validateAssessmentInputs
+} from "../src/lib/AlgorithmSimulation.js";
+import {
+  calculateHouseholdIncome,
+  createZeroEarnedIncomeAssessment,
+  INCOME_SOURCE_RULES,
+  DEFAULT_COMMON_ASSESSMENT_PERIOD
+} from "../src/lib/household-income.js";
+import { calculateProposedModelVersions } from "../src/lib/model-versioning.js";
+import {
+  MAIN_SLIDES,
+  APPENDIX_SLIDES,
+  ALL_DECK_SLIDES,
+  resolveDeckKeyAction
+} from "../src/presentation/presentation-slides.js";
+import {
+  SCENARIO_LEDGER_SEEDS,
+  getPresentationScenarioMeta,
+  applyPresentationScenarioSeed
+} from "../src/presentation/scenario-ledgers.js";
+import { buildReceiptViewModel } from "../src/presentation/receipt-view-model.js";
+import { formatV3TextStatement } from "../src/presentation/v3-statement-formatter.js";
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+test("Deck structure: 11 main slides + 1 appendix slide with stable IDs and presenter notes", () => {
+  assert.equal(MAIN_SLIDES.length, 11);
+  assert.equal(APPENDIX_SLIDES.length, 1);
+  assert.equal(ALL_DECK_SLIDES.length, 12);
+
+  assert.deepEqual(
+    MAIN_SLIDES.map((s) => s.id),
+    [
+      "intro",
+      "question",
+      "scenario",
+      "household",
+      "living",
+      "income",
+      "other",
+      "review",
+      "logic",
+      "methods",
+      "receipt"
+    ]
+  );
+  assert.equal(APPENDIX_SLIDES[0].id, "correction");
+  assert.equal(APPENDIX_SLIDES[0].number, "A1");
+
+  for (const slide of ALL_DECK_SLIDES) {
+    assert.ok(slide.title && slide.title.length > 0, `Slide ${slide.id} needs title`);
+    assert.ok(slide.note && slide.note.length > 20, `Slide ${slide.id} needs presenter note`);
+    assert.ok(["light", "dark"].includes(slide.theme), `Slide ${slide.id} needs valid theme`);
+  }
+});
+
+test("Deck keyboard navigation: advances, rewinds, respects Appendix boundary, and never hijacks form inputs", () => {
+  assert.deepEqual(resolveDeckKeyAction({ key: "ArrowRight", activeSlideId: "intro" }), {
+    type: "GO_MAIN",
+    index: 1,
+    slideId: "question"
+  });
+  assert.deepEqual(resolveDeckKeyAction({ key: " ", activeSlideId: "question" }), {
+    type: "GO_MAIN",
+    index: 2,
+    slideId: "scenario"
+  });
+  assert.deepEqual(resolveDeckKeyAction({ key: "PageDown", activeSlideId: "scenario" }), {
+    type: "GO_MAIN",
+    index: 3,
+    slideId: "household"
+  });
+  assert.deepEqual(resolveDeckKeyAction({ key: "ArrowLeft", activeSlideId: "question" }), {
+    type: "GO_MAIN",
+    index: 0,
+    slideId: "intro"
+  });
+  assert.deepEqual(resolveDeckKeyAction({ key: "End", activeSlideId: "intro" }), {
+    type: "GO_MAIN",
+    index: 10,
+    slideId: "receipt"
+  });
+  assert.deepEqual(resolveDeckKeyAction({ key: "Home", activeSlideId: "receipt" }), {
+    type: "GO_MAIN",
+    index: 0,
+    slideId: "intro"
+  });
+
+  // Does not jump into Appendix A1 when pressing Next on last main slide
+  assert.deepEqual(resolveDeckKeyAction({ key: "ArrowRight", activeSlideId: "receipt" }), {
+    type: "GO_MAIN",
+    index: 10,
+    slideId: "receipt"
+  });
+  // From Appendix A1, Left returns to last main slide; Right stays null
+  assert.deepEqual(resolveDeckKeyAction({ key: "ArrowLeft", activeSlideId: "correction" }), {
+    type: "GO_MAIN",
+    index: 10,
+    slideId: "receipt"
+  });
+  assert.equal(resolveDeckKeyAction({ key: "ArrowRight", activeSlideId: "correction" }), null);
+
+  // Never hijacks form inputs, buttons, contentEditable, or modifier combos
+  for (const tag of ["INPUT", "TEXTAREA", "SELECT", "BUTTON", "input", "select"]) {
+    assert.equal(
+      resolveDeckKeyAction({ key: "ArrowRight", targetTagName: tag, activeSlideId: "household" }),
+      null
+    );
+    assert.equal(
+      resolveDeckKeyAction({ key: " ", targetTagName: tag, activeSlideId: "household" }),
+      null
+    );
+    assert.equal(
+      resolveDeckKeyAction({ key: "f", targetTagName: tag, activeSlideId: "household" }),
+      null
+    );
+  }
+  assert.equal(
+    resolveDeckKeyAction({ key: " ", isContentEditable: true, activeSlideId: "household" }),
+    null
+  );
+  assert.equal(
+    resolveDeckKeyAction({ key: "ArrowRight", ctrlKey: true, activeSlideId: "intro" }),
+    null
+  );
+  assert.equal(
+    resolveDeckKeyAction({ key: "ArrowRight", altKey: true, activeSlideId: "intro" }),
+    null
+  );
+
+  // Overlays & toggles
+  assert.deepEqual(resolveDeckKeyAction({ key: "f", activeSlideId: "intro" }), {
+    type: "TOGGLE_FULLSCREEN"
+  });
+  assert.deepEqual(resolveDeckKeyAction({ key: "n", activeSlideId: "intro" }), {
+    type: "TOGGLE_NOTES"
+  });
+  assert.deepEqual(resolveDeckKeyAction({ key: "o", activeSlideId: "intro" }), {
+    type: "TOGGLE_OVERVIEW"
+  });
+  assert.deepEqual(
+    resolveDeckKeyAction({ key: "Escape", isOverviewOpen: true, activeSlideId: "intro" }),
+    { type: "CLOSE_PANELS" }
+  );
+  // Leave Escape free for native browser fullscreen exit when panels are closed
+  assert.equal(resolveDeckKeyAction({ key: "Escape", activeSlideId: "intro" }), null);
+});
+
+test("Scenario ledger seeds: all 9 presets covered, Chama vs Farmer distinguished, and structured ledgers reconcile", () => {
+  assert.equal(PRESETS.length, 9);
+
+  for (const preset of PRESETS) {
+    const seed = SCENARIO_LEDGER_SEEDS[preset.name];
+    assert.ok(seed, `Missing SCENARIO_LEDGER_SEEDS entry for '${preset.name}'`);
+    assert.equal(seed.synthetic, true);
+    assert.ok(seed.syntheticSeedNote && seed.syntheticSeedNote.length > 20);
+
+    const beforeSnapshot = JSON.stringify(preset.inputs);
+    const merged = applyPresentationScenarioSeed(preset.name, {
+      ...preset.inputs,
+      activeScenario: preset.name
+    });
+    assert.equal(JSON.stringify(preset.inputs), beforeSnapshot, "Preset fixture must stay immutable");
+
+    if (seed.demoType === "structured-ledger") {
+      assert.ok(Array.isArray(merged.incomeSources) && merged.incomeSources.length >= 1);
+      const snapshot = calculateHouseholdIncome(
+        merged.incomeSources,
+        DEFAULT_COMMON_ASSESSMENT_PERIOD
+      );
+      assert.equal(snapshot.isValid, true, `${preset.name} ledger failed validation`);
+      assert.equal(
+        snapshot.canPopulatePrototypeEarnedIncomeBase,
+        true,
+        `${preset.name} ledger cannot populate earned base`
+      );
+      assert.equal(
+        snapshot.monthlyEarnedNetKsh,
+        seed.expectedMonthlyNetKsh,
+        `${preset.name} monthly net mismatch`
+      );
+      assert.equal(
+        snapshot.annualisedEarnedNetKsh,
+        seed.expectedAnnualNetKsh,
+        `${preset.name} annual net mismatch`
+      );
+      assert.equal(
+        snapshot.monthlyEarnedNetKsh,
+        preset.inputs.monthlyNetEarnedIncome,
+        `${preset.name} ledger must agree with preset baseline net`
+      );
+
+      if (seed.isSalariedControl) {
+        assert.equal(merged.incomeSources[0].sourceType, "EMPLOYMENT_WAGES");
+        assert.equal(INCOME_SOURCE_RULES.EMPLOYMENT_WAGES.costsAllowed, false);
+      }
+    } else if (seed.demoType === "explicit-zero") {
+      assert.equal(merged.hasNoEarnedIncome, true);
+      assert.equal(merged.monthlyNetEarnedIncome, 0);
+      assert.deepEqual(merged.incomeSources, []);
+      const zeroSnapshot = createZeroEarnedIncomeAssessment(DEFAULT_COMMON_ASSESSMENT_PERIOD);
+      assert.equal(zeroSnapshot.isValid, true);
+      assert.equal(zeroSnapshot.monthlyEarnedNetKsh, 0);
+    } else if (seed.demoType === "profile-only") {
+      assert.deepEqual(
+        merged.incomeSources,
+        [],
+        `${preset.name} profile-only preset must not fabricate fake gross/cost ledgers`
+      );
+    }
+  }
+
+  // Explicitly distinguish Mama Wanjiku scenarios and Urban Middle Class salaried control
+  const chamaMeta = getPresentationScenarioMeta("Mama Wanjiku — Chama Treasurer");
+  const farmerMeta = getPresentationScenarioMeta("Mama Wanjiku");
+  const salariedMeta = getPresentationScenarioMeta("Urban Middle Class");
+  assert.notEqual(chamaMeta.displayLabel, farmerMeta.displayLabel);
+  assert.ok(chamaMeta.displayLabel.includes("Chama Treasurer"));
+  assert.ok(farmerMeta.displayLabel.includes("Subsistence Farmer"));
+  assert.ok(salariedMeta.displayLabel.includes("Salaried Control"));
+});
+
+test("Wanjiru baseline invariant & Mzee Kamau explicit-zero pathway", () => {
+  // 1. Wanjiru with experimental adjustments OFF
+  const wanjiruPreset = PRESETS.find((p) => p.name === "Wanjiru — Retail Market Trader");
+  const wanjiruSeeded = applyPresentationScenarioSeed(wanjiruPreset.name, {
+    ...wanjiruPreset.inputs,
+    activeScenario: wanjiruPreset.name
+  });
+  const wanjiruLedger = calculateHouseholdIncome(
+    wanjiruSeeded.incomeSources,
+    DEFAULT_COMMON_ASSESSMENT_PERIOD
+  );
+  assert.equal(wanjiruLedger.lines[0].totalReceivedKsh, 540000);
+  assert.equal(wanjiruLedger.lines[0].stockPurchasesKsh, 120000);
+  assert.equal(wanjiruLedger.lines[0].openingStockKsh, 15000);
+  assert.equal(wanjiruLedger.lines[0].closingStockKsh, 15000);
+  assert.equal(wanjiruLedger.lines[0].costOfGoodsSoldKsh, 120000);
+  assert.equal(wanjiruLedger.lines[0].otherOperatingCostsKsh, 60000);
+  assert.equal(wanjiruLedger.lines[0].totalReportedCostsKsh, 180000);
+  assert.equal(wanjiruLedger.annualisedEarnedNetKsh, 360000);
+
+  const versions = calculateProposedModelVersions(wanjiruSeeded, {
+    enableExperimentalPolicyAdjustments: false
+  });
+  assert.equal(versions.declaredIncome.result.adjustedGrossIncome, 360000);
+  assert.equal(versions.declaredIncome.result.monthlyContribution, 825);
+  assert.equal(versions.declaredIncome.result.minimumContributionFloorApplied, false);
+
+  // 2. Mzee Kamau explicit zero income
+  const kamauPreset = PRESETS.find((p) => p.name === "Mzee Kamau");
+  const kamauSeeded = applyPresentationScenarioSeed(kamauPreset.name, {
+    ...kamauPreset.inputs,
+    activeScenario: kamauPreset.name
+  });
+  assert.equal(validateAssessmentInputs(kamauSeeded).isValid, true);
+  const kamauRes = calculateProposedModel(kamauSeeded, {
+    enableExperimentalPolicyAdjustments: false
+  });
+  assert.equal(kamauRes.adjustedGrossIncome, 0);
+  assert.equal(kamauRes.monthlyContribution, 300);
+  assert.equal(kamauRes.minimumContributionFloorApplied, true);
+  assert.equal(kamauRes.financialAssistanceStatus, "REQUIRES_AUTHORISED_REVIEW");
+  assert.equal(kamauRes.isIndigent, null);
+});
+
+test("Timestamp integrity & no hard-coded statement date or convertDirectPresetToLedger", () => {
+  const wanjiru = PRESETS.find((p) => p.name === "Wanjiru — Retail Market Trader");
+  const snapshot = calculateHouseholdIncome(
+    wanjiru.inputs.incomeSources,
+    DEFAULT_COMMON_ASSESSMENT_PERIOD
+  );
+  const versions = calculateProposedModelVersions(wanjiru.inputs, {
+    enableExperimentalPolicyAdjustments: false
+  });
+  const baseResults = {
+    d: { ...wanjiru.inputs, activeScenario: wanjiru.name },
+    next: {
+      ...versions.declaredIncome.result,
+      modelVersion: versions.declaredIncome.id,
+      incomeAssessmentSnapshot: snapshot
+    },
+    adminParamsSnapshot: { enableExperimentalPolicyAdjustments: false },
+    auditRecord: { localAssessmentId: "LOCAL-TEST-001" }
+  };
+
+  // Without timestamp: must read "Not recorded", never hard-coded "28 November 2026"
+  const unrecordedReceipt = buildReceiptViewModel(baseResults);
+  assert.equal(unrecordedReceipt.date, "Not recorded");
+  const unrecordedText = formatV3TextStatement(baseResults, unrecordedReceipt);
+  assert.ok(unrecordedText.includes("Assessment Date: Not recorded"));
+  assert.equal(unrecordedText.includes("28 November 2026"), false);
+
+  // With valid ISO timestamp: formats dynamically
+  const datedResults = { ...baseResults, calculatedAt: "2026-04-15T10:30:00.000Z" };
+  const datedReceipt = buildReceiptViewModel(datedResults);
+  assert.equal(datedReceipt.date, "15 April 2026");
+  const datedText = formatV3TextStatement(datedResults, datedReceipt);
+  assert.ok(datedText.includes("Assessment Date: 15 April 2026"));
+
+  // Check source files no longer contain forbidden anti-patterns
+  const presentationSource = fs.readFileSync(
+    path.resolve(__dirname, "../src/presentation/PresentationV3.jsx"),
+    "utf8"
+  );
+  assert.equal(
+    presentationSource.includes("convertDirectPresetToLedger"),
+    false,
+    "convertDirectPresetToLedger must be removed"
+  );
+  assert.equal(
+    presentationSource.includes("28 November 2026"),
+    false,
+    "Literal statement date must be removed"
+  );
+  assert.equal(
+    presentationSource.includes("v3-rail"),
+    false,
+    "Permanent left rail sidebar must be removed from PresentationV3"
+  );
+
+  // Check App.jsx sets calculatedAt, applies presentation seeds, and invalidates stale results on change
+  const appSource = fs.readFileSync(path.resolve(__dirname, "../src/App.jsx"), "utf8");
+  assert.match(appSource, /calculatedAt:\s*new Date\(\)\.toISOString\(\)/);
+  assert.match(appSource, /applyPresentationScenarioSeed/);
+  assert.match(appSource, /const loadScenario[\s\S]*?setResults\(null\)/);
+  assert.match(appSource, /const upd=[\s\S]*?setResults\(null\)/);
+});
+
+test("Blocked review conditions prevent ledger from populating earned-income base", () => {
+  // Short observation window (< 3 months) must block calculation
+  const shortSource = calculateHouseholdIncome(
+    [
+      {
+        id: "src-short",
+        sourceType: "SELF_EMPLOYMENT",
+        amountReceivedKsh: 20000,
+        directCostsKsh: 5000,
+        monthsObserved: 2
+      }
+    ],
+    DEFAULT_COMMON_ASSESSMENT_PERIOD
+  );
+  assert.equal(shortSource.canPopulatePrototypeEarnedIncomeBase, false);
+  assert.equal(shortSource.requiresManualReview, true);
+
+  // Unresolved policy review transfer must block base population pending policy decision
+  const policyPending = calculateHouseholdIncome(
+    [
+      {
+        id: "src-remit",
+        sourceType: "REMITTANCES",
+        amountReceivedKsh: 60000,
+        monthsObserved: 12
+      }
+    ],
+    DEFAULT_COMMON_ASSESSMENT_PERIOD
+  );
+  assert.equal(policyPending.canPopulatePrototypeEarnedIncomeBase, false);
+  assert.equal(policyPending.requiresPolicyDecision, true);
+});

@@ -9,6 +9,7 @@ import { calculateProposedModelVersions } from "./lib/model-versioning.js";
 import ModelVersionsTab from "./ModelVersionsTab.jsx";
 import DemoCalculationReceipt from "./DemoCalculationReceipt.jsx";
 import PresentationV3 from "./presentation/PresentationV3.jsx";
+import { applyPresentationScenarioSeed } from "./presentation/scenario-ledgers.js";
 import { logger } from "./lib/Logger.js";
 import AppealPreparationTab from "./AppealPreparationTab.jsx";
 import ContributionStatementTab from "./ContributionStatementTab.jsx";
@@ -2578,11 +2579,13 @@ const DEFAULT_SCENARIO = "Wanjiru — Retail Market Trader";
 export default function SHADemo() {
   const [hasAcknowledgedDemo, setHasAcknowledgedDemo] = useState(true);
   const [viewMode, setViewMode] = useState("guided");
-  const [inputs, setInputs] = useState(() => ({
-    ...DEFAULTS,
-    ...(SCENARIOS[DEFAULT_SCENARIO]?.d || {}),
-    activeScenario: DEFAULT_SCENARIO
-  }));
+  const [inputs, setInputs] = useState(() =>
+    applyPresentationScenarioSeed(DEFAULT_SCENARIO, {
+      ...DEFAULTS,
+      ...(SCENARIOS[DEFAULT_SCENARIO]?.d || {}),
+      activeScenario: DEFAULT_SCENARIO
+    })
+  );
   const [step,setStep]=useState(0);
   const [results,setResults]=useState(null);
   const [activeTab,setActiveTab]=useState("comparison");
@@ -2647,7 +2650,8 @@ export default function SHADemo() {
 
   const loadScenario=(name)=>{
     setActiveScenario(name);
-    setInputs({...DEFAULTS, ...SCENARIOS[name].d, activeScenario: name});
+    const base = { ...DEFAULTS, ...SCENARIOS[name].d, activeScenario: name };
+    setInputs(applyPresentationScenarioSeed(name, base));
     setHasAcknowledgedDemo(true);
     setFormError(null);
     setDemoPaymentEntries([]);
@@ -2903,7 +2907,8 @@ export default function SHADemo() {
         sectorAnalysis: sectorAnalysis,
         fairnessMetrics: fairnessMetrics,
         modelOutputDifference: modelOutputDifference,
-        auditRecord
+        auditRecord,
+        calculatedAt: new Date().toISOString()
       });
       setClassifying(false);
       setActiveTab("receipt");
@@ -2934,14 +2939,15 @@ export default function SHADemo() {
   return (
     <>
       <link rel="preconnect" href="https://fonts.googleapis.com"/>
-      <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet"/>
+      <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous"/>
+      <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=DM+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400;6..72,500;6..72,600&display=swap" rel="stylesheet"/>
       <style>{`
         ${viewMode === "workspace" ? `
         *{box-sizing:border-box;margin:0;padding:0;}
         select,input,button{font-family:'Inter',sans-serif;}
         select option{background:${S.surface};color:${S.text};}
         ` : ""}
-        body{margin:0;background:${viewMode === "guided" ? "#f4f2ec" : S.bg};font-family:'Inter',sans-serif;-webkit-font-smoothing:antialiased;}
+        body{margin:0;background:${viewMode === "guided" ? "#E6E5DE" : S.bg};font-family:'Inter',sans-serif;-webkit-font-smoothing:antialiased;}
         ::-webkit-scrollbar{width:8px;height:8px;}
         ::-webkit-scrollbar-track{background:transparent;}
         ::-webkit-scrollbar-thumb{background:${S.borderUp};border-radius:4px;}
@@ -3044,7 +3050,7 @@ export default function SHADemo() {
       `}</style>
 
 
-      <div style={{background:viewMode === "guided" ? "#f4f2ec" : S.bg,color:S.text,minHeight:"100vh"}} role="application" aria-label="SHA Algorithm Reform Assessment Tool">
+      <div style={{background:viewMode === "guided" ? "#E6E5DE" : S.bg,color:S.text,minHeight:"100vh"}} role="application" aria-label="SHA Algorithm Reform Assessment Tool">
         <a href="#main-content" style={{position:'absolute',left:'-9999px',top:'auto',width:'1px',height:'1px',overflow:'hidden',zIndex:999}} onFocus={e=>{e.target.style.left='10px';e.target.style.width='auto';e.target.style.height='auto';}} onBlur={e=>{e.target.style.left='-9999px';}}>Skip to main content</a>
 
         {/* Header (Workspace mode only; PresentationV3 renders its own header) */}
