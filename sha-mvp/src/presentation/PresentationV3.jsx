@@ -106,6 +106,7 @@ export default function PresentationV3({
   const [screen, setScreen] = useState("intro");
   const [statementTableView, setStatementTableView] = useState(false);
   const [copiedStatement, setCopiedStatement] = useState(false);
+  const [showFullStatement, setShowFullStatement] = useState(false);
 
   // Presenter overlay state
   const [showDeckNotes, setShowDeckNotes] = useState(false);
@@ -257,6 +258,16 @@ export default function PresentationV3({
     if (!results || !receipt) return "";
     return formatV3TextStatement(results, receipt);
   }, [results, receipt]);
+
+  // Project an excerpt on the slide; keep the complete statement in a document viewer.
+  const statementPreviewText = useMemo(() => {
+    if (!monospacedStatementText) return "";
+    return monospacedStatementText.split(/\r?\n/).slice(0, 18).join("\n");
+  }, [monospacedStatementText]);
+
+  useEffect(() => {
+    setShowFullStatement(false);
+  }, [activeScenario]);
 
   // Reset Appendix A1 correction defaults when results update
   useEffect(() => {
@@ -1119,9 +1130,9 @@ export default function PresentationV3({
                 <div className="v3-note-label">PMTI vs Declared-Income treatment</div>
                 <h4>A stone house or smartphone is not liquid earnings.</h4>
                 <p>
-                  Proxy instruments score walls, electricity, or inherited plots directly into an
-                  income estimate. This prototype logs living circumstances transparently so a
-                  reviewer can inspect them without treating illiquid capital as monthly cash.
+                  Some proxy instruments use housing and service characteristics in statistical prediction.
+                  This prototype records living circumstances separately from declared cash earnings,
+                  so they remain visible for review without being treated as monthly cash income.
                 </p>
                 <div className="v3-mini-rule" />
                 <div className="v3-note-label">Recorded summary</div>
@@ -1176,7 +1187,7 @@ export default function PresentationV3({
               <span>
                 <strong>Household declares zero earned income</strong> — keeps any inactive draft
                 records auditable while evaluating explicit zero active earnings under Regulation
-                17(2).
+                18(2).
               </span>
             </label>
 
@@ -1187,7 +1198,7 @@ export default function PresentationV3({
                   Earned-income base is explicitly KSh 0/month. Under Regulation 18(2), non-salaried
                   households default to the KSh 300/month minimum contribution. Paying KSh 300/month
                   does <strong>not</strong> constitute an approval for financial assistance under
-                  Regulation 18.
+                  Regulation 19.
                 </p>
               </div>
             ) : earnedEntries.length > 0 ? (
@@ -2043,13 +2054,13 @@ export default function PresentationV3({
                       <strong>{formatKsh(receipt.reconciliation.adjustedGrossIncomeKsh)}</strong>
                     </div>
                     <div>
-                      <span>Rate (Reg. 17(1))</span>
+                      <span>Rate (Reg. 18(1))</span>
                       <strong>
                         2.75% → {formatKsh(receipt.contribution.annualContributionAtRate)}/yr
                       </strong>
                     </div>
                     <div>
-                      <span>KSh 300 Floor (Reg. 17(2))</span>
+                      <span>KSh 300 Floor (Reg. 18(2))</span>
                       <strong>
                         {receipt.contribution.minimumContributionFloorApplied
                           ? "Applied (below KSh 300)"
@@ -2217,217 +2228,64 @@ export default function PresentationV3({
             SLIDE 11 · ITEMISED CONTRIBUTION STATEMENT
            ════════════════════════════════════════════════════════════════ */}
         {screen === "receipt" && (
-          <div className="v3-slide-body" id="v3-receipt">
+          <div className="v3-slide-body v3-receipt-slide" id="v3-receipt">
             {!results?.next || !receipt ? (
               renderCalculationGate("Itemised statement")
             ) : (
               <>
-                <div className="v3-receipt-toolbar v3-no-print">
+                <div className="v3-slide-header">
                   <div>
                     <div className="v3-slide-eyebrow">11 / Itemised member contribution statement</div>
-                    <div className="hint">
-                      Bound to snapshot {receipt.reference} · Assessed: {receipt.date} ·{" "}
-                      {receipt.model.version}
-                    </div>
+                    <h1 className="v3-slide-title">A calculation you can inspect, line by line.</h1>
+                    <p className="v3-slide-copy v3-receipt-slide-copy">
+                      {receipt.reference} · {receipt.date} · {receipt.model.version}
+                    </p>
                   </div>
-                  <div className="v3-receipt-btn-group">
-                    <button
-                      type="button"
-                      className="v3-btn-white"
-                      onClick={() => setStatementTableView((prev) => !prev)}
-                    >
-                      {statementTableView ? "Monospaced statement" : "Table layout"}
+                  <span className="v3-case-chip">Not an official SHA payment receipt</span>
+                </div>
+                <div className="v3-receipt-slide-main">
+                  <section className="v3-receipt-slide-result">
+                    <div className="v3-receipt-slide-result-label">Illustrative monthly contribution</div>
+                    <div className="v3-receipt-slide-result-amount">
+                      {formatKsh(receipt.contribution.finalMonthlyEquivalent)}<small>/ month</small>
+                    </div>
+                    <div className="v3-receipt-slide-result-note">
+                      Payment initiated: NO · Amount actually paid: KSh 0.00
+                    </div>
+                  </section>
+                  <section className="v3-receipt-slide-breakdown" aria-label="Statement calculation summary">
+                    <div className="v3-receipt-slide-breakdown-head"><span>Statement summary</span><span>All amounts KSh</span></div>
+                    <div className="v3-receipt-slide-metric"><span>Gross earned receipts</span><strong>{formatKsh(receipt.totals.totalGrossAnnualKsh)}</strong></div>
+                    <div className="v3-receipt-slide-metric"><span>Reported operating costs</span><strong>({formatKsh(receipt.totals.totalExpensesAnnualKsh)})</strong></div>
+                    <div className="v3-receipt-slide-metric"><span>Annualised net earned-income base</span><strong>{formatKsh(receipt.reconciliation.annualNetEarnedBase)}</strong></div>
+                    <div className="v3-receipt-slide-metric"><span>Adjusted Gross Income</span><strong>{formatKsh(receipt.reconciliation.adjustedGrossIncomeKsh)}</strong></div>
+                    <div className="v3-receipt-slide-metric"><span>Contribution rate · Regulation 18(1)</span><strong>2.75%</strong></div>
+                    <div className="v3-receipt-slide-metric final">
+                      <span>Minimum floor · Regulation 18(2)</span>
+                      <strong>KSh 300 · {receipt.contribution.minimumContributionFloorApplied ? "Applied" : "Not applied"}</strong>
+                    </div>
+                  </section>
+                </div>
+                <div className="v3-receipt-preview">
+                  <div className="v3-receipt-preview-head">
+                    <div><strong>Itemised statement preview</strong><span>Fixed-width · Numbered sections · Reconciled amounts</span></div>
+                    <button type="button" className="v3-btn-white primary" onClick={() => { setStatementTableView(false); setShowFullStatement(true); }}>
+                      Open full statement ↗
                     </button>
-                    <button type="button" className="v3-btn-white" onClick={() => window.print()}>
-                      Print statement
-                    </button>
-                    <button
-                      type="button"
-                      className="v3-btn-white primary"
-                      onClick={handleCopyStatement}
-                    >
-                      {copiedStatement ? "Copied" : "Copy statement"}
-                    </button>
-                    <button
-                      type="button"
-                      className="v3-btn-white"
-                      onClick={() => navigate("correction")}
-                    >
-                      Appendix A1: Correction →
-                    </button>
+                  </div>
+                  <pre>{statementPreviewText}</pre>
+                </div>
+                <div className="v3-slide-actions">
+                  <button type="button" className="v3-btn" onClick={() => navigate("methods")}>← Method comparison</button>
+                  <div className="v3-receipt-slide-actions-right">
+                    <button type="button" className="v3-btn" onClick={() => { setStatementTableView(true); setShowFullStatement(true); }}>Open table layout</button>
+                    <button type="button" className="v3-btn primary" onClick={() => { setStatementTableView(false); setShowFullStatement(true); }}>Review &amp; print statement →</button>
                   </div>
                 </div>
-
-                {!statementTableView ? (
-                  <div className="v3-receipt-ascii">
-                    <pre>{monospacedStatementText}</pre>
-                  </div>
-                ) : (
-                  <article className="v3-receipt-paper">
-                    <div className="v3-receipt-topline">
-                      <div>
-                        <div className="v3-receipt-brand">Independent SHA Research Evaluation</div>
-                        <div style={{ fontSize: 10, color: "#647287", marginTop: 3 }}>
-                          Synthetic research demonstration · Not an official SHA assessment
-                        </div>
-                      </div>
-                      <div className="v3-receipt-class">
-                        NOT AN OFFICIAL SHA
-                        <br />
-                        ASSESSMENT OR PAYMENT DEMAND
-                      </div>
-                    </div>
-
-                    <div className="v3-receipt-title">
-                      <h2>SOCIAL HEALTH AUTHORITY — RESEARCH EVALUATION</h2>
-                      <div className="swahili">Taarifa ya Michango ya Mwanachama</div>
-                      <div className="english">
-                        Itemised Statement · {receipt.model.version}
-                        {receipt.model.ledgerVersion ? ` (${receipt.model.ledgerVersion})` : ""}
-                      </div>
-                    </div>
-
-                    <div className="v3-receipt-meta-grid">
-                      <div className="v3-receipt-meta-item">
-                        <label>Session reference</label>
-                        <b>{receipt.reference}</b>
-                      </div>
-                      <div className="v3-receipt-meta-item">
-                        <label>Assessment date</label>
-                        <b>{receipt.date}</b>
-                      </div>
-                      <div className="v3-receipt-meta-item">
-                        <label>County</label>
-                        <b>{receipt.household.county || "Not recorded"}</b>
-                      </div>
-                      <div className="v3-receipt-meta-item">
-                        <label>Household size</label>
-                        <b>{receipt.household.size ?? "—"} members</b>
-                      </div>
-                    </div>
-
-                    <div className="v3-receipt-decision">
-                      <div>
-                        <div className="label">Calculated prototype contribution</div>
-                        <div className="amount">
-                          {formatKsh(receipt.contribution.finalMonthlyEquivalent)} <small>/ month</small>
-                        </div>
-                      </div>
-                      <div className="basis">
-                        Annual: {formatKsh(receipt.contribution.illustrativeAnnualEquivalent)}
-                        <br />
-                        Rate: 2.75% (Reg. 17(1)) · Floor: KSh 300{" "}
-                        {receipt.contribution.minimumContributionFloorApplied ? "(Applied)" : "(Not applied)"}
-                      </div>
-                    </div>
-
-                    <section className="v3-receipt-section-doc">
-                      <h3>02 · Declared earned income calculation</h3>
-                      <table className="v3-receipt-table">
-                        <thead>
-                          <tr>
-                            <th>Description</th>
-                            <th className="num">Monthly avg</th>
-                            <th className="num">12-month total</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {receipt.incomeLines.length > 0 ? (
-                            receipt.incomeLines.map((line, i) => (
-                              <React.Fragment key={line.sourceId || i}>
-                                <tr>
-                                  <td>{line.label} — gross receipts</td>
-                                  <td className="num">
-                                    {moneyNum(line.grossReceivedKsh / (line.observationMonths || 12))}
-                                  </td>
-                                  <td className="num">{moneyNum(line.grossReceivedKsh)}</td>
-                                </tr>
-                                {line.costsKsh > 0 && (
-                                  <tr>
-                                    <td>Total reported costs (COGS &amp; operating)</td>
-                                    <td className="num">
-                                      ({moneyNum(line.costsKsh / (line.observationMonths || 12))})
-                                    </td>
-                                    <td className="num">({moneyNum(line.costsKsh)})</td>
-                                  </tr>
-                                )}
-                                <tr className="final">
-                                  <td>NET EARNED INCOME ({line.label})</td>
-                                  <td className="num">{moneyNum(line.monthlyNetKsh)}</td>
-                                  <td className="num">{moneyNum(line.netForObservationPeriodKsh)}</td>
-                                </tr>
-                              </React.Fragment>
-                            ))
-                          ) : (
-                            <tr className="final">
-                              <td>
-                                {results.d?.hasNoEarnedIncome
-                                  ? "Explicit zero earned income"
-                                  : "Profile-only synthetic baseline"}
-                              </td>
-                              <td className="num">{moneyNum(receipt.monthlyNetIncomeKsh)}</td>
-                              <td className="num">{moneyNum(receipt.annualIncomeBaseKsh)}</td>
-                            </tr>
-                          )}
-                        </tbody>
-                      </table>
-                    </section>
-
-                    <div className="v3-receipt-bottom-grid">
-                      <section className="v3-receipt-section-doc" style={{ borderBottom: 0 }}>
-                        <h3>06 &amp; 07 · AGI &amp; statutory contribution</h3>
-                        <table className="v3-receipt-table">
-                          <tbody>
-                            <tr>
-                              <td>Annualised base (A)</td>
-                              <td className="num">{formatKsh(receipt.reconciliation.annualNetEarnedBase)}</td>
-                            </tr>
-                            <tr>
-                              <td>Post-base adjustments (B)</td>
-                              <td className="num">({formatKsh(receipt.totalAdjustmentsKsh)})</td>
-                            </tr>
-                            <tr className="total">
-                              <td>Adjusted Gross Income (AGI)</td>
-                              <td className="num">{formatKsh(receipt.reconciliation.adjustedGrossIncomeKsh)}</td>
-                            </tr>
-                            <tr className="final">
-                              <td>Monthly contribution</td>
-                              <td className="num">{formatKsh(receipt.contribution.finalMonthlyEquivalent)}</td>
-                            </tr>
-                          </tbody>
-                        </table>
-                      </section>
-                      <section className="v3-receipt-section-doc" style={{ borderBottom: 0 }}>
-                        <h3>09 · Payment status — Not a payment receipt</h3>
-                        <table className="v3-receipt-table">
-                          <tbody>
-                            <tr>
-                              <td>Calculated monthly amount</td>
-                              <td className="num">{formatKsh(receipt.contribution.finalMonthlyEquivalent)}</td>
-                            </tr>
-                            <tr>
-                              <td>Payment initiated</td>
-                              <td>NO</td>
-                            </tr>
-                            <tr className="total">
-                              <td>Amount actually paid</td>
-                              <td className="num">KSh 0.00</td>
-                            </tr>
-                          </tbody>
-                        </table>
-                      </section>
-                    </div>
-
-                    <div className="v3-receipt-disclosure">
-                      <strong>PROTOTYPE AND LEGAL DISCLOSURE.</strong> {receipt.disclaimer}
-                    </div>
-                  </article>
-                )}
               </>
             )}
           </div>
         )}
-
         {/* ════════════════════════════════════════════════════════════════
             APPENDIX A1 · CORRECTION HISTORY & AUDIT TRAIL
            ════════════════════════════════════════════════════════════════ */}
@@ -2637,7 +2495,187 @@ export default function PresentationV3({
           </div>
         )}
       </DeckShell>
+      {showFullStatement && results?.next && receipt && (
+        <div className="v3-statement-dialog v3-no-print" role="dialog" aria-modal="true" aria-label="Complete itemised member contribution statement" tabIndex={-1}
+          onKeyDown={(event) => { event.stopPropagation(); if (event.key === "Escape") setShowFullStatement(false); }}>
+          <header className="v3-statement-dialog-toolbar">
+            <div><span className="v3-slide-eyebrow">Complete statement · {receipt.reference}</span><strong>{headName} · {receipt.date}</strong></div>
+            <div className="v3-statement-dialog-actions">
+              <button type="button" className="v3-btn-white" onClick={() => setStatementTableView((current) => !current)}>
+                {statementTableView ? "Monospaced statement" : "Table layout"}
+              </button>
+              <button type="button" className="v3-btn-white" onClick={handleCopyStatement}>{copiedStatement ? "Copied" : "Copy statement"}</button>
+              <button type="button" className="v3-btn-white primary" onClick={() => window.print()}>Print / Save PDF</button>
+              <button type="button" className="v3-btn-white" onClick={() => setShowFullStatement(false)} aria-label="Close full statement">Close ✕</button>
+            </div>
+          </header>
+          <div className="v3-statement-document">
+            {!statementTableView ? (
+              <div className="v3-receipt-ascii v3-statement-ascii"><pre>{monospacedStatementText}</pre></div>
+            ) : (
+              <article className="v3-receipt-paper">
+                    <div className="v3-receipt-topline">
+                      <div>
+                        <div className="v3-receipt-brand">Independent SHA Research Evaluation</div>
+                        <div style={{ fontSize: 10, color: "#647287", marginTop: 3 }}>
+                          Synthetic research demonstration · Not an official SHA assessment
+                        </div>
+                      </div>
+                      <div className="v3-receipt-class">
+                        NOT AN OFFICIAL SHA
+                        <br />
+                        ASSESSMENT OR PAYMENT DEMAND
+                      </div>
+                    </div>
 
+                    <div className="v3-receipt-title">
+                      <h2>SOCIAL HEALTH AUTHORITY — RESEARCH EVALUATION</h2>
+                      <div className="swahili">Taarifa ya Michango ya Mwanachama</div>
+                      <div className="english">
+                        Itemised Statement · {receipt.model.version}
+                        {receipt.model.ledgerVersion ? ` (${receipt.model.ledgerVersion})` : ""}
+                      </div>
+                    </div>
+
+                    <div className="v3-receipt-meta-grid">
+                      <div className="v3-receipt-meta-item">
+                        <label>Session reference</label>
+                        <b>{receipt.reference}</b>
+                      </div>
+                      <div className="v3-receipt-meta-item">
+                        <label>Assessment date</label>
+                        <b>{receipt.date}</b>
+                      </div>
+                      <div className="v3-receipt-meta-item">
+                        <label>County</label>
+                        <b>{receipt.household.county || "Not recorded"}</b>
+                      </div>
+                      <div className="v3-receipt-meta-item">
+                        <label>Household size</label>
+                        <b>{receipt.household.size ?? "—"} members</b>
+                      </div>
+                    </div>
+
+                    <div className="v3-receipt-decision">
+                      <div>
+                        <div className="label">Calculated prototype contribution</div>
+                        <div className="amount">
+                          {formatKsh(receipt.contribution.finalMonthlyEquivalent)} <small>/ month</small>
+                        </div>
+                      </div>
+                      <div className="basis">
+                        Annual: {formatKsh(receipt.contribution.illustrativeAnnualEquivalent)}
+                        <br />
+                        Rate: 2.75% (Reg. 18(1)) · Floor: KSh 300{" "}
+                        {receipt.contribution.minimumContributionFloorApplied ? "(Applied)" : "(Not applied)"}
+                      </div>
+                    </div>
+
+                    <section className="v3-receipt-section-doc">
+                      <h3>02 · Declared earned income calculation</h3>
+                      <table className="v3-receipt-table">
+                        <thead>
+                          <tr>
+                            <th>Description</th>
+                            <th className="num">Monthly avg</th>
+                            <th className="num">12-month total</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {receipt.incomeLines.length > 0 ? (
+                            receipt.incomeLines.map((line, i) => (
+                              <React.Fragment key={line.sourceId || i}>
+                                <tr>
+                                  <td>{line.label} — gross receipts</td>
+                                  <td className="num">
+                                    {moneyNum(line.grossReceivedKsh / (line.observationMonths || 12))}
+                                  </td>
+                                  <td className="num">{moneyNum(line.grossReceivedKsh)}</td>
+                                </tr>
+                                {line.costsKsh > 0 && (
+                                  <tr>
+                                    <td>Total reported costs (COGS &amp; operating)</td>
+                                    <td className="num">
+                                      ({moneyNum(line.costsKsh / (line.observationMonths || 12))})
+                                    </td>
+                                    <td className="num">({moneyNum(line.costsKsh)})</td>
+                                  </tr>
+                                )}
+                                <tr className="final">
+                                  <td>NET EARNED INCOME ({line.label})</td>
+                                  <td className="num">{moneyNum(line.monthlyNetKsh)}</td>
+                                  <td className="num">{moneyNum(line.netForObservationPeriodKsh)}</td>
+                                </tr>
+                              </React.Fragment>
+                            ))
+                          ) : (
+                            <tr className="final">
+                              <td>
+                                {results.d?.hasNoEarnedIncome
+                                  ? "Explicit zero earned income"
+                                  : "Profile-only synthetic baseline"}
+                              </td>
+                              <td className="num">{moneyNum(receipt.monthlyNetIncomeKsh)}</td>
+                              <td className="num">{moneyNum(receipt.annualIncomeBaseKsh)}</td>
+                            </tr>
+                          )}
+                        </tbody>
+                      </table>
+                    </section>
+
+                    <div className="v3-receipt-bottom-grid">
+                      <section className="v3-receipt-section-doc" style={{ borderBottom: 0 }}>
+                        <h3>06 &amp; 07 · AGI &amp; statutory contribution</h3>
+                        <table className="v3-receipt-table">
+                          <tbody>
+                            <tr>
+                              <td>Annualised base (A)</td>
+                              <td className="num">{formatKsh(receipt.reconciliation.annualNetEarnedBase)}</td>
+                            </tr>
+                            <tr>
+                              <td>Post-base adjustments (B)</td>
+                              <td className="num">({formatKsh(receipt.totalAdjustmentsKsh)})</td>
+                            </tr>
+                            <tr className="total">
+                              <td>Adjusted Gross Income (AGI)</td>
+                              <td className="num">{formatKsh(receipt.reconciliation.adjustedGrossIncomeKsh)}</td>
+                            </tr>
+                            <tr className="final">
+                              <td>Monthly contribution</td>
+                              <td className="num">{formatKsh(receipt.contribution.finalMonthlyEquivalent)}</td>
+                            </tr>
+                          </tbody>
+                        </table>
+                      </section>
+                      <section className="v3-receipt-section-doc" style={{ borderBottom: 0 }}>
+                        <h3>09 · Payment status — Not a payment receipt</h3>
+                        <table className="v3-receipt-table">
+                          <tbody>
+                            <tr>
+                              <td>Calculated monthly amount</td>
+                              <td className="num">{formatKsh(receipt.contribution.finalMonthlyEquivalent)}</td>
+                            </tr>
+                            <tr>
+                              <td>Payment initiated</td>
+                              <td>NO</td>
+                            </tr>
+                            <tr className="total">
+                              <td>Amount actually paid</td>
+                              <td className="num">KSh 0.00</td>
+                            </tr>
+                          </tbody>
+                        </table>
+                      </section>
+                    </div>
+
+                    <div className="v3-receipt-disclosure">
+                      <strong>PROTOTYPE AND LEGAL DISCLOSURE.</strong> {receipt.disclaimer}
+                    </div>
+                  </article>
+            )}
+          </div>
+        </div>
+      )}
       {showDeckOverview && (
         <SlideOverview
           activeSlideId={screen}
