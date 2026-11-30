@@ -1939,3 +1939,331 @@
     page-break-inside: avoid;
   }
 }
+
+
+/* ==========================================================================
+   PRESENTATION FIT PASS — Dec 2026
+   Keep the deck chrome inside the viewport and make the household slide fit
+   the 16:9 stage without an internal scrollbar at standard laptop/projector sizes.
+   ========================================================================== */
+.v3-root {
+  width: 100%;
+  height: 100dvh;
+  min-height: 100dvh;
+  overflow: hidden;
+}
+
+.v3-deck-shell {
+  width: 100%;
+  height: 100dvh;
+  min-height: 600px;
+  max-height: 100dvh;
+  grid-template-rows: 46px minmax(0, 1fr) 44px;
+  gap: 8px;
+  padding: 8px 22px;
+  overflow: hidden;
+}
+
+.v3-deck-topbar {
+  height: 46px;
+  min-height: 46px;
+  flex-wrap: nowrap;
+  gap: 12px;
+  overflow: visible;
+}
+
+.v3-deck-top-left {
+  flex: 1 1 auto;
+  min-width: 0;
+  gap: 9px;
+}
+
+.v3-deck-brand-title {
+  font-size: 15px;
+  flex: 0 0 auto;
+}
+
+.v3-deck-synthetic-badge {
+  font-size: 10px;
+  padding: 4px 8px;
+}
+
+.v3-deck-top-right {
+  flex: 0 0 auto;
+  min-width: 0;
+  flex-wrap: nowrap;
+  gap: 6px;
+}
+
+.v3-deck-select {
+  width: 230px;
+  max-width: 230px;
+  min-width: 170px;
+  flex: 0 1 230px;
+}
+
+.v3-deck-tool-btn,
+.v3-deck-exit-btn {
+  padding-inline: 9px;
+  font-size: 11px;
+  flex: 0 0 auto;
+}
+
+.v3-slide-stage {
+  width: min(100%, 1540px, calc((100dvh - 122px) * 16 / 9));
+  max-height: calc(100dvh - 122px);
+  aspect-ratio: 16 / 9;
+  justify-self: center;
+  align-self: center;
+}
+
+.v3-slide {
+  padding: clamp(20px, 2.4vh, 32px) clamp(24px, 4vw, 64px);
+  scrollbar-width: none;
+  overscroll-behavior: contain;
+}
+
+.v3-slide::-webkit-scrollbar {
+  display: none;
+}
+
+.v3-slide-body {
+  gap: clamp(9px, 1.1vh, 14px);
+}
+
+/* Household profile: reduce duplicated narrative and keep every input/action visible. */
+.v3-slide[data-slide-id="household"] {
+  overflow-y: hidden;
+  padding-top: 18px;
+  padding-bottom: 18px;
+}
+
+.v3-slide[data-slide-id="household"] .v3-slide-body {
+  height: 100%;
+  min-height: 0;
+  gap: 9px;
+}
+
+.v3-slide[data-slide-id="household"] .v3-slide-header {
+  flex: 0 0 auto;
+  padding-bottom: 9px;
+  align-items: flex-end;
+}
+
+.v3-slide[data-slide-id="household"] .v3-slide-title {
+  margin-top: 5px;
+  font-size: clamp(30px, 2.45vw, 40px);
+}
+
+.v3-slide[data-slide-id="household"] .v3-case-chip {
+  padding: 5px 8px;
+  font-size: 10px;
+}
+
+.v3-slide[data-slide-id="household"] .v3-household-layout {
+  flex: 1 1 auto;
+  min-height: 0;
+  grid-template-columns: minmax(0, 1.55fr) minmax(230px, 0.72fr);
+  gap: clamp(16px, 2vw, 26px);
+  align-items: center;
+}
+
+.v3-slide[data-slide-id="household"] .v3-household-form {
+  padding: 13px 16px;
+  align-self: center;
+}
+
+.v3-slide[data-slide-id="household"] .v3-form-section + .v3-form-section {
+  margin-top: 10px;
+  padding-top: 10px;
+}
+
+.v3-slide[data-slide-id="household"] .v3-form-section-title {
+  margin-bottom: 8px;
+}
+
+.v3-slide[data-slide-id="household"] .v3-form-section-title strong {
+  font-size: 12px;
+}
+
+.v3-slide[data-slide-id="household"] .v3-form-section-title span {
+  font-size: 10px;
+}
+
+.v3-slide[data-slide-id="household"] .v3-form-grid {
+  gap: 8px 13px;
+}
+
+.v3-slide[data-slide-id="household"] .v3-field label {
+  font-size: 12px;
+  margin-bottom: 3px;
+}
+
+.v3-slide[data-slide-id="household"] .v3-field input,
+.v3-slide[data-slide-id="household"] .v3-field select {
+  height: 34px;
+  padding-inline: 9px;
+  font-size: 13px;
+}
+
+.v3-slide[data-slide-id="household"] .v3-household-note {
+  max-width: 300px;
+  padding: 2px 0 2px 16px;
+  align-self: center;
+}
+
+.v3-slide[data-slide-id="household"] .v3-household-note .v3-note-label {
+  font-size: 10px;
+}
+
+.v3-slide[data-slide-id="household"] .v3-household-note h4 {
+  max-width: 270px;
+  margin: 7px 0;
+  font-size: 20px;
+  line-height: 1.14;
+}
+
+.v3-slide[data-slide-id="household"] .v3-household-note p {
+  font-size: 12px;
+  line-height: 1.42;
+}
+
+.v3-household-summary {
+  margin-top: 12px;
+  border-top: 1px solid var(--sha-line);
+}
+
+.v3-household-summary-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--sha-line-soft);
+  font-size: 11px;
+}
+
+.v3-household-summary-row span {
+  color: var(--sha-muted);
+}
+
+.v3-household-summary-row strong {
+  color: var(--sha-ink);
+  text-align: right;
+  font-weight: 650;
+}
+
+.v3-slide[data-slide-id="household"] .v3-slide-actions {
+  flex: 0 0 auto;
+  margin-top: 0;
+  padding-top: 8px;
+}
+
+/* Short laptop displays: retain the 16:9 composition and tighten only the household slide. */
+@media (max-height: 760px) and (min-width: 901px) {
+  .v3-deck-shell {
+    grid-template-rows: 42px minmax(0, 1fr) 42px;
+    gap: 6px;
+    padding: 6px 18px;
+  }
+  .v3-deck-topbar {
+    height: 42px;
+    min-height: 42px;
+  }
+  .v3-slide-stage {
+    width: min(100%, 1540px, calc((100dvh - 108px) * 16 / 9));
+    max-height: calc(100dvh - 108px);
+  }
+  .v3-slide[data-slide-id="household"] {
+    padding-top: 13px;
+    padding-bottom: 13px;
+  }
+  .v3-slide[data-slide-id="household"] .v3-slide-body {
+    gap: 7px;
+  }
+  .v3-slide[data-slide-id="household"] .v3-household-form {
+    padding: 10px 13px;
+  }
+  .v3-slide[data-slide-id="household"] .v3-form-section + .v3-form-section {
+    margin-top: 7px;
+    padding-top: 7px;
+  }
+  .v3-slide[data-slide-id="household"] .v3-form-grid {
+    row-gap: 6px;
+  }
+  .v3-slide[data-slide-id="household"] .v3-field input,
+  .v3-slide[data-slide-id="household"] .v3-field select {
+    height: 31px;
+  }
+}
+
+@media (max-width: 1450px) {
+  .v3-deck-brand-title {
+    font-size: 14px;
+  }
+  .v3-deck-synthetic-badge {
+    font-size: 9px;
+    padding: 3px 6px;
+  }
+  .v3-deck-select {
+    width: 205px;
+    max-width: 205px;
+    min-width: 150px;
+  }
+}
+
+@media (max-width: 1180px) and (min-width: 901px) {
+  .v3-deck-synthetic-badge {
+    display: none;
+  }
+  .v3-deck-select {
+    width: 180px;
+    max-width: 180px;
+    min-width: 130px;
+  }
+  .v3-deck-tool-btn,
+  .v3-deck-exit-btn {
+    padding-inline: 7px;
+    font-size: 10px;
+  }
+}
+
+@media (max-width: 900px) {
+  .v3-root {
+    height: auto;
+    min-height: 100dvh;
+    overflow: visible;
+  }
+  .v3-deck-shell {
+    height: auto;
+    min-height: 100dvh;
+    max-height: none;
+    grid-template-rows: auto minmax(520px, 1fr) auto;
+    padding: 10px;
+    overflow: visible;
+  }
+  .v3-deck-topbar {
+    height: auto;
+    min-height: 0;
+    flex-wrap: wrap;
+  }
+  .v3-deck-top-left,
+  .v3-deck-top-right {
+    flex-wrap: wrap;
+  }
+  .v3-slide-stage {
+    width: 100%;
+    max-height: none;
+    aspect-ratio: auto;
+    min-height: min(72dvh, 760px);
+  }
+  .v3-slide[data-slide-id="household"] {
+    overflow-y: auto;
+  }
+  .v3-slide[data-slide-id="household"] .v3-slide-body {
+    height: auto;
+    min-height: 0;
+  }
+  .v3-slide[data-slide-id="household"] .v3-household-layout {
+    grid-template-columns: 1fr;
+  }
+}
