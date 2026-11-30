@@ -387,8 +387,8 @@ test("Presentation whitespace: slide typography, form controls and content panel
 
   assert.match(shellSource, /data-slide-id=\{activeSlideId\}/);
   assert.match(presentationSource, /Who is in this household\?/);
-  assert.match(cssSource, /padding: clamp\(30px, 3\.25vw, 52px\)/);
-  assert.match(cssSource, /gap: clamp\(18px, 2\.35vh, 28px\)/);
+  assert.match(cssSource, /padding:clamp\(30px,3\.25vw,52px\)/);
+  assert.match(cssSource, /gap:clamp\(18px,2\.35vh,28px\)/);
   assert.match(cssSource, /\.v3-form-grid\s*\{[^}]*gap:\s*19px 24px/s);
   assert.match(cssSource, /\.v3-field input,\.v3-field select\s*\{[^}]*height:\s*44px/s);
   assert.match(cssSource, /\.v3-side-note h4\s*\{[^}]*font-size:\s*27px/s);
