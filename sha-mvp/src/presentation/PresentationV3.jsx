@@ -107,6 +107,7 @@ export default function PresentationV3({
   const [statementTableView, setStatementTableView] = useState(false);
   const [copiedStatement, setCopiedStatement] = useState(false);
   const [showFullStatement, setShowFullStatement] = useState(false);
+  const [showAssetsEditor, setShowAssetsEditor] = useState(false);
 
   // Presenter overlay state
   const [showDeckNotes, setShowDeckNotes] = useState(false);
@@ -267,6 +268,7 @@ export default function PresentationV3({
 
   useEffect(() => {
     setShowFullStatement(false);
+    setShowAssetsEditor(false);
   }, [activeScenario]);
 
   // Reset Appendix A1 correction defaults when results update
@@ -949,7 +951,7 @@ export default function PresentationV3({
             <div className="v3-slide-header">
               <div>
                 <div className="v3-slide-eyebrow">05 / Living circumstances</div>
-                <h1 className="v3-slide-title">Housing, basic services &amp; assets.</h1>
+                <h1 className="v3-slide-title">Where and how does the household live?</h1>
               </div>
               <span className="v3-case-chip">Context only · not converted into income</span>
             </div>
@@ -1067,63 +1069,7 @@ export default function PresentationV3({
                   </div>
                 </div>
 
-                <div className="v3-form-section">
-                  <div className="v3-form-section-title">
-                    <strong>Assets &amp; landholdings</strong>
-                    <span>Verification context only</span>
-                  </div>
-                  <div className="v3-asset-chips" role="group" aria-label="Household assets">
-                    {ALL_ASSET_OPTIONS.map(([key, label]) => {
-                      const on = Array.isArray(inputs.assets) && inputs.assets.includes(key);
-                      return (
-                        <button
-                          key={key}
-                          type="button"
-                          className={`v3-asset-chip${on ? " is-on" : ""}`}
-                          aria-pressed={on}
-                          onClick={() => toggleAsset(key)}
-                        >
-                          {on ? "✓ " : ""}{label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <div className="v3-form-grid" style={{ marginTop: 14 }}>
-                    <div className="v3-field">
-                      <label htmlFor="v3-land">Land owned (acres)</label>
-                      <input
-                        id="v3-land"
-                        type="number"
-                        min={0}
-                        step={0.5}
-                        value={inputs.landAcreage === "" ? "" : (inputs.landAcreage ?? "")}
-                        onChange={(e) => {
-                          const raw = e.target.value;
-                          upd("landAcreage", raw === "" ? "" : Math.max(0, Number(raw) || 0));
-                        }}
-                        onBlur={() => {
-                          if (inputs.landAcreage === "") upd("landAcreage", 0);
-                        }}
-                      />
-                    </div>
-                    <div className="v3-field">
-                      <label htmlFor="v3-livestock">Livestock count</label>
-                      <input
-                        id="v3-livestock"
-                        type="number"
-                        min={0}
-                        value={inputs.livestockCount === "" ? "" : (inputs.livestockCount ?? "")}
-                        onChange={(e) => {
-                          const raw = e.target.value;
-                          upd("livestockCount", raw === "" ? "" : Math.max(0, Math.round(Number(raw) || 0)));
-                        }}
-                        onBlur={() => {
-                          if (inputs.livestockCount === "") upd("livestockCount", 0);
-                        }}
-                      />
-                    </div>
-                  </div>
-                </div>
+                
               </div>
 
               <aside className="v3-side-note">
@@ -1147,6 +1093,13 @@ export default function PresentationV3({
                   </li>
                   <li>Assets: {formatAssetsSummary(inputs.assets)}</li>
                 </ul>
+                <button
+                  type="button"
+                  className="v3-text-link v3-assets-open-link"
+                  onClick={() => setShowAssetsEditor(true)}
+                >
+                  Edit assets, land & livestock →
+                </button>
               </aside>
             </div>
 
@@ -2495,6 +2448,44 @@ export default function PresentationV3({
           </div>
         )}
       </DeckShell>
+      {showAssetsEditor && (
+        <div
+          className="v3-context-dialog v3-no-print"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Edit household assets and property context"
+          onKeyDown={(event) => {
+            if (event.key === "Escape") setShowAssetsEditor(false);
+          }}
+        >
+          <div className="v3-context-dialog-panel">
+            <header className="v3-context-dialog-header">
+              <div>
+                <span className="v3-slide-eyebrow">Household context · Optional detail</span>
+                <h2>Assets &amp; landholdings</h2>
+                <p>Record what the household reports. These items are not added to earned cash income.</p>
+              </div>
+              <button
+                type="button"
+                className="v3-context-dialog-close"
+                onClick={() => setShowAssetsEditor(false)}
+                aria-label="Close asset editor"
+              >
+                ×
+              </button>
+            </header>
+            <div className="v3-context-dialog-content">
+              ASSET_SECTION
+            </div>
+            <footer className="v3-context-dialog-footer">
+              <span>These details remain separate from the earned-income ledger.</span>
+              <button type="button" className="v3-btn primary" onClick={() => setShowAssetsEditor(false)}>
+                Done
+              </button>
+            </footer>
+          </div>
+        </div>
+      )}
       {showFullStatement && results?.next && receipt && (
         <div className="v3-statement-dialog v3-no-print" role="dialog" aria-modal="true" aria-label="Complete itemised member contribution statement" tabIndex={-1}
           onKeyDown={(event) => { event.stopPropagation(); if (event.key === "Escape") setShowFullStatement(false); }}>
