@@ -186,6 +186,7 @@ export default function DeckShell({
             key={activeSlideId}
             className={`v3-slide${isDarkSlide ? " v3-slide--dark" : ""}`}
             aria-label={`Slide ${activeSlide.number}: ${activeSlide.title}`}
+            data-slide-id={activeSlideId}
           >
             {children}
           </div>
