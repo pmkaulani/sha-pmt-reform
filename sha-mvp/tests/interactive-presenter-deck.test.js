@@ -371,7 +371,7 @@ test("Blocked review conditions prevent ledger from populating earned-income bas
 });
 
 
-test("Household slide layout: the 16:9 desktop slide is fitted without a visible inner scrollbar", () => {
+test("Presentation whitespace: slide typography, form controls and content panels use a generous spacing scale", () => {
   const presentationSource = fs.readFileSync(
     path.join(__dirname, "../src/presentation/PresentationV3.jsx"),
     "utf8"
@@ -386,16 +386,33 @@ test("Household slide layout: the 16:9 desktop slide is fitted without a visible
   );
 
   assert.match(shellSource, /data-slide-id=\{activeSlideId\}/);
-  assert.match(presentationSource, /v3-household-layout/);
-  assert.match(presentationSource, /Record the household\. Do not infer its income\./);
-  assert.match(presentationSource, /Support &amp; vulnerability indicators/);
-  assert.match(cssSource, /\.v3-slide\[data-slide-id="household"\]\s*\{[^}]*overflow-y:\s*hidden/s);
-  assert.match(cssSource, /\.v3-deck-topbar\s*\{[^}]*flex-wrap:\s*nowrap/s);
-  assert.match(cssSource, /grid-template-rows:\s*46px minmax\(0, 1fr\) 44px/);
-  assert.match(presentationSource, /Regulation 18\(1\)–\(2\) rates\./);
-  assert.doesNotMatch(presentationSource, /Regulation 17\(1\)–\(2\)|Regulation 17\(2\), non-salaried/);
+  assert.match(presentationSource, /Who is in this household\?/);
+  assert.match(cssSource, /padding: clamp\(30px, 3\.25vw, 52px\)/);
+  assert.match(cssSource, /gap: clamp\(18px, 2\.35vh, 28px\)/);
+  assert.match(cssSource, /\.v3-form-grid\s*\{[^}]*gap:\s*19px 24px/s);
+  assert.match(cssSource, /\.v3-field input,\.v3-field select\s*\{[^}]*height:\s*44px/s);
+  assert.match(cssSource, /\.v3-side-note h4\s*\{[^}]*font-size:\s*27px/s);
+  assert.doesNotMatch(cssSource, /grid-template-rows:\s*46px minmax\(0, 1fr\) 44px/);
 });
 
+test("Living slide moves secondary asset details into a dedicated editable panel", () => {
+  const presentationSource = fs.readFileSync(
+    path.join(__dirname, "../src/presentation/PresentationV3.jsx"),
+    "utf8"
+  );
+  const livingStart = presentationSource.indexOf('{screen === "living" && (');
+  const incomeStart = presentationSource.indexOf('{screen === "income" && (', livingStart);
+  const livingSlide = presentationSource.slice(livingStart, incomeStart);
+
+  assert.ok(livingStart >= 0 && incomeStart > livingStart);
+  assert.ok(livingSlide.includes("Edit assets, land & livestock"));
+  assert.ok(!livingSlide.includes('id="v3-land"'));
+  assert.ok(presentationSource.includes("showAssetsEditor"));
+  assert.ok(presentationSource.includes('aria-label="Edit household assets and property context"'));
+  assert.ok(presentationSource.includes('id="v3-land"'));
+  assert.ok(presentationSource.includes('id="v3-livestock"'));
+  assert.ok(presentationSource.includes('aria-label="Household assets"'));
+});
 
 test("All presentation slides use dedicated 16:9 fit rules and presenter document view is separate", () => {
   const presentationSource = fs.readFileSync(
