@@ -738,13 +738,13 @@ export default function PresentationV3({
             <div className="v3-slide-header">
               <div>
                 <div className="v3-slide-eyebrow">04 / Household profile</div>
-                <h1 className="v3-slide-title">Household identity &amp; composition.</h1>
+                <h1 className="v3-slide-title">Who is in this household?</h1>
               </div>
-              <span className="v3-case-chip">Synthetic · Editable before calculation</span>
+              <span className="v3-case-chip">Synthetic profile · Editable</span>
             </div>
 
-            <div className="v3-two-col-grid">
-              <div className="v3-form-sheet">
+            <div className="v3-two-col-grid v3-household-layout">
+              <div className="v3-form-sheet v3-household-form">
                 <div className="v3-form-section">
                   <div className="v3-form-section-title">
                     <strong>Household head &amp; size</strong>
@@ -843,8 +843,8 @@ export default function PresentationV3({
 
                 <div className="v3-form-section">
                   <div className="v3-form-section-title">
-                    <strong>Vulnerability &amp; Regulation 18 review indicators</strong>
-                    <span>Recorded separately</span>
+                    <strong>Support &amp; vulnerability indicators</strong>
+                    <span>For review only</span>
                   </div>
                   <div className="v3-form-grid">
                     <div className="v3-field">
@@ -887,28 +887,35 @@ export default function PresentationV3({
                 </div>
               </div>
 
-              <aside className="v3-side-note">
-                <div className="v3-note-label">Why this slide comes before income</div>
-                <h4>Record people accurately, without guessing income.</h4>
+              <aside className="v3-side-note v3-household-note">
+                <div className="v3-note-label">Why this matters</div>
+                <h4>Record the household. Do not infer its income.</h4>
                 <p>
-                  Dependants are stored explicitly rather than assumed as{" "}
-                  <code>householdSize − 1</code>. Vulnerability flags trigger authorised
-                  Regulation 18 review indicators rather than silently altering statutory rates.
+                  Household size and recorded dependants are separate declarations. Support and health
+                  indicators are visible for review; they do not silently change the contribution formula.
                 </p>
-                <div className="v3-mini-rule" />
-                <div className="v3-note-label">Current profile state</div>
-                <ul>
-                  <li>
-                    Head: <b>{headName}</b> ({genderDisplay}, {inputs.headAge || "—"} yrs)
-                  </li>
-                  <li>County: <b>{countyDisplay}</b></li>
-                  <li>
-                    Members: <b>{inputs.householdSize || "—"}</b>
-                    {inputs.dependantCount !== null && inputs.dependantCount !== undefined
-                      ? ` (${inputs.dependantCount} dependants)`
-                      : " (dependants not specified)"}
-                  </li>
-                </ul>
+                <div className="v3-household-summary">
+                  <div className="v3-household-summary-row">
+                    <span>Household head</span>
+                    <strong>{headName}</strong>
+                  </div>
+                  <div className="v3-household-summary-row">
+                    <span>County</span>
+                    <strong>{countyDisplay}</strong>
+                  </div>
+                  <div className="v3-household-summary-row">
+                    <span>Household size</span>
+                    <strong>{inputs.householdSize || "—"} members</strong>
+                  </div>
+                  <div className="v3-household-summary-row">
+                    <span>Recorded dependants</span>
+                    <strong>
+                      {inputs.dependantCount !== null && inputs.dependantCount !== undefined
+                        ? inputs.dependantCount
+                        : "Not recorded"}
+                    </strong>
+                  </div>
+                </div>
               </aside>
             </div>
 
@@ -1177,7 +1184,7 @@ export default function PresentationV3({
               <div className="v3-formula-note">
                 <b>Explicit zero earned income (Mzee Kamau / zero-earnings pathway)</b>
                 <p>
-                  Earned-income base is explicitly KSh 0/month. Under Regulation 17(2), non-salaried
+                  Earned-income base is explicitly KSh 0/month. Under Regulation 18(2), non-salaried
                   households default to the KSh 300/month minimum contribution. Paying KSh 300/month
                   does <strong>not</strong> constitute an approval for financial assistance under
                   Regulation 18.
@@ -2156,7 +2163,7 @@ export default function PresentationV3({
                   </li>
                   <li>
                     <b>Method:</b> Exact arithmetic reconciliation from annualised net income through
-                    Regulation 17(1)–(2) rates.
+                    Regulation 18(1)–(2) rates.
                   </li>
                   <li>
                     <b>Transparency:</b> Every deduction and review flag is auditable on an itemised
