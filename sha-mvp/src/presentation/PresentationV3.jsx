@@ -2455,10 +2455,14 @@ export default function PresentationV3({
           aria-modal="true"
           aria-label="Edit household assets and property context"
           onKeyDown={(event) => {
+            event.stopPropagation();
             if (event.key === "Escape") setShowAssetsEditor(false);
           }}
+          onClick={(event) => {
+            if (event.target === event.currentTarget) setShowAssetsEditor(false);
+          }}
         >
-          <div className="v3-context-dialog-panel">
+          <div className="v3-context-dialog-panel" onClick={(event) => event.stopPropagation()}>
             <header className="v3-context-dialog-header">
               <div>
                 <span className="v3-slide-eyebrow">Household context · Optional detail</span>
