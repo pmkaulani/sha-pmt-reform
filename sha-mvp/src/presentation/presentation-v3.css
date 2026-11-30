@@ -2461,6 +2461,7 @@
   .v3-receipt-slide-actions-right{flex-wrap:wrap}
 }
 @media print{
+  .v3-root{display:none!important}
   .v3-root>.v3-deck-shell,.v3-root>.v3-presenter-notes,.v3-root>.v3-slide-overview{display:none!important}
   .v3-statement-dialog{position:static!important;inset:auto!important;display:block!important;width:100%!important;height:auto!important;padding:0!important;overflow:visible!important;background:#FFF!important}
   .v3-statement-dialog-toolbar{display:none!important}
