@@ -262,7 +262,7 @@ export default function PresentationV3({
   // Project an excerpt on the slide; keep the complete statement in a document viewer.
   const statementPreviewText = useMemo(() => {
     if (!monospacedStatementText) return "";
-    return monospacedStatementText.split(/\r?\n/).slice(0, 18).join("\n");
+    return monospacedStatementText.split(/\r?\n/).slice(0, 10).join("\n");
   }, [monospacedStatementText]);
 
   useEffect(() => {
