@@ -395,3 +395,52 @@ test("Household slide layout: the 16:9 desktop slide is fitted without a visible
   assert.match(presentationSource, /Regulation 18\(1\)–\(2\) rates\./);
   assert.doesNotMatch(presentationSource, /Regulation 17\(1\)–\(2\)|Regulation 17\(2\), non-salaried/);
 });
+
+
+test("All presentation slides use dedicated 16:9 fit rules and presenter document view is separate", () => {
+  const presentationSource = fs.readFileSync(
+    path.join(__dirname, "../src/presentation/PresentationV3.jsx"),
+    "utf8"
+  );
+  const shellSource = fs.readFileSync(
+    path.join(__dirname, "../src/presentation/DeckShell.jsx"),
+    "utf8"
+  );
+  const cssSource = fs.readFileSync(
+    path.join(__dirname, "../src/presentation/presentation-v3.css"),
+    "utf8"
+  );
+
+  for (const id of [
+    "intro", "question", "scenario", "household", "living",
+    "income", "other", "review", "logic", "methods"
+  ]) {
+    assert.ok(
+      cssSource.includes('.v3-slide[data-slide-id="' + id + '"]'),
+      "Missing slide-specific layout rule for " + id
+    );
+  }
+
+  assert.ok(shellSource.includes("data-slide-id={activeSlideId}"));
+  assert.ok(presentationSource.includes("statementPreviewText"));
+  assert.ok(presentationSource.includes("v3-statement-dialog"));
+  assert.ok(presentationSource.includes("Complete statement ·"));
+  assert.ok(cssSource.includes(".v3-statement-dialog"));
+  assert.ok(cssSource.includes(".v3-statement-document"));
+  assert.ok(cssSource.includes(".v3-statement-dialog-toolbar{display:none!important}"));
+});
+
+test("Contribution and payment labels are unambiguous in the presentation deck", () => {
+  const presentationSource = fs.readFileSync(
+    path.join(__dirname, "../src/presentation/PresentationV3.jsx"),
+    "utf8"
+  );
+
+  assert.ok(!presentationSource.includes("Regulation 17"));
+  assert.ok(!presentationSource.includes("Reg. 17"));
+  assert.ok(presentationSource.includes("Regulation 18(1)"));
+  assert.ok(presentationSource.includes("Regulation 18(2)"));
+  assert.ok(presentationSource.includes("Regulation 19."));
+  assert.ok(presentationSource.includes("Payment initiated: NO"));
+  assert.ok(presentationSource.includes("Amount actually paid: KSh 0.00"));
+});
