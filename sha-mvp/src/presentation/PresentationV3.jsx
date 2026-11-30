@@ -2475,7 +2475,63 @@ export default function PresentationV3({
               </button>
             </header>
             <div className="v3-context-dialog-content">
-              ASSET_SECTION
+<div className="v3-form-section">
+                  <div className="v3-form-section-title">
+                    <strong>Assets &amp; landholdings</strong>
+                    <span>Verification context only</span>
+                  </div>
+                  <div className="v3-asset-chips" role="group" aria-label="Household assets">
+                    {ALL_ASSET_OPTIONS.map(([key, label]) => {
+                      const on = Array.isArray(inputs.assets) && inputs.assets.includes(key);
+                      return (
+                        <button
+                          key={key}
+                          type="button"
+                          className={`v3-asset-chip${on ? " is-on" : ""}`}
+                          aria-pressed={on}
+                          onClick={() => toggleAsset(key)}
+                        >
+                          {on ? "✓ " : ""}{label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="v3-form-grid" style={{ marginTop: 14 }}>
+                    <div className="v3-field">
+                      <label htmlFor="v3-land">Land owned (acres)</label>
+                      <input
+                        id="v3-land"
+                        type="number"
+                        min={0}
+                        step={0.5}
+                        value={inputs.landAcreage === "" ? "" : (inputs.landAcreage ?? "")}
+                        onChange={(e) => {
+                          const raw = e.target.value;
+                          upd("landAcreage", raw === "" ? "" : Math.max(0, Number(raw) || 0));
+                        }}
+                        onBlur={() => {
+                          if (inputs.landAcreage === "") upd("landAcreage", 0);
+                        }}
+                      />
+                    </div>
+                    <div className="v3-field">
+                      <label htmlFor="v3-livestock">Livestock count</label>
+                      <input
+                        id="v3-livestock"
+                        type="number"
+                        min={0}
+                        value={inputs.livestockCount === "" ? "" : (inputs.livestockCount ?? "")}
+                        onChange={(e) => {
+                          const raw = e.target.value;
+                          upd("livestockCount", raw === "" ? "" : Math.max(0, Math.round(Number(raw) || 0)));
+                        }}
+                        onBlur={() => {
+                          if (inputs.livestockCount === "") upd("livestockCount", 0);
+                        }}
+                      />
+                    </div>
+                  </div>
+                </div>
             </div>
             <footer className="v3-context-dialog-footer">
               <span>These details remain separate from the earned-income ledger.</span>
