@@ -260,12 +260,6 @@ export default function PresentationV3({
     return formatV3TextStatement(results, receipt);
   }, [results, receipt]);
 
-  // Project an excerpt on the slide; keep the complete statement in a document viewer.
-  const statementPreviewText = useMemo(() => {
-    if (!monospacedStatementText) return "";
-    return monospacedStatementText.split(/\r?\n/).slice(0, 10).join("\n");
-  }, [monospacedStatementText]);
-
   useEffect(() => {
     setShowFullStatement(false);
     setShowAssetsEditor(false);
