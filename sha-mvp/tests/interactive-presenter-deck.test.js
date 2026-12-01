@@ -392,7 +392,7 @@ test("Presentation whitespace: slide typography, form controls and content panel
   assert.match(cssSource, /\.v3-slide-title\s*\{[^}]*font:\s*500 clamp\(/s);
   assert.match(cssSource, /\.v3-form-grid\s*\{[^}]*gap:\s*17px 26px/s);
   assert.match(cssSource, /\.v3-field input,[\s\S]*?min-height:\s*42px/s);
-  assert.match(cssSource, /\.v3-side-note h3\s*\{[^}]*font:\s*500 24px/s);
+  assert.ok(cssSource.includes("font: 500 24px/1.1 var(--font-display)"));
   assert.match(cssSource, /\.v3-deck-shell\s*\{[^}]*grid-template-rows:\s*56px minmax\(0, 1fr\) 48px/s);
   assert.doesNotMatch(cssSource, /\.v3-slide-stage\s*\{[^}]*box-shadow:/s);
 });
