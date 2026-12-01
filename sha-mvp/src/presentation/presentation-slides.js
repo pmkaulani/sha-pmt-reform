@@ -21,7 +21,7 @@ export const MAIN_SLIDES = Object.freeze([
     shortTitle: "Assessment question",
     title: "The assessment question",
     theme: "light",
-    note: "Frame the core accounting problem before showing numbers: for a micro-trader, sales turnover is not earnings. Explain how receipts, stock/operating costs, and non-earned cash flows must be separated."
+    note: "Do not introduce the contribution figures yet. Explain the presentation problem: a household should be able to see what information was recorded, how every item was treated, how the assessment was reached, and how errors can be reviewed or corrected. Emphasise that the proposed output is an itemised, understandable statement rather than an unexplained final figure."
   },
   {
     id: "scenario",
@@ -29,7 +29,7 @@ export const MAIN_SLIDES = Object.freeze([
     shortTitle: "Choose household",
     title: "Choose a household",
     theme: "light",
-    note: "Select from the synthetic test scenarios. Highlight how Chama Treasurer and Subsistence Farmer differ, that Urban Middle Class is a salaried control, that Mzee Kamau tests the explicit zero-income path, and that profile-only cases do not fabricate source ledgers."
+    note: "Choose a synthetic household from the three grouped lists. Explain the difference between declared-earnings examples, reference cases and profile-only examples. Profile-only examples do not fabricate gross receipts or itemised costs. The selected profile can be inspected and edited before any calculation."
   },
   {
     id: "household",
