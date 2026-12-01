@@ -1203,7 +1203,7 @@ export default function PresentationV3({
                 ← Household profile
               </button>
               <button type="button" className="v3-btn primary" onClick={() => navigate("income")}>
-                Earned-income ledger →
+                Income reporting form →
               </button>
             </div>
           </div>
