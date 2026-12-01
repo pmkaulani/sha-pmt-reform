@@ -2178,3 +2178,257 @@
   .v3-statement-dialog-toolbar{display:none!important}
   .v3-statement-document{width:100%!important;max-width:none!important;height:auto!important;max-height:none!important;overflow:visible!important;margin:0!important;padding:0!important;border:0!important;box-shadow:none!important;background:#FFF!important}
 }
+
+
+/* ==========================================================================
+   RESTORE PRESENTATION SCROLL + FULL RECEIPT VISIBILITY
+   The 16:9 stage stays fixed; the active slide is the scroll container.
+   Dense slides and the complete statement must never be clipped.
+   ========================================================================== */
+
+/* Restore the scroll behaviour that the fixed-canvas pass accidentally removed. */
+.v3-slide {
+  overflow-x: hidden !important;
+  overflow-y: auto !important;
+  scrollbar-gutter: stable;
+  scrollbar-width: auto;
+  overscroll-behavior-y: contain;
+  scroll-behavior: smooth;
+}
+
+.v3-slide::-webkit-scrollbar {
+  width: 11px;
+  height: 11px;
+}
+
+.v3-slide::-webkit-scrollbar-track {
+  background: rgba(23, 47, 59, 0.06);
+}
+
+.v3-slide::-webkit-scrollbar-thumb {
+  background: #AAB5AF;
+  border: 3px solid var(--sha-paper);
+  border-radius: 10px;
+}
+
+.v3-slide::-webkit-scrollbar-thumb:hover {
+  background: #788A80;
+}
+
+.v3-slide-body {
+  min-height: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.v3-slide[data-slide-id="receipt"] {
+  overflow-y: auto !important;
+}
+
+.v3-slide[data-slide-id="receipt"] .v3-receipt-slide {
+  min-height: max-content;
+  height: auto;
+  gap: 24px;
+  padding-bottom: 26px;
+}
+
+.v3-slide[data-slide-id="receipt"] .v3-slide-header {
+  flex-wrap: wrap;
+  align-items: flex-end;
+}
+
+.v3-receipt-inline-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 22px;
+  padding: 17px 20px;
+  background: #F7F6F1;
+  border: 1px solid #E1DED4;
+}
+
+.v3-receipt-inline-toolbar > div:first-child {
+  display: grid;
+  gap: 5px;
+}
+
+.v3-receipt-inline-toolbar strong {
+  color: var(--sha-ink);
+  font: 600 15px/1.3 var(--font-body);
+}
+
+.v3-receipt-inline-toolbar span {
+  color: var(--sha-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.v3-receipt-inline-actions {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.v3-receipt-inline-document {
+  width: 100%;
+  max-width: 100%;
+  min-height: 360px;
+  padding: 28px clamp(18px, 2.4vw, 34px);
+  overflow-x: auto;
+  overflow-y: visible;
+  background: #FFFFFF;
+  border: 1px solid #D9D7CE;
+  box-shadow: 0 5px 16px rgba(23, 47, 59, 0.045);
+}
+
+.v3-receipt-inline-document pre {
+  display: block;
+  width: max-content;
+  min-width: 100%;
+  margin: 0;
+  color: #172F3B;
+  font: 11px/1.55 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  white-space: pre;
+}
+
+.v3-receipt-payment-disclosure {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+  padding: 13px 17px;
+  border-left: 3px solid var(--sha-gold);
+  background: #F7F3EA;
+  color: var(--sha-ink-soft);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.v3-receipt-payment-disclosure strong {
+  flex: 0 0 auto;
+  color: var(--sha-ink);
+  font-size: 12px;
+}
+
+.v3-receipt-slide-actions-right {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+/* Keep the full-page statement viewer readable at laptop and narrow widths. */
+.v3-statement-dialog {
+  overflow: hidden;
+}
+
+.v3-statement-document {
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+
+.v3-statement-document::-webkit-scrollbar {
+  width: 11px;
+  height: 11px;
+}
+
+.v3-statement-document::-webkit-scrollbar-thumb {
+  background: #AAB5AF;
+  border: 3px solid #FCFBF7;
+  border-radius: 10px;
+}
+
+@media (max-width: 900px) {
+  .v3-slide {
+    overflow-x: auto !important;
+    overflow-y: visible !important;
+    scroll-behavior: auto;
+  }
+
+  .v3-receipt-inline-toolbar {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .v3-receipt-payment-disclosure {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 5px;
+  }
+
+  .v3-receipt-inline-document {
+    padding: 18px 14px;
+  }
+
+  .v3-receipt-inline-document pre {
+    font-size: 10px;
+  }
+}
+
+/* Print must keep the root alive and display only the opened statement document.
+   The statement dialog carries v3-no-print for normal viewing, so override it here. */
+@media print {
+  html,
+  body {
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+    background: #FFFFFF !important;
+  }
+
+  .v3-root {
+    display: block !important;
+    width: 100% !important;
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+    background: #FFFFFF !important;
+  }
+
+  .v3-root > .v3-deck-shell,
+  .v3-root > .v3-presenter-notes,
+  .v3-root > .v3-slide-overview,
+  .v3-root > .v3-context-dialog {
+    display: none !important;
+  }
+
+  .v3-root .v3-statement-dialog.v3-no-print {
+    position: static !important;
+    inset: auto !important;
+    display: block !important;
+    width: 100% !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    overflow: visible !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    background: #FFFFFF !important;
+    color: #172F3B !important;
+  }
+
+  .v3-root .v3-statement-dialog-toolbar {
+    display: none !important;
+  }
+
+  .v3-root .v3-statement-document {
+    display: block !important;
+    width: 100% !important;
+    max-width: none !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    overflow: visible !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    box-shadow: none !important;
+    background: #FFFFFF !important;
+  }
+
+  .v3-root .v3-statement-ascii pre {
+    font-size: 7.4pt !important;
+    line-height: 1.38 !important;
+    white-space: pre !important;
+  }
+}
