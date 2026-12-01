@@ -330,7 +330,12 @@ export default function PresentationV3({
   useEffect(() => {
     setShowFullStatement(false);
     setShowAssetsEditor(false);
+    resetComplaintForm();
   }, [activeScenario]);
+
+  useEffect(() => {
+    resetComplaintForm();
+  }, [results]);
 
   // Reset Appendix A1 correction defaults when results update
   useEffect(() => {
