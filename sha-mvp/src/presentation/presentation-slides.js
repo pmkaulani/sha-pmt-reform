@@ -61,7 +61,7 @@ export const MAIN_SLIDES = Object.freeze([
     shortTitle: "Other money",
     title: "Other money",
     theme: "light",
-    note: "Show how M-Pesa transaction volume, retained balances, diaspora remittances, loans, reimbursements, and chama custodial funds are classified separately so throughput is not mistaken for taxable or contributory profit."
+    note: "Treat Slide 07 as a second declaration form. Enter monthly M-PESA activity, retained balances, remittances, debt and SACCO context, then add any separate loan, reimbursement or chama cash-flow records. Explain that these fields remain separate from earned income unless a clear statutory rule says otherwise."
   },
   {
     id: "review",
