@@ -62,7 +62,7 @@ test("Calculation: calculateProposedModel exposes explicit contributionCalculati
   assert.equal(c.illustrativeAnnualEquivalent, 6600);
 });
 
-test("Calculation: Regulation 17(2) floor applies when calculated monthly equivalent is below KSh 300", () => {
+test("Calculation: Regulation 18(2) floor applies when calculated monthly equivalent is below KSh 300", () => {
   const inputs = {
     monthlyNetEarnedIncome: 5000, // Annual: 60,000 -> 2.75% = 1,650 -> monthly = 137.5
     county: "Makueni",
@@ -181,9 +181,9 @@ test("Receipt: buildReceiptViewModel parses earned sources and separates non-ear
   assert.equal(receipt.requiresPolicyDecision, true);
 
   // Statutory citations
-  assert.ok(receipt.statutoryCitation.rate.includes("Regulation 17(1)"));
-  assert.ok(receipt.statutoryCitation.floor.includes("Regulation 17(2)"));
-  assert.ok(receipt.statutoryCitation.financialAssistance.includes("Regulation 18"));
+  assert.ok(receipt.statutoryCitation.rate.includes("Regulation 18(1)"));
+  assert.ok(receipt.statutoryCitation.floor.includes("Regulation 18(2)"));
+  assert.ok(receipt.statutoryCitation.financialAssistance.includes("Regulation 19"));
   assert.ok(receipt.statutoryCitation.meansTesting.includes("Regulation 21"));
 });
 
@@ -384,12 +384,12 @@ test("Challenge: recalculateCorrectedSource produces independent revised calcula
   assert.equal(res.correctedSnapshot.monthlyEarnedNetKsh, 4000);
   assert.equal(res.correctedSnapshot.annualisedEarnedNetKsh, 48000);
 
-  // Revised contribution: 48,000 * 0.0275 = 1,320 / 12 = 110 -> Regulation 17(2) floor applies (300)
+  // Revised contribution: 48,000 * 0.0275 = 1,320 / 12 = 110 -> Regulation 18(2) floor applies (300)
   assert.equal(res.revisedResult.monthlyContribution, 300);
   assert.equal(res.comparison.originalMonthlyContribution, 300);
   assert.equal(res.comparison.revisedMonthlyContribution, 300);
   assert.equal(res.comparison.minimumFloorStillApplied, true);
-  assert.ok(res.comparison.explanationText.includes("Regulation 17(2)"));
+  assert.ok(res.comparison.explanationText.includes("Regulation 18(2)"));
 });
 
 test("Challenge: recalculating high-income correction increases rate-based contribution above KSh 300 floor", () => {
@@ -485,7 +485,7 @@ test("Phase 11 (1-10): Wanjiru Retail Market Trader calculation fixture matches 
   // 1. Regulation citations on output
   const c = res.contributionCalculation;
   assert.ok(c, "Engine must return contributionCalculation breakdown");
-  assert.equal(c.rate, 0.0275, "1. Contribution rate must be 2.75% under Regulation 17(1)");
+  assert.equal(c.rate, 0.0275, "1. Contribution rate must be 2.75% under Regulation 18(1)");
 
   // 2. Annual income base
   assert.equal(res.estimatedAnnualIncome, 360000, "2. Annual income base must be 360,000 (30,000 * 12)");
@@ -588,8 +588,8 @@ test("Phase 11 (11-14): Evidence status, immutability, payment separation, and v
   // 11. Evidence status check
   assert.ok(receipt.disclaimer.includes("illustrative calculation produced by a research prototype"));
   assert.ok(!receipt.incomeLines.some(l => l.provenance === "VERIFIED_OFFICIAL_RECORD"));
-  assert.ok(receipt.statutoryCitation.rate.includes("Regulation 17(1)"));
-  assert.ok(receipt.statutoryCitation.floor.includes("Regulation 17(2)"));
+  assert.ok(receipt.statutoryCitation.rate.includes("Regulation 18(1)"));
+  assert.ok(receipt.statutoryCitation.floor.includes("Regulation 18(2)"));
   assert.ok(receipt.statutoryCitation.financialAssistance.includes("Regulation 18"));
   assert.ok(receipt.statutoryCitation.meansTesting.includes("Regulation 21"));
 
