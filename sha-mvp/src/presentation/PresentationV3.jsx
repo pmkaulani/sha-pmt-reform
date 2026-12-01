@@ -5,6 +5,7 @@
  */
 import React, { useMemo, useState, useEffect, useRef } from "react";
 import "./presentation-v3.css";
+import ContributionStatementDocument from "./ContributionStatementDocument.jsx";
 import {
   calculateHouseholdIncome,
   createZeroEarnedIncomeAssessment,
@@ -104,7 +105,7 @@ export default function PresentationV3({
   counties = []
 }) {
   const [screen, setScreen] = useState("intro");
-  const [statementTableView, setStatementTableView] = useState(false);
+  const [statementTableView, setStatementTableView] = useState(true);
   const [copiedStatement, setCopiedStatement] = useState(false);
   const [showFullStatement, setShowFullStatement] = useState(false);
   const [showAssetsEditor, setShowAssetsEditor] = useState(false);
@@ -498,10 +499,10 @@ export default function PresentationV3({
             <div className="v3-cover-grid">
               <div className="v3-cover-main">
                 <div className="v3-slide-eyebrow v3-eyebrow--gold">
-                  01 / Opening · Independent Research Prototype · Kenya
+                  INDEPENDENT RESEARCH · KENYA
                 </div>
                 <h1 className="v3-cover-title">
-                  A clearer way to evaluate household contributions.
+                  A clearer way to assess household contributions.
                 </h1>
                 <p className="v3-slide-copy v3-copy--light">
                   Evaluating an explicit declared-income and cash-flow methodology for Kenya’s
@@ -510,7 +511,7 @@ export default function PresentationV3({
                 </p>
 
                 <div className="v3-cover-disclosure">
-                  Synthetic demonstration only · No live SHA, KRA, NTSA, bank, or M-PESA link
+                  SYNTHETIC DEMONSTRATION · NO LIVE SHA, KRA, NTSA, BANK OR M-PESA CONNECTION
                 </div>
 
                 <div className="v3-slide-actions">
@@ -2194,7 +2195,7 @@ export default function PresentationV3({
                 <div className="v3-receipt-inline-toolbar">
                   <div>
                     <strong>Itemised statement</strong>
-                    <span>All sections are shown below. Scroll this slide to read the complete statement.</span>
+                    <span>Itemised calculation, evidence and payment status · Complete document below.</span>
                   </div>
                   <div className="v3-receipt-inline-actions">
                     <button type="button" className="v3-btn" onClick={handleCopyStatement}>
@@ -2214,7 +2215,12 @@ export default function PresentationV3({
                 </div>
 
                 <div className="v3-receipt-inline-document" aria-label="Complete itemised contribution statement">
-                  <pre>{monospacedStatementText}</pre>
+                  <ContributionStatementDocument
+                    receipt={receipt}
+                    results={results}
+                    formatKsh={formatKsh}
+                    moneyNum={moneyNum}
+                  />
                 </div>
 
                 <div className="v3-receipt-payment-disclosure">
