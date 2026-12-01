@@ -386,8 +386,8 @@ test("Presentation whitespace: slide typography, form controls and content panel
   );
 
   assert.match(shellSource, /data-slide-id=\{activeSlideId\}/);
-  assert.match(presentationSource, /Who is in this household\?/);
-  assert.match(cssSource, /--sha-paper:\s*#F5F3ED/);
+  assert.match(presentationSource, /Household particulars and member information/);
+  assert.match(cssSource, /--sha-paper:\s*#FFFFFF/);
   assert.match(cssSource, /font-display:\s*"Newsreader"/);
   assert.match(cssSource, /\.v3-slide-title\s*\{[^}]*font:\s*500 clamp\(/s);
   assert.match(cssSource, /\.v3-form-grid\s*\{[^}]*gap:\s*17px 26px/s);
