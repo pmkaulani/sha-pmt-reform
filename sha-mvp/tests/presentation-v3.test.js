@@ -72,6 +72,14 @@ test("Presentation v3: Slide 06 separates reported inputs from its calculated in
   assert.doesNotMatch(presentationSource, /className="v3-ledger"/);
   assert.match(presentationCss, /\.v3-income-field input,/);
   assert.match(presentationSource, /v3-other-form/);
+  assert.match(presentationSource, /aria-label="Household registration and assessment form"/);
+  assert.match(presentationSource, /<form[\\s\\S]*?className="v3-form-sheet v3-household-form"/);
+  assert.match(presentationSource, /screen === "complaint"/);
+  assert.match(presentationSource, /handleComplaintSubmit/);
+  assert.match(presentationSource, /setComplaintSubmission/);
+  assert.match(presentationSource, /DEMO-CR-/);
+  assert.match(presentationCss, /\\.v3-citizen-complaint-cta/);
+  assert.match(presentationCss, /\\.v3-complaint-field textarea/);
   assert.match(presentationSource, /M-PESA transaction activity/);
   assert.match(presentationSource, /Total received in period/);
   assert.match(presentationCss, /--font-body:\s*Arial, Helvetica, sans-serif/);
