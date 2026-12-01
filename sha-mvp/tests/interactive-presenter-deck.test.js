@@ -443,6 +443,9 @@ test("All presentation slides use dedicated 16:9 fit rules and presenter documen
   assert.ok(shellSource.includes("data-slide-id={activeSlideId}"));
   assert.ok(presentationSource.includes("{monospacedStatementText}"));
   assert.ok(presentationSource.includes("v3-statement-dialog"));
+  assert.equal((presentationSource.match(/<ContributionStatementDocument/g) || []).length, 2,
+    "The inline statement and clean print view use the same structured document renderer.");
+  assert.ok(presentationSource.includes("setStatementTableView(true)"));
   assert.ok(presentationSource.includes("Complete statement ·"));
   assert.ok(cssSource.includes(".v3-statement-dialog"));
   assert.ok(cssSource.includes(".v3-statement-document"));
