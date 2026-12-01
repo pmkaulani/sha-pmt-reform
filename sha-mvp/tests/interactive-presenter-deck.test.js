@@ -419,9 +419,12 @@ test("Meeting presentation uses a clean white opening and large, familiar input 
   assert.doesNotMatch(presentationSource, /v3-cover-monolith|ACTIVE DEMONSTRATION CASE/);
   assert.ok(presentationSource.includes("v3-household-form-banner"));
   assert.ok(presentationSource.includes("Household registration and assessment form"));
-  assert.ok(presentationSource.includes("v3-ledger-instructions"));
-  assert.ok(presentationSource.includes("Enter KSh here"));
-  assert.ok(presentationSource.includes("v3-income-equation"));
+  assert.ok(presentationSource.includes("v3-income-reporting-intro"));
+  assert.ok(presentationSource.includes("Report the household's actual figures"));
+  assert.ok(presentationSource.includes("v3-income-report"));
+  assert.ok(presentationSource.includes("Average net earned income per month"));
+  assert.ok(presentationSource.includes("Business or income source name"));
+  assert.ok(presentationSource.includes("Number of months covered"));
   assert.ok(presentationSource.includes("v3-other-form"));
   assert.ok(presentationSource.includes("M-PESA transaction activity"));
   assert.ok(presentationSource.includes("v3-calculation-walkthrough"));
@@ -433,8 +436,8 @@ test("Meeting presentation uses a clean white opening and large, familiar input 
   assert.ok(cssSource.includes(".v3-statement-document-page {"));
   assert.ok(cssSource.includes("font: 15px/1.4 \"Times New Roman\", Times, serif;"));
   assert.ok(cssSource.includes("font-size: 18px;"));
-  assert.ok(cssSource.includes(".v3-ledger input,"));
-  assert.ok(cssSource.includes("font: 500 17px/1.2 var(--font-mono);"));
+  assert.ok(cssSource.includes(".v3-income-field input,"));
+  assert.ok(cssSource.includes("font: 18px/1.3 Arial, Helvetica, sans-serif;"));
   assert.ok(cssSource.includes(".v3-review-line {"));
   assert.ok(cssSource.includes(".v3-calculation-step-explanation p {"));
 });
