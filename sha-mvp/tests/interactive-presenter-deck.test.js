@@ -424,7 +424,8 @@ test("Meeting presentation uses a clean white opening and large, familiar input 
   assert.ok(presentationSource.includes("v3-income-report"));
   assert.ok(presentationSource.includes("Average net earned income per month"));
   assert.ok(presentationSource.includes("Business or income source name"));
-  assert.ok(presentationSource.includes("Number of months covered"));
+  assert.ok(presentationSource.includes("Reporting period start date"));
+  assert.ok(presentationSource.includes("Reporting period end date"));
   assert.ok(presentationSource.includes("v3-other-form"));
   assert.ok(presentationSource.includes("M-PESA transaction activity"));
   assert.ok(presentationSource.includes("v3-calculation-walkthrough"));
