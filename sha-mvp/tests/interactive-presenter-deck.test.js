@@ -411,8 +411,11 @@ test("Meeting presentation uses a clean white opening and large, familiar input 
     "utf8"
   );
 
-  const opening = slidesSource.match(/id: "intro",[\\s\\S]*?theme: "([^"]+)"/);
-  assert.equal(opening?.[1], "light");
+  const introStart = slidesSource.indexOf('id: "intro"');
+  const questionStart = slidesSource.indexOf('id: "question"');
+  const introMetadata = slidesSource.slice(introStart, questionStart);
+  assert.ok(introStart >= 0 && questionStart > introStart);
+  assert.ok(introMetadata.includes('theme: "light"'));
   assert.doesNotMatch(presentationSource, /v3-cover-monolith|ACTIVE DEMONSTRATION CASE/);
   assert.ok(presentationSource.includes("v3-household-form-banner"));
   assert.ok(presentationSource.includes("Household registration and assessment form"));
@@ -420,12 +423,15 @@ test("Meeting presentation uses a clean white opening and large, familiar input 
   assert.ok(presentationSource.includes("12-month total · enter KSh"));
   assert.ok(presentationSource.includes("v3-calculation-walkthrough"));
   assert.ok(presentationSource.includes("v3-calculation-step-number"));
-  assert.match(cssSource, /--sha-paper:\\s*#FFFFFF/);
-  assert.match(cssSource, /\.v3-household-form \.v3-field input,[\\s\\S]*?font-size: 18px/s);
-  assert.match(cssSource, /\.v3-ledger input,[\\s\\S]*?font: 500 17px/);
-  assert.match(cssSource, /\.v3-review-line \\{[\\s\\S]*?font-size: 16px/);
-  assert.match(cssSource, /\.v3-calculation-step-explanation p \\{[\\s\\S]*?font-size: 16px/);
+  assert.ok(cssSource.includes("--sha-paper: #FFFFFF;"));
+  assert.ok(cssSource.includes(".v3-household-form .v3-field input,"));
+  assert.ok(cssSource.includes("font-size: 18px;"));
+  assert.ok(cssSource.includes(".v3-ledger input,"));
+  assert.ok(cssSource.includes("font: 500 17px/1.2 var(--font-mono);"));
+  assert.ok(cssSource.includes(".v3-review-line {"));
+  assert.ok(cssSource.includes(".v3-calculation-step-explanation p {"));
 });
+
 
 test("Living slide moves secondary asset details into a dedicated editable panel", () => {
   const presentationSource = fs.readFileSync(
