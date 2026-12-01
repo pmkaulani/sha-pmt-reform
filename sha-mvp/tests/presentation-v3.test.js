@@ -53,6 +53,27 @@ function runWanjiruAssessment(adminParams = { enableExperimentalPolicyAdjustment
   };
 }
 
+test("Presentation v3: Slide 06 explains its arithmetic, Slide 07 is a declaration form, and the statement uses readable system fonts", () => {
+  const presentationSource = fs.readFileSync(
+    path.resolve(__dirname, "../src/presentation/PresentationV3.jsx"),
+    "utf8"
+  );
+  const presentationCss = fs.readFileSync(
+    path.resolve(__dirname, "../src/presentation/presentation-v3.css"),
+    "utf8"
+  );
+
+  assert.match(presentationSource, /v3-income-equation/);
+  assert.match(presentationSource, /Monthly average/);
+  assert.match(presentationSource, /Opening stock \+ purchases − closing stock/);
+  assert.match(presentationSource, /v3-other-form/);
+  assert.match(presentationSource, /M-PESA transaction activity/);
+  assert.match(presentationSource, /Total received in period/);
+  assert.match(presentationCss, /--font-body:\s*Arial, Helvetica, sans-serif/);
+  assert.match(presentationCss, /--font-display:\s*"Times New Roman", Times, serif/);
+  assert.match(presentationCss, /\.v3-statement-table\s*\{[\s\S]*?font:\s*15px\/1\.4 "Times New Roman"/);
+});
+
 test("Presentation v3: App initializes experimental policy adjustments as false", () => {
   const appSource = fs.readFileSync(path.resolve(__dirname, "../src/App.jsx"), "utf8");
   assert.match(appSource, /enableExperimentalPolicyAdjustments:\s*false/);
