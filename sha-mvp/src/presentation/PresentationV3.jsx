@@ -1289,22 +1289,33 @@ export default function PresentationV3({
                 const opening = Number(src.openingStockKsh) || 0;
                 const purchases = getStockPurchases(src);
                 const closing = Number(src.closingStockKsh) || 0;
+                const inventoryNeedsReview =
+                  showInventory &&
+                  Number(purchases) > 0 &&
+                  Boolean(matchedLine) &&
+                  matchedLine.costOfGoodsSoldKsh === null;
                 const cogs = showInventory
-                  ? matchedLine?.costOfGoodsSoldKsh ?? Math.max(0, opening + purchases - closing)
+                  ? inventoryNeedsReview
+                    ? null
+                    : matchedLine?.costOfGoodsSoldKsh ?? Math.max(0, opening + purchases - closing)
                   : 0;
                 const nonStockExpenses = Array.isArray(src.expenses)
                   ? src.expenses
                       .map((expense, expenseIndex) => ({ expense, expenseIndex }))
                       .filter(({ expense }) => expense.category !== "STOCK_PURCHASES")
                   : [];
-                const totalCosts =
-                  matchedLine?.totalReportedCostsKsh ??
-                  (uiRules.showOperatingExpenses
-                    ? cogs +
-                      nonStockExpenses.reduce((sum, item) => sum + (Number(item.expense.amountKsh) || 0), 0)
-                    : 0);
-                const net = matchedLine?.reportedNetKsh ?? gross - totalCosts;
-                const otherOperatingCosts = Math.max(0, totalCosts - (showInventory ? Number(cogs) || 0 : 0));
+                const otherOperatingCosts =
+                  matchedLine?.otherOperatingCostsKsh ??
+                  nonStockExpenses.reduce((sum, item) => sum + (Number(item.expense.amountKsh) || 0), 0);
+                const totalCosts = inventoryNeedsReview
+                  ? null
+                  : matchedLine?.totalReportedCostsKsh ??
+                    (uiRules.showOperatingExpenses
+                      ? Number(cogs || 0) + otherOperatingCosts
+                      : 0);
+                const net = inventoryNeedsReview
+                  ? null
+                  : matchedLine?.reportedNetKsh ?? gross - totalCosts;
                 const sourceLabel = src.label || rule.label;
                 const grossFieldLabel =
                   src.sourceType === "EMPLOYMENT_WAGES"
@@ -1622,10 +1633,14 @@ export default function PresentationV3({
                           <strong>{formatKsh(gross)}</strong>
                         </div>
                         {showInventory && (
-                          <div>
+                          <div className={inventoryNeedsReview ? "v3-income-report-pending" : ""}>
                             <span>Cost of goods sold</span>
-                            <strong>{formatKsh(cogs)}</strong>
-                            <small>{formatKsh(opening)} opening stock + {formatKsh(purchases)} stock purchases minus {formatKsh(closing)} closing stock</small>
+                            <strong>{inventoryNeedsReview ? "Pending stock review" : formatKsh(cogs)}</strong>
+                            <small>
+                              {inventoryNeedsReview
+                                ? "Enter the opening and closing stock values before this cost can be confirmed."
+                                : `${formatKsh(opening)} opening stock + ${formatKsh(purchases)} stock purchases minus ${formatKsh(closing)} closing stock`}
+                            </small>
                           </div>
                         )}
                         {uiRules.showOperatingExpenses ? (
@@ -1639,19 +1654,27 @@ export default function PresentationV3({
                             <strong>Not deducted for this income type</strong>
                           </div>
                         )}
-                        <div>
+                        <div className={inventoryNeedsReview ? "v3-income-report-pending" : ""}>
                           <span>Total business costs</span>
-                          <strong>{formatKsh(totalCosts)}</strong>
+                          <strong>{inventoryNeedsReview ? "Pending stock review" : formatKsh(totalCosts)}</strong>
                         </div>
-                        <div className="v3-income-report-net">
+                        <div className={`v3-income-report-net ${inventoryNeedsReview ? "v3-income-report-pending" : ""}`}>
                           <span>Net earned income for the period</span>
-                          <strong>{formatKsh(net)}</strong>
-                          <small>Gross receipts minus total business costs</small>
+                          <strong>{inventoryNeedsReview ? "Pending stock review" : formatKsh(net)}</strong>
+                          <small>
+                            {inventoryNeedsReview
+                              ? "The report cannot confirm net income until the stock figures are completed."
+                              : "Gross receipts minus total business costs"}
+                          </small>
                         </div>
-                        <div className="v3-income-report-monthly">
+                        <div className={`v3-income-report-monthly ${inventoryNeedsReview ? "v3-income-report-pending" : ""}`}>
                           <span>Average net earned income per month</span>
-                          <strong>{formatKsh(net / months)}</strong>
-                          <small>{formatKsh(net)} divided by {months} months</small>
+                          <strong>{inventoryNeedsReview ? "Pending stock review" : formatKsh(net / months)}</strong>
+                          <small>
+                            {inventoryNeedsReview
+                              ? "Complete the stock details to calculate the monthly average."
+                              : `${formatKsh(net)} divided by ${months} months`}
+                          </small>
                         </div>
                       </div>
                       {showInventory && (
