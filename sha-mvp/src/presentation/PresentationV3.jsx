@@ -1969,7 +1969,7 @@ export default function PresentationV3({
                     <div className="v3-calculation-step-number">3</div>
                     <div className="v3-calculation-step-explanation">
                       <h3>Find the net earned-income base</h3>
-                      <p>Gross receipts minus business costs. This is the household's annualised net earnings before any separately enabled research adjustments.</p>
+                      <p>{receipt.incomeLines.length > 0 ? "Gross receipts minus business costs. This is the household's annualised net earnings before any separately enabled research adjustments." : "For this profile-only example, the declared monthly net figure is multiplied by 12. No source-level gross receipts or costs are assumed."}</p>
                       <div className="v3-calculation-equation">
                         {receipt.incomeLines.length > 0 ? (
                           <>
