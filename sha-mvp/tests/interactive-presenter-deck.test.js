@@ -482,6 +482,16 @@ test("Slides remain scrollable and the complete receipt is visible on slide 11",
   assert.ok(receiptSlide.includes("Copy statement"));
   assert.ok(receiptSlide.includes("Open clean print view"));
   assert.ok(receiptSlide.includes("Payment initiated: NO"));
+  const statementDocumentSource = fs.readFileSync(
+    path.join(__dirname, "../src/presentation/ContributionStatementDocument.jsx"),
+    "utf8"
+  );
+  assert.ok(statementDocumentSource.includes("Declared earned income"));
+  assert.ok(statementDocumentSource.includes("Other money and cash-flow context"));
+  assert.ok(statementDocumentSource.includes("Declared information and verification status"));
+  assert.ok(statementDocumentSource.includes("AGI reconciliation and contribution calculation"));
+  assert.ok(statementDocumentSource.includes("Financial assistance · Regulation 19"));
+  assert.ok(statementDocumentSource.includes("Amount actually paid"));
   assert.match(cssSource, /\.v3-slide\s*\{[^}]*overflow-y:\s*auto\s*!important/s);
   assert.match(cssSource, /\.v3-slide\[data-slide-id="receipt"\]\s*\{[^}]*overflow-y:\s*auto\s*!important/s);
   assert.match(cssSource, /\.v3-receipt-inline-document\s*\{[^}]*overflow-x:\s*auto/s);
