@@ -590,7 +590,7 @@ test("Phase 11 (11-14): Evidence status, immutability, payment separation, and v
   assert.ok(!receipt.incomeLines.some(l => l.provenance === "VERIFIED_OFFICIAL_RECORD"));
   assert.ok(receipt.statutoryCitation.rate.includes("Regulation 18(1)"));
   assert.ok(receipt.statutoryCitation.floor.includes("Regulation 18(2)"));
-  assert.ok(receipt.statutoryCitation.financialAssistance.includes("Regulation 18"));
+  assert.ok(receipt.statutoryCitation.financialAssistance.includes("Regulation 19"));
   assert.ok(receipt.statutoryCitation.meansTesting.includes("Regulation 21"));
 
   // 12. Immutability during correction
