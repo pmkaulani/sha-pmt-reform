@@ -53,7 +53,7 @@ export const MAIN_SLIDES = Object.freeze([
     shortTitle: "Income reporting",
     title: "Income reporting form",
     theme: "light",
-    note: "Treat Slide 06 as an income reporting form followed by an automatically prepared income report. First enter the source name, income type, months covered, gross receipts, inventory values where relevant, and each business expense. Then point to the report below: it shows cost of goods sold, other business costs, total costs, net earned income, and the monthly average. Explain that opening and closing stock are inventory balances at two dates, not monthly income figures. Do not use dash symbols as missing values; the form labels explain each field."
+    note: "Treat Slide 06 as an income reporting form followed by an automatically prepared income report. First enter the source name, income type, reporting start and end dates, gross receipts, inventory values where relevant, and each business expense. Then point to the report below: it shows cost of goods sold, other business costs, total costs, net earned income, and the monthly average. Explain that opening and closing stock are inventory balances at two dates, not monthly income figures. Do not use dash symbols as missing values; the form labels explain each field."
   },
   {
     id: "other",
