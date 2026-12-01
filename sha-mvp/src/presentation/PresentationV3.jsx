@@ -2189,56 +2189,77 @@ export default function PresentationV3({
                 <div className="v3-slide-header">
                   <div>
                     <div className="v3-slide-eyebrow">11 / Itemised member contribution statement</div>
-                    <h1 className="v3-slide-title">A calculation you can inspect, line by line.</h1>
+                    <h1 className="v3-slide-title">The full calculation, in a statement you can inspect.</h1>
                     <p className="v3-slide-copy v3-receipt-slide-copy">
                       {receipt.reference} · {receipt.date} · {receipt.model.version}
                     </p>
                   </div>
-                  <span className="v3-case-chip">Not an official SHA payment receipt</span>
+                  <span className="v3-case-chip">Synthetic · Not an official SHA payment receipt</span>
                 </div>
-                <div className="v3-receipt-slide-main">
-                  <section className="v3-receipt-slide-result">
-                    <div className="v3-receipt-slide-result-label">Illustrative monthly contribution</div>
-                    <div className="v3-receipt-slide-result-amount">
-                      {formatKsh(receipt.contribution.finalMonthlyEquivalent)}<small>/ month</small>
-                    </div>
-                    <div className="v3-receipt-slide-result-note">
-                      Payment initiated: NO · Amount actually paid: KSh 0.00
-                    </div>
-                  </section>
-                  <section className="v3-receipt-slide-breakdown" aria-label="Statement calculation summary">
-                    <div className="v3-receipt-slide-breakdown-head"><span>Statement summary</span><span>All amounts KSh</span></div>
-                    <div className="v3-receipt-slide-metric"><span>Gross earned receipts</span><strong>{formatKsh(receipt.totals.totalGrossAnnualKsh)}</strong></div>
-                    <div className="v3-receipt-slide-metric"><span>Reported operating costs</span><strong>({formatKsh(receipt.totals.totalExpensesAnnualKsh)})</strong></div>
-                    <div className="v3-receipt-slide-metric"><span>Annualised net earned-income base</span><strong>{formatKsh(receipt.reconciliation.annualNetEarnedBase)}</strong></div>
-                    <div className="v3-receipt-slide-metric"><span>Adjusted Gross Income</span><strong>{formatKsh(receipt.reconciliation.adjustedGrossIncomeKsh)}</strong></div>
-                    <div className="v3-receipt-slide-metric"><span>Contribution rate · Regulation 18(1)</span><strong>2.75%</strong></div>
-                    <div className="v3-receipt-slide-metric final">
-                      <span>Minimum floor · Regulation 18(2)</span>
-                      <strong>KSh 300 · {receipt.contribution.minimumContributionFloorApplied ? "Applied" : "Not applied"}</strong>
-                    </div>
-                  </section>
-                </div>
-                <div className="v3-receipt-preview">
-                  <div className="v3-receipt-preview-head">
-                    <div><strong>Itemised statement preview</strong><span>Fixed-width · Numbered sections · Reconciled amounts</span></div>
-                    <button type="button" className="v3-btn-white primary" onClick={() => { setStatementTableView(false); setShowFullStatement(true); }}>
-                      Open full statement ↗
+
+                <div className="v3-receipt-inline-toolbar">
+                  <div>
+                    <strong>Itemised statement</strong>
+                    <span>All sections are shown below. Scroll this slide to read the complete statement.</span>
+                  </div>
+                  <div className="v3-receipt-inline-actions">
+                    <button type="button" className="v3-btn" onClick={handleCopyStatement}>
+                      {copiedStatement ? "Copied" : "Copy statement"}
+                    </button>
+                    <button
+                      type="button"
+                      className="v3-btn primary"
+                      onClick={() => {
+                        setStatementTableView(false);
+                        setShowFullStatement(true);
+                      }}
+                    >
+                      Open clean print view ↗
                     </button>
                   </div>
-                  <pre>{statementPreviewText}</pre>
                 </div>
+
+                <div className="v3-receipt-inline-document" aria-label="Complete itemised contribution statement">
+                  <pre>{monospacedStatementText}</pre>
+                </div>
+
+                <div className="v3-receipt-payment-disclosure">
+                  <strong>Payment status: not paid</strong>
+                  <span>Payment initiated: NO · Amount actually paid: KSh 0.00 · This is a calculation output, not a payment receipt.</span>
+                </div>
+
                 <div className="v3-slide-actions">
-                  <button type="button" className="v3-btn" onClick={() => navigate("methods")}>← Method comparison</button>
+                  <button type="button" className="v3-btn" onClick={() => navigate("methods")}>
+                    ← Method comparison
+                  </button>
                   <div className="v3-receipt-slide-actions-right">
-                    <button type="button" className="v3-btn" onClick={() => { setStatementTableView(true); setShowFullStatement(true); }}>Open table layout</button>
-                    <button type="button" className="v3-btn primary" onClick={() => { setStatementTableView(false); setShowFullStatement(true); }}>Review &amp; print statement →</button>
+                    <button
+                      type="button"
+                      className="v3-btn"
+                      onClick={() => {
+                        setStatementTableView(true);
+                        setShowFullStatement(true);
+                      }}
+                    >
+                      Open table version
+                    </button>
+                    <button
+                      type="button"
+                      className="v3-btn primary"
+                      onClick={() => {
+                        setStatementTableView(false);
+                        setShowFullStatement(true);
+                      }}
+                    >
+                      Print / Save PDF →
+                    </button>
                   </div>
                 </div>
               </>
             )}
           </div>
         )}
+
         {/* ════════════════════════════════════════════════════════════════
             APPENDIX A1 · CORRECTION HISTORY & AUDIT TRAIL
            ════════════════════════════════════════════════════════════════ */}
