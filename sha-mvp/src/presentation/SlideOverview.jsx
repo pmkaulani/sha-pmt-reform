@@ -54,7 +54,7 @@ export default function SlideOverview({ activeSlideId, onSelect, onClose, hasRes
         <div className="v3-overview-header">
           <div>
             <div className="v3-slide-eyebrow">Presentation deck index</div>
-            <h2>11 Main Briefing Slides + Appendix</h2>
+            <h2>11 Main Briefing Slides + 2 Appendices</h2>
           </div>
           <button
             type="button"
@@ -70,7 +70,7 @@ export default function SlideOverview({ activeSlideId, onSelect, onClose, hasRes
         <div className="v3-overview-grid">{MAIN_SLIDES.map(renderThumb)}</div>
 
         <div className="v3-overview-section-label" style={{ marginTop: 24 }}>
-          Appendix (Technical &amp; Audit Demonstration)
+          Appendices (Technical Audit &amp; Citizen Review)
         </div>
         <div className="v3-overview-grid v3-overview-grid--appendix">
           {APPENDIX_SLIDES.map(renderThumb)}
@@ -78,7 +78,7 @@ export default function SlideOverview({ activeSlideId, onSelect, onClose, hasRes
 
         <div className="v3-overview-footer">
           <span>
-            Slides 09, 11 and A1 unlock once you confirm the declaration on Slide 08.{" "}
+            Slides 09, 11, A1 and A2 unlock once you confirm the declaration on Slide 08.{" "}
             {hasResults ? "Calculation snapshot is currently ready." : "No calculation snapshot run yet."}
           </span>
         </div>
