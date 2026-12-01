@@ -62,6 +62,18 @@ const OPERATING_EXPENSE_OPTIONS = Object.entries(OPERATING_EXPENSE_CATEGORIES)
     return options;
   }, []);
 
+const COMPLAINT_ISSUE_OPTIONS = [
+  { value: "HOUSEHOLD_DETAILS", label: "Household particulars are incorrect" },
+  { value: "HOUSEHOLD_SIZE", label: "Household size or dependants are incorrect" },
+  { value: "GROSS_INCOME", label: "Income, sales or receipts are incorrect" },
+  { value: "BUSINESS_COSTS", label: "Business costs or stock figures are incorrect" },
+  { value: "OTHER_MONEY", label: "Other money was classified incorrectly" },
+  { value: "AGI_ADJUSTMENT", label: "An income adjustment or AGI item is incorrect" },
+  { value: "CONTRIBUTION", label: "The contribution amount or minimum is incorrect" },
+  { value: "PAYMENT_STATUS", label: "The payment status is incorrect" },
+  { value: "OTHER", label: "Another item on the statement is incorrect" }
+];
+
 function moneyNum(val) {
   const n = Number(val);
   return Number.isFinite(n) ? Math.round(n).toLocaleString("en-KE") : "0";
@@ -155,6 +167,27 @@ export default function PresentationV3({
   );
   const [showCorrectedStatement, setShowCorrectedStatement] = useState(false);
   const correctedStatementRef = useRef(null);
+
+  // Citizen complaint / correction request demonstration (local to this presentation session).
+  const [complaintCategory, setComplaintCategory] = useState("");
+  const [complaintEntry, setComplaintEntry] = useState("");
+  const [complaintCurrentValue, setComplaintCurrentValue] = useState("");
+  const [complaintCorrectValue, setComplaintCorrectValue] = useState("");
+  const [complaintComment, setComplaintComment] = useState("");
+  const [complaintEvidenceRef, setComplaintEvidenceRef] = useState("");
+  const [complaintError, setComplaintError] = useState("");
+  const [complaintSubmission, setComplaintSubmission] = useState(null);
+
+  const resetComplaintForm = () => {
+    setComplaintCategory("");
+    setComplaintEntry("");
+    setComplaintCurrentValue("");
+    setComplaintCorrectValue("");
+    setComplaintComment("");
+    setComplaintEvidenceRef("");
+    setComplaintError("");
+    setComplaintSubmission(null);
+  };
 
   const navigate = (id) => {
     setScreen(id);
@@ -434,6 +467,42 @@ export default function PresentationV3({
     } catch {
       setCopiedStatement(false);
     }
+  };
+
+  const handleComplaintSubmit = (event) => {
+    event.preventDefault();
+    const requiredFields = [
+      complaintCategory,
+      complaintEntry,
+      complaintCurrentValue,
+      complaintCorrectValue,
+      complaintComment
+    ];
+    if (requiredFields.some((value) => !String(value || "").trim())) {
+      setComplaintError("Complete the issue type, statement entry, current value, correct information and explanation before submitting.");
+      return;
+    }
+
+    const issue = COMPLAINT_ISSUE_OPTIONS.find((option) => option.value === complaintCategory);
+    const submittedAt = new Intl.DateTimeFormat("en-KE", {
+      dateStyle: "medium",
+      timeStyle: "short",
+      timeZone: "Africa/Nairobi"
+    }).format(new Date());
+
+    setComplaintSubmission({
+      reference: `DEMO-CR-${Date.now().toString(36).toUpperCase()}`,
+      receiptReference: receipt?.reference || "No statement reference",
+      memberName: receipt?.household?.headName || headName || "Household",
+      issueLabel: issue?.label || "Other statement issue",
+      entry: complaintEntry.trim(),
+      currentValue: complaintCurrentValue.trim(),
+      correctValue: complaintCorrectValue.trim(),
+      comment: complaintComment.trim(),
+      evidenceRef: complaintEvidenceRef.trim(),
+      submittedAt
+    });
+    setComplaintError("");
   };
 
   // Ledger helper: update stock purchases OR individual expense rows cleanly
@@ -891,29 +960,32 @@ export default function PresentationV3({
             <div className="v3-slide-header">
               <div>
                 <div className="v3-slide-eyebrow">04 / Household profile</div>
-                <h1 className="v3-slide-title">Household particulars and member information</h1>
+                <h1 className="v3-slide-title">Enter the household details.</h1>
               </div>
               <span className="v3-case-chip">Synthetic profile · Editable</span>
             </div>
 
-            <div className="v3-two-col-grid v3-household-layout">
-              <div className="v3-form-sheet v3-household-form">
+            <form
+              className="v3-form-sheet v3-household-form"
+              aria-label="Household registration and assessment form"
+              onSubmit={(event) => event.preventDefault()}
+            >
                 <div className="v3-household-form-banner">
                   <div>
                     <span>SOCIAL HEALTH CONTRIBUTION RESEARCH · DATA CAPTURE</span>
                     <strong>Household registration and assessment form</strong>
-                    <p>Complete the fields using information declared by the household. Do not estimate or infer missing details.</p>
+                    <p>Enter each detail in the labelled field. Use information declared by the household; leave unknown details unrecorded rather than estimating them.</p>
                   </div>
                   <b>FORM 01 · PROFILE</b>
                 </div>
                 <div className="v3-form-section">
                   <div className="v3-form-section-title">
-                    <strong>Household head &amp; size</strong>
-                    <span>Core composition</span>
+                    <strong>1. Household identification and composition</strong>
+                    <span>Enter the member and household details below</span>
                   </div>
                   <div className="v3-form-grid">
                     <div className="v3-field">
-                      <label htmlFor="v3-head-name">Household head</label>
+                      <label htmlFor="v3-head-name">Full name of household head</label>
                       <input
                         id="v3-head-name"
                         value={inputs.householdHead ?? ""}
@@ -936,7 +1008,7 @@ export default function PresentationV3({
                       </select>
                     </div>
                     <div className="v3-field">
-                      <label htmlFor="v3-hh-size">Household size</label>
+                      <label htmlFor="v3-hh-size">Total number of people in household</label>
                       <input
                         id="v3-hh-size"
                         type="number"
@@ -955,7 +1027,7 @@ export default function PresentationV3({
                       />
                     </div>
                     <div className="v3-field">
-                      <label htmlFor="v3-dependants">Recorded dependants</label>
+                      <label htmlFor="v3-dependants">Number of dependants declared</label>
                       <input
                         id="v3-dependants"
                         type="number"
@@ -1004,8 +1076,8 @@ export default function PresentationV3({
 
                 <div className="v3-form-section">
                   <div className="v3-form-section-title">
-                    <strong>Support &amp; vulnerability indicators</strong>
-                    <span>For review only</span>
+                    <strong>2. Support and vulnerability information</strong>
+                    <span>Record only what the household declares</span>
                   </div>
                   <div className="v3-form-grid">
                     <div className="v3-field">
@@ -1046,10 +1118,7 @@ export default function PresentationV3({
                     </div>
                   </div>
                 </div>
-              </div>
-
-
-            </div>
+            </form>
 
             <div className="v3-slide-actions">
               <button type="button" className="v3-btn" onClick={() => navigate("scenario")}>
@@ -2602,6 +2671,17 @@ export default function PresentationV3({
                   <span>Payment initiated: NO · Amount actually paid: KSh 0.00 · This is a calculation output, not a payment receipt.</span>
                 </div>
 
+                <section className="v3-citizen-complaint-cta" aria-label="Report an incorrect statement">
+                  <div>
+                    <span>Citizen review and correction</span>
+                    <h2>Notice something wrong on this statement?</h2>
+                    <p>Select the item you disagree with, enter what it should say, and explain the issue. The complaint form will show a recorded demonstration case.</p>
+                  </div>
+                  <button type="button" className="v3-btn primary" onClick={() => navigate("complaint")}>
+                    File a complaint / request correction →
+                  </button>
+                </section>
+
                 <div className="v3-slide-actions">
                   <button type="button" className="v3-btn" onClick={() => navigate("methods")}>
                     ← Method comparison
@@ -2842,6 +2922,185 @@ export default function PresentationV3({
             )}
           </div>
         )}
+
+        {/* ════════════════════════════════════════════════════════════════
+            APPENDIX A2 · CITIZEN COMPLAINT / CORRECTION REQUEST
+           ════════════════════════════════════════════════════════════════ */}
+        {screen === "complaint" && (
+          <div className="v3-slide-body v3-citizen-complaint-slide">
+            <div className="v3-slide-header">
+              <div>
+                <div className="v3-slide-eyebrow">Appendix A2 / Citizen review</div>
+                <h1 className="v3-slide-title">Tell us what is wrong with the statement.</h1>
+                <p className="v3-slide-copy">
+                  A citizen can identify an incorrect entry, provide the correct information and explain why the statement should be reviewed.
+                </p>
+              </div>
+              <button type="button" className="v3-btn" onClick={() => navigate("receipt")}>
+                ← Return to Statement (11)
+              </button>
+            </div>
+
+            {!results?.next || !receipt ? (
+              renderCalculationGate("Citizen complaint form")
+            ) : (
+              <>
+                <div className="v3-complaint-receipt-context">
+                  <div>
+                    <span>Member / household</span>
+                    <strong>{receipt.household?.headName || headName || "Household"}</strong>
+                  </div>
+                  <div>
+                    <span>Statement reference</span>
+                    <strong>{receipt.reference}</strong>
+                  </div>
+                  <div>
+                    <span>Review type</span>
+                    <strong>Citizen complaint / correction request</strong>
+                  </div>
+                </div>
+
+                {complaintSubmission ? (
+                  <section className="v3-complaint-confirmation" aria-live="polite">
+                    <div className="v3-complaint-confirmation-heading">
+                      <span>DEMONSTRATION COMPLAINT RECORD</span>
+                      <h2>Your complaint has been recorded in this demo.</h2>
+                      <p>This is a local presentation record only. It has not been sent to SHA or any complaints office.</p>
+                    </div>
+                    <div className="v3-complaint-reference">
+                      <span>Demonstration reference</span>
+                      <strong>{complaintSubmission.reference}</strong>
+                      <small>{complaintSubmission.submittedAt}</small>
+                    </div>
+                    <dl className="v3-complaint-summary">
+                      <div><dt>Statement</dt><dd>{complaintSubmission.receiptReference}</dd></div>
+                      <div><dt>Issue selected</dt><dd>{complaintSubmission.issueLabel}</dd></div>
+                      <div><dt>Statement entry</dt><dd>{complaintSubmission.entry}</dd></div>
+                      <div><dt>What the statement shows</dt><dd>{complaintSubmission.currentValue}</dd></div>
+                      <div><dt>Correct information supplied</dt><dd>{complaintSubmission.correctValue}</dd></div>
+                      <div><dt>Citizen explanation</dt><dd>{complaintSubmission.comment}</dd></div>
+                      <div><dt>Evidence reference</dt><dd>{complaintSubmission.evidenceRef || "Not supplied"}</dd></div>
+                    </dl>
+                    <div className="v3-complaint-next-step">
+                      <strong>Illustrative next step</strong>
+                      <p>An authorised reviewer would compare the complaint with the original declaration and any supporting evidence, record a reasoned outcome, and issue a corrected statement where a change is justified.</p>
+                    </div>
+                    <div className="v3-slide-actions">
+                      <button type="button" className="v3-btn" onClick={resetComplaintForm}>
+                        Record another complaint
+                      </button>
+                      <button type="button" className="v3-btn primary" onClick={() => navigate("receipt")}>
+                        Return to the citizen's statement →
+                      </button>
+                    </div>
+                  </section>
+                ) : (
+                  <form className="v3-citizen-complaint-form" onSubmit={handleComplaintSubmit}>
+                    <div className="v3-complaint-form-heading">
+                      <div>
+                        <span>COMPLAINT FORM · CITIZEN COPY</span>
+                        <h2>What do you believe is incorrect?</h2>
+                        <p>Complete the required fields. Use the statement in front of you when describing the entry.</p>
+                      </div>
+                      <strong>FORM 02 · REVIEW</strong>
+                    </div>
+
+                    {complaintError && <div className="v3-alert-box" role="alert">{complaintError}</div>}
+
+                    <div className="v3-complaint-form-grid">
+                      <label className="v3-complaint-field" htmlFor="v3-complaint-category">
+                        <span>1. Select the type of problem</span>
+                        <select
+                          id="v3-complaint-category"
+                          value={complaintCategory}
+                          required
+                          onChange={(event) => setComplaintCategory(event.target.value)}
+                        >
+                          <option value="">Choose the item you are complaining about</option>
+                          {COMPLAINT_ISSUE_OPTIONS.map((option) => (
+                            <option key={option.value} value={option.value}>{option.label}</option>
+                          ))}
+                        </select>
+                      </label>
+
+                      <label className="v3-complaint-field" htmlFor="v3-complaint-entry">
+                        <span>2. Which entry or line on the statement?</span>
+                        <input
+                          id="v3-complaint-entry"
+                          value={complaintEntry}
+                          required
+                          placeholder="e.g. Gross receipts for my market business"
+                          onChange={(event) => setComplaintEntry(event.target.value)}
+                        />
+                      </label>
+
+                      <label className="v3-complaint-field" htmlFor="v3-complaint-current">
+                        <span>3. What does the statement currently show?</span>
+                        <input
+                          id="v3-complaint-current"
+                          value={complaintCurrentValue}
+                          required
+                          placeholder="Enter the figure or information printed"
+                          onChange={(event) => setComplaintCurrentValue(event.target.value)}
+                        />
+                      </label>
+
+                      <label className="v3-complaint-field" htmlFor="v3-complaint-correct">
+                        <span>4. What should it say instead?</span>
+                        <textarea
+                          id="v3-complaint-correct"
+                          value={complaintCorrectValue}
+                          required
+                          rows={3}
+                          placeholder="Enter the correct figure or information"
+                          onChange={(event) => setComplaintCorrectValue(event.target.value)}
+                        />
+                      </label>
+
+                      <label className="v3-complaint-field v3-complaint-field-wide" htmlFor="v3-complaint-comment">
+                        <span>5. Explain why you believe this is wrong</span>
+                        <textarea
+                          id="v3-complaint-comment"
+                          value={complaintComment}
+                          required
+                          rows={4}
+                          placeholder="Describe what happened and why the statement should be reviewed"
+                          onChange={(event) => setComplaintComment(event.target.value)}
+                        />
+                      </label>
+
+                      <label className="v3-complaint-field v3-complaint-field-wide" htmlFor="v3-complaint-evidence">
+                        <span>6. Supporting evidence reference (optional)</span>
+                        <input
+                          id="v3-complaint-evidence"
+                          value={complaintEvidenceRef}
+                          placeholder="e.g. sales notebook page, receipt number or document title"
+                          onChange={(event) => setComplaintEvidenceRef(event.target.value)}
+                        />
+                        <small>This demonstration records a reference only; it does not upload or verify documents.</small>
+                      </label>
+                    </div>
+
+                    <div className="v3-complaint-disclosure">
+                      <strong>Important: demonstration only</strong>
+                      <p>Submitting this form creates a sample complaint record in the current presentation session. It is not transmitted to SHA, is not an official complaint reference, and does not change the assessment or contribution.</p>
+                    </div>
+
+                    <div className="v3-slide-actions">
+                      <button type="button" className="v3-btn" onClick={() => navigate("receipt")}>
+                        Cancel and return to statement
+                      </button>
+                      <button type="submit" className="v3-btn primary">
+                        Submit complaint in this demo →
+                      </button>
+                    </div>
+                  </form>
+                )}
+              </>
+            )}
+          </div>
+        )}
+
       </DeckShell>
       {showAssetsEditor && (
         <div
