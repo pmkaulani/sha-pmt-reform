@@ -440,6 +440,44 @@ test("Meeting presentation uses a clean white opening and large, familiar input 
 });
 
 
+test("Slides 02 and 03 explain the statement problem and organise household selection without showing money previews", () => {
+  const source = fs.readFileSync(
+    path.resolve(__dirname, "../src/presentation/PresentationV3.jsx"),
+    "utf8"
+  );
+  const css = fs.readFileSync(
+    path.resolve(__dirname, "../src/presentation/presentation-v3.css"),
+    "utf8"
+  );
+  const slide2Start = source.indexOf('{screen === "question" && (');
+  const slide3Start = source.indexOf('{screen === "scenario" && (', slide2Start);
+  const slide4Start = source.indexOf('{screen === "household" && (', slide3Start);
+  assert.ok(slide2Start >= 0 && slide3Start > slide2Start && slide4Start > slide3Start);
+
+  const slide2 = source.slice(slide2Start, slide3Start);
+  const slide3 = source.slice(slide3Start, slide4Start);
+
+  assert.match(slide2, /A statement should explain the assessment/);
+  assert.match(slide2, /What information was recorded/);
+  assert.match(slide2, /How was each item treated/);
+  assert.match(slide2, /How was the assessment reached/);
+  assert.match(slide2, /What happens when something is wrong/);
+  assert.match(slide2, /itemised and reviewable assessment statement/);
+  assert.doesNotMatch(slide2, /liveGrossAnnual|liveCostsAnnual|liveNetAnnual|formatKsh\(/);
+
+  assert.match(slide3, /Declared-earnings households/);
+  assert.match(slide3, /Reference cases/);
+  assert.match(slide3, /Profile-only examples/);
+  assert.match(slide3, /Continue to household form/);
+  assert.doesNotMatch(slide3, /expectedMonthlyNetKsh|scenarioMeta\.syntheticSeedNote|v3-scenario-net/);
+  assert.match(source, /const scenarioGroups =/);
+  assert.match(source, /const scenarioSelectionSummary =/);
+
+  assert.match(css, /\.v3-problem-list\s*\{/);
+  assert.match(css, /\.v3-scenario-groups\s*\{/);
+  assert.match(css, /\.v3-scenario-option\.is-selected\s*\{/);
+});
+
 test("Living slide moves secondary asset details into a dedicated editable panel", () => {
   const presentationSource = fs.readFileSync(
     path.join(__dirname, "../src/presentation/PresentationV3.jsx"),
