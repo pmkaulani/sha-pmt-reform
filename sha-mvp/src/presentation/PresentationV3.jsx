@@ -2205,7 +2205,7 @@ export default function PresentationV3({
                       type="button"
                       className="v3-btn primary"
                       onClick={() => {
-                        setStatementTableView(false);
+                        setStatementTableView(true);
                         setShowFullStatement(true);
                       }}
                     >
@@ -2585,165 +2585,12 @@ export default function PresentationV3({
             {!statementTableView ? (
               <div className="v3-receipt-ascii v3-statement-ascii"><pre>{monospacedStatementText}</pre></div>
             ) : (
-              <article className="v3-receipt-paper">
-                    <div className="v3-receipt-topline">
-                      <div>
-                        <div className="v3-receipt-brand">Independent SHA Research Evaluation</div>
-                        <div style={{ fontSize: 10, color: "#647287", marginTop: 3 }}>
-                          Synthetic research demonstration · Not an official SHA assessment
-                        </div>
-                      </div>
-                      <div className="v3-receipt-class">
-                        NOT AN OFFICIAL SHA
-                        <br />
-                        ASSESSMENT OR PAYMENT DEMAND
-                      </div>
-                    </div>
-
-                    <div className="v3-receipt-title">
-                      <h2>SOCIAL HEALTH AUTHORITY — RESEARCH EVALUATION</h2>
-                      <div className="swahili">Taarifa ya Michango ya Mwanachama</div>
-                      <div className="english">
-                        Itemised Statement · {receipt.model.version}
-                        {receipt.model.ledgerVersion ? ` (${receipt.model.ledgerVersion})` : ""}
-                      </div>
-                    </div>
-
-                    <div className="v3-receipt-meta-grid">
-                      <div className="v3-receipt-meta-item">
-                        <label>Session reference</label>
-                        <b>{receipt.reference}</b>
-                      </div>
-                      <div className="v3-receipt-meta-item">
-                        <label>Assessment date</label>
-                        <b>{receipt.date}</b>
-                      </div>
-                      <div className="v3-receipt-meta-item">
-                        <label>County</label>
-                        <b>{receipt.household.county || "Not recorded"}</b>
-                      </div>
-                      <div className="v3-receipt-meta-item">
-                        <label>Household size</label>
-                        <b>{receipt.household.size ?? "—"} members</b>
-                      </div>
-                    </div>
-
-                    <div className="v3-receipt-decision">
-                      <div>
-                        <div className="label">Calculated prototype contribution</div>
-                        <div className="amount">
-                          {formatKsh(receipt.contribution.finalMonthlyEquivalent)} <small>/ month</small>
-                        </div>
-                      </div>
-                      <div className="basis">
-                        Annual: {formatKsh(receipt.contribution.illustrativeAnnualEquivalent)}
-                        <br />
-                        Rate: 2.75% (Reg. 18(1)) · Floor: KSh 300{" "}
-                        {receipt.contribution.minimumContributionFloorApplied ? "(Applied)" : "(Not applied)"}
-                      </div>
-                    </div>
-
-                    <section className="v3-receipt-section-doc">
-                      <h3>02 · Declared earned income calculation</h3>
-                      <table className="v3-receipt-table">
-                        <thead>
-                          <tr>
-                            <th>Description</th>
-                            <th className="num">Monthly avg</th>
-                            <th className="num">12-month total</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {receipt.incomeLines.length > 0 ? (
-                            receipt.incomeLines.map((line, i) => (
-                              <React.Fragment key={line.sourceId || i}>
-                                <tr>
-                                  <td>{line.label} — gross receipts</td>
-                                  <td className="num">
-                                    {moneyNum(line.grossReceivedKsh / (line.observationMonths || 12))}
-                                  </td>
-                                  <td className="num">{moneyNum(line.grossReceivedKsh)}</td>
-                                </tr>
-                                {line.costsKsh > 0 && (
-                                  <tr>
-                                    <td>Total reported costs (COGS &amp; operating)</td>
-                                    <td className="num">
-                                      ({moneyNum(line.costsKsh / (line.observationMonths || 12))})
-                                    </td>
-                                    <td className="num">({moneyNum(line.costsKsh)})</td>
-                                  </tr>
-                                )}
-                                <tr className="final">
-                                  <td>NET EARNED INCOME ({line.label})</td>
-                                  <td className="num">{moneyNum(line.monthlyNetKsh)}</td>
-                                  <td className="num">{moneyNum(line.netForObservationPeriodKsh)}</td>
-                                </tr>
-                              </React.Fragment>
-                            ))
-                          ) : (
-                            <tr className="final">
-                              <td>
-                                {results.d?.hasNoEarnedIncome
-                                  ? "Explicit zero earned income"
-                                  : "Profile-only synthetic baseline"}
-                              </td>
-                              <td className="num">{moneyNum(receipt.monthlyNetIncomeKsh)}</td>
-                              <td className="num">{moneyNum(receipt.annualIncomeBaseKsh)}</td>
-                            </tr>
-                          )}
-                        </tbody>
-                      </table>
-                    </section>
-
-                    <div className="v3-receipt-bottom-grid">
-                      <section className="v3-receipt-section-doc" style={{ borderBottom: 0 }}>
-                        <h3>06 &amp; 07 · AGI &amp; statutory contribution</h3>
-                        <table className="v3-receipt-table">
-                          <tbody>
-                            <tr>
-                              <td>Annualised base (A)</td>
-                              <td className="num">{formatKsh(receipt.reconciliation.annualNetEarnedBase)}</td>
-                            </tr>
-                            <tr>
-                              <td>Post-base adjustments (B)</td>
-                              <td className="num">({formatKsh(receipt.totalAdjustmentsKsh)})</td>
-                            </tr>
-                            <tr className="total">
-                              <td>Adjusted Gross Income (AGI)</td>
-                              <td className="num">{formatKsh(receipt.reconciliation.adjustedGrossIncomeKsh)}</td>
-                            </tr>
-                            <tr className="final">
-                              <td>Monthly contribution</td>
-                              <td className="num">{formatKsh(receipt.contribution.finalMonthlyEquivalent)}</td>
-                            </tr>
-                          </tbody>
-                        </table>
-                      </section>
-                      <section className="v3-receipt-section-doc" style={{ borderBottom: 0 }}>
-                        <h3>09 · Payment status — Not a payment receipt</h3>
-                        <table className="v3-receipt-table">
-                          <tbody>
-                            <tr>
-                              <td>Calculated monthly amount</td>
-                              <td className="num">{formatKsh(receipt.contribution.finalMonthlyEquivalent)}</td>
-                            </tr>
-                            <tr>
-                              <td>Payment initiated</td>
-                              <td>NO</td>
-                            </tr>
-                            <tr className="total">
-                              <td>Amount actually paid</td>
-                              <td className="num">KSh 0.00</td>
-                            </tr>
-                          </tbody>
-                        </table>
-                      </section>
-                    </div>
-
-                    <div className="v3-receipt-disclosure">
-                      <strong>PROTOTYPE AND LEGAL DISCLOSURE.</strong> {receipt.disclaimer}
-                    </div>
-                  </article>
+<ContributionStatementDocument
+                receipt={receipt}
+                results={results}
+                formatKsh={formatKsh}
+                moneyNum={moneyNum}
+              />
             )}
           </div>
         </div>
