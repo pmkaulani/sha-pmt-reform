@@ -8,6 +8,7 @@ import "./presentation-v3.css";
 import ContributionStatementDocument from "./ContributionStatementDocument.jsx";
 import {
   calculateHouseholdIncome,
+  calculateMonthsFromDates,
   createZeroEarnedIncomeAssessment,
   INCOME_SOURCE_RULES,
   OPERATING_EXPENSE_CATEGORIES,
@@ -71,6 +72,25 @@ function getStockPurchases(src) {
   return src.expenses
     .filter((e) => e.category === "STOCK_PURCHASES")
     .reduce((s, e) => s + (Number(e.amountKsh) || 0), 0);
+}
+
+function getIncomeObservationPeriod(src) {
+  const months = Math.max(1, Math.min(12, Number(src?.monthsObserved) || 12));
+  const endDate = src?.observationEndDate || DEFAULT_COMMON_ASSESSMENT_PERIOD.endDate;
+  const [year, month] = String(endDate).split("-").map(Number);
+  const start = new Date(Date.UTC(year, month - 1 - (months - 1), 1));
+  const fallbackStartDate = [
+    start.getUTCFullYear(),
+    String(start.getUTCMonth() + 1).padStart(2, "0"),
+    "01"
+  ].join("-");
+  const startDate = src?.observationStartDate || fallbackStartDate;
+
+  return {
+    startDate,
+    endDate,
+    months: calculateMonthsFromDates(startDate, endDate) || months
+  };
 }
 
 function hasInventoryLedger(src) {
@@ -1259,15 +1279,16 @@ export default function PresentationV3({
                 {earnedEntries.map(({ src, originalIndex }, idx) => {
                 const rule = INCOME_SOURCE_RULES[src.sourceType] || INCOME_SOURCE_RULES.OTHER_EARNED;
                 const uiRules = getIncomeSourceUiRules(src);
-                const months = Math.max(1, Math.min(12, Number(src.monthsObserved) || 12));
+                const matchedLine = (liveIncomeSnapshot.lines || []).find(
+                  (line) => line.sourceId === src.id
+                );
+                const period = getIncomeObservationPeriod(src);
+                const months = matchedLine?.observationMonths || period.months;
                 const gross = Number(src.amountReceivedKsh) || 0;
                 const showInventory = uiRules.showOperatingExpenses && hasInventoryLedger(src);
                 const opening = Number(src.openingStockKsh) || 0;
                 const purchases = getStockPurchases(src);
                 const closing = Number(src.closingStockKsh) || 0;
-                const matchedLine = (liveIncomeSnapshot.lines || []).find(
-                  (line) => line.sourceId === src.id
-                );
                 const cogs = showInventory
                   ? matchedLine?.costOfGoodsSoldKsh ?? Math.max(0, opening + purchases - closing)
                   : 0;
@@ -1342,26 +1363,39 @@ export default function PresentationV3({
                             ))}
                           </select>
                         </label>
-                        <label className="v3-income-field" htmlFor={`income-source-months-${idx}`}>
-                          <span>Number of months covered</span>
+                        <label className="v3-income-field" htmlFor={`income-period-start-${idx}`}>
+                          <span>Reporting period start date</span>
                           <input
-                            id={`income-source-months-${idx}`}
-                            type="number"
-                            min={1}
-                            max={12}
-                            step={1}
-                            value={src.monthsObserved ?? 12}
+                            id={`income-period-start-${idx}`}
+                            type="date"
+                            max={period.endDate}
+                            value={period.startDate}
                             onChange={(e) => {
-                              const raw = e.target.value;
-                              updListItem(
-                                "incomeSources",
-                                originalIndex,
-                                "monthsObserved",
-                                raw === "" ? 12 : Math.min(12, Math.max(1, Math.round(Number(raw) || 1)))
-                              );
+                              const nextDate = e.target.value;
+                              if (!nextDate) return;
+                              updListItem("incomeSources", originalIndex, "observationStartDate", nextDate);
+                              if (!src.observationEndDate) {
+                                updListItem("incomeSources", originalIndex, "observationEndDate", period.endDate);
+                              }
                             }}
                           />
-                          <small>Enter 1 to 12 months for this report.</small>
+                        </label>
+                        <label className="v3-income-field" htmlFor={`income-period-end-${idx}`}>
+                          <span>Reporting period end date</span>
+                          <input
+                            id={`income-period-end-${idx}`}
+                            type="date"
+                            min={period.startDate}
+                            value={period.endDate}
+                            onChange={(e) => {
+                              const nextDate = e.target.value;
+                              if (!nextDate) return;
+                              updListItem("incomeSources", originalIndex, "observationEndDate", nextDate);
+                              if (!src.observationStartDate) {
+                                updListItem("incomeSources", originalIndex, "observationStartDate", period.startDate);
+                              }
+                            }}
+                          />
                         </label>
                       </div>
                     </div>
@@ -1576,6 +1610,11 @@ export default function PresentationV3({
                           <h4>Income report</h4>
                         </div>
                         <p>These results are calculated from the entries above. You do not type into this section.</p>
+                      </div>
+                      <div className="v3-income-report-period">
+                        <span>Reporting period</span>
+                        <strong>{period.startDate} to {period.endDate}</strong>
+                        <small>{months} calendar month{months === 1 ? "" : "s"} used for the monthly average.</small>
                       </div>
                       <div className="v3-income-report-lines">
                         <div>
