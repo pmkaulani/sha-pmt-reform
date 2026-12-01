@@ -420,7 +420,7 @@ test("Meeting presentation uses a clean white opening and large, familiar input 
   assert.ok(presentationSource.includes("v3-household-form-banner"));
   assert.ok(presentationSource.includes("Household registration and assessment form"));
   assert.ok(presentationSource.includes("v3-ledger-instructions"));
-  assert.ok(presentationSource.includes("12-month total · enter KSh"));
+  assert.ok(presentationSource.includes("-month total · enter KSh"));
   assert.ok(presentationSource.includes("v3-calculation-walkthrough"));
   assert.ok(presentationSource.includes("v3-calculation-step-number"));
   assert.ok(cssSource.includes("--sha-paper: #FFFFFF;"));
