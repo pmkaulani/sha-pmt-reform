@@ -1892,3 +1892,42 @@
   .v3-calculation-step-number { width: 30px; height: 30px; }
   .v3-calculation-equation { font-size: 14px; }
 }
+
+
+/* Keep all data visible to the room: labels and table text are presentation-size. */
+.v3-field label { font-size: 14px; }
+.v3-field input,
+.v3-field select,
+.v3-field textarea { font-size: 17px; min-height: 50px; }
+.v3-inline-select { font-size: 15px; }
+.v3-statement-document-page { font-size: 13px; }
+.v3-statement-kicker { font-size: 12px; }
+.v3-statement-document-heading p { font-size: 14px; }
+.v3-statement-document-status span { font-size: 11px; }
+.v3-statement-document-status strong { font-size: 12px; }
+.v3-statement-identity strong { font-size: 14px; }
+.v3-statement-identity span:not(.v3-statement-label) { font-size: 12px; }
+.v3-statement-label { font-size: 11px; }
+.v3-statement-particulars dt,
+.v3-statement-particulars dd { font-size: 13px; }
+.v3-statement-section-heading h3 { font-size: 24px; }
+.v3-statement-section-heading p { font-size: 12px; }
+.v3-statement-source-title strong { font-size: 20px; }
+.v3-statement-source-title span { font-size: 11px; }
+.v3-statement-table { font-size: 12px; }
+.v3-statement-table th { font-size: 11px; }
+.v3-statement-table td { padding: 10px 11px; }
+.v3-statement-empty-line { font-size: 13px; }
+.v3-statement-review-flags,
+.v3-statement-assistance { font-size: 13px; }
+.v3-statement-payment > div > span:last-child { font-size: 12px; }
+.v3-statement-document-footer { font-size: 10px; }
+@media print {
+  .v3-statement-table { font-size: 10pt !important; }
+  .v3-statement-table th,
+  .v3-statement-table td { padding: 6pt 7pt !important; }
+  .v3-statement-document-heading p,
+  .v3-statement-identity strong,
+  .v3-statement-particulars dt,
+  .v3-statement-particulars dd { font-size: 10pt !important; }
+}
