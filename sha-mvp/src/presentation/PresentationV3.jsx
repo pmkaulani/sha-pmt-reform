@@ -52,6 +52,15 @@ const ALL_ASSET_OPTIONS = [
   ["BICYCLE", "Bicycle"]
 ];
 
+const OPERATING_EXPENSE_OPTIONS = Object.entries(OPERATING_EXPENSE_CATEGORIES)
+  .filter(([category]) => category !== "STOCK_PURCHASES")
+  .reduce((options, [value, item]) => {
+    if (!options.some((option) => option.label === item.label)) {
+      options.push({ value, label: item.label });
+    }
+    return options;
+  }, []);
+
 function moneyNum(val) {
   const n = Number(val);
   return Number.isFinite(n) ? Math.round(n).toLocaleString("en-KE") : "0";
@@ -439,6 +448,70 @@ export default function PresentationV3({
     );
     const totalDirect = updatedExpenses.reduce((sum, e) => sum + (Number(e.amountKsh) || 0), 0);
     updListItem("incomeSources", originalIndex, "expenses", updatedExpenses);
+    updListItem("incomeSources", originalIndex, "directCostsKsh", totalDirect);
+  };
+
+  const updateExpenseItemCategory = (originalIndex, expenseIndex, category) => {
+    const src = allSources[originalIndex];
+    if (!src) return;
+    const updatedExpenses = (Array.isArray(src.expenses) ? src.expenses : []).map((expense, i) =>
+      i === expenseIndex ? { ...expense, category } : expense
+    );
+    updListItem("incomeSources", originalIndex, "expenses", updatedExpenses);
+  };
+
+  const addOperatingExpense = (originalIndex) => {
+    const src = allSources[originalIndex];
+    if (!src) return;
+    const updatedExpenses = [
+      ...(Array.isArray(src.expenses) ? src.expenses : []),
+      {
+        id: `exp-operating-${src.id || originalIndex}-${Date.now()}`,
+        category: "OTHER_OPERATING",
+        amountKsh: 0,
+        description: "Reported business expense"
+      }
+    ];
+    const totalDirect = updatedExpenses.reduce((sum, expense) => sum + (Number(expense.amountKsh) || 0), 0);
+    updListItem("incomeSources", originalIndex, "expenses", updatedExpenses);
+    updListItem("incomeSources", originalIndex, "directCostsKsh", totalDirect);
+  };
+
+  const removeOperatingExpense = (originalIndex, expenseIndex) => {
+    const src = allSources[originalIndex];
+    if (!src) return;
+    const updatedExpenses = (Array.isArray(src.expenses) ? src.expenses : []).filter((_, i) => i !== expenseIndex);
+    const totalDirect = updatedExpenses.reduce((sum, expense) => sum + (Number(expense.amountKsh) || 0), 0);
+    updListItem("incomeSources", originalIndex, "expenses", updatedExpenses);
+    updListItem("incomeSources", originalIndex, "directCostsKsh", totalDirect);
+  };
+
+  const enableInventoryReporting = (originalIndex) => {
+    const src = allSources[originalIndex];
+    if (!src) return;
+    const existingExpenses = Array.isArray(src.expenses) ? [...src.expenses] : [];
+    const hadExpenses = existingExpenses.length > 0;
+    const hasStockPurchases = existingExpenses.some((expense) => expense.category === "STOCK_PURCHASES");
+    if (!hasStockPurchases) {
+      existingExpenses.unshift({
+        id: `exp-stock-${src.id || originalIndex}-${Date.now()}`,
+        category: "STOCK_PURCHASES",
+        amountKsh: 0,
+        description: "Stock purchases"
+      });
+    }
+    if (!hadExpenses && Number(src.directCostsKsh) > 0) {
+      existingExpenses.push({
+        id: `exp-operating-${src.id || originalIndex}-${Date.now()}`,
+        category: "OTHER_OPERATING",
+        amountKsh: Number(src.directCostsKsh),
+        description: "Previously reported operating costs"
+      });
+    }
+    const totalDirect = existingExpenses.reduce((sum, expense) => sum + (Number(expense.amountKsh) || 0), 0);
+    updListItem("incomeSources", originalIndex, "openingStockKsh", src.openingStockKsh ?? 0);
+    updListItem("incomeSources", originalIndex, "closingStockKsh", src.closingStockKsh ?? 0);
+    updListItem("incomeSources", originalIndex, "expenses", existingExpenses);
     updListItem("incomeSources", originalIndex, "directCostsKsh", totalDirect);
   };
 
@@ -1134,15 +1207,15 @@ export default function PresentationV3({
           <div className="v3-slide-body">
             <div className="v3-slide-header">
               <div>
-                <div className="v3-slide-eyebrow">06 / Earned income</div>
-                <h1 className="v3-slide-title">Reconciling gross receipts to net income.</h1>
+                <div className="v3-slide-eyebrow">06 / Income reporting</div>
+                <h1 className="v3-slide-title">Record what the household reports.</h1>
               </div>
-              <span className="v3-period-chip">Assessment period · 01 Nov 2025 — 31 Oct 2026</span>
+              <span className="v3-period-chip">Enter figures for each income source</span>
             </div>
 
-            <div className="v3-ledger-instructions">
-              <strong>Income worksheet</strong>
-              <span>Enter the observation-period totals in the right-hand column. The monthly averages, total costs and net earnings are calculated automatically and explained below each worksheet.</span>
+            <div className="v3-income-reporting-intro">
+              <strong>First: report the household's actual figures</strong>
+              <p>Use the labelled fields below. Enter the total amounts for the number of months covered. The income report underneath each form is prepared automatically; do not enter figures into that report.</p>
             </div>
 
             <label className="v3-zero-toggle">
@@ -1177,118 +1250,172 @@ export default function PresentationV3({
                 {earnedEntries.map(({ src, originalIndex }, idx) => {
                 const rule = INCOME_SOURCE_RULES[src.sourceType] || INCOME_SOURCE_RULES.OTHER_EARNED;
                 const uiRules = getIncomeSourceUiRules(src);
-                const months = Number(src.monthsObserved) || 12;
+                const months = Math.max(1, Math.min(12, Number(src.monthsObserved) || 12));
                 const gross = Number(src.amountReceivedKsh) || 0;
                 const showInventory = uiRules.showOperatingExpenses && hasInventoryLedger(src);
                 const opening = Number(src.openingStockKsh) || 0;
                 const purchases = getStockPurchases(src);
                 const closing = Number(src.closingStockKsh) || 0;
                 const matchedLine = (liveIncomeSnapshot.lines || []).find(
-                  (l) => l.sourceId === src.id
+                  (line) => line.sourceId === src.id
                 );
                 const cogs = showInventory
                   ? matchedLine?.costOfGoodsSoldKsh ?? Math.max(0, opening + purchases - closing)
                   : 0;
                 const nonStockExpenses = Array.isArray(src.expenses)
                   ? src.expenses
-                      .map((exp, expIdx) => ({ exp, expIdx }))
-                      .filter(({ exp }) => exp.category !== "STOCK_PURCHASES")
+                      .map((expense, expenseIndex) => ({ expense, expenseIndex }))
+                      .filter(({ expense }) => expense.category !== "STOCK_PURCHASES")
                   : [];
                 const totalCosts =
                   matchedLine?.totalReportedCostsKsh ??
                   (uiRules.showOperatingExpenses
                     ? cogs +
-                      nonStockExpenses.reduce((s, { exp }) => s + (Number(exp.amountKsh) || 0), 0)
+                      nonStockExpenses.reduce((sum, item) => sum + (Number(item.expense.amountKsh) || 0), 0)
                     : 0);
                 const net = matchedLine?.reportedNetKsh ?? gross - totalCosts;
+                const otherOperatingCosts = Math.max(0, totalCosts - (showInventory ? Number(cogs) || 0 : 0));
+                const sourceLabel = src.label || rule.label;
+                const grossFieldLabel =
+                  src.sourceType === "EMPLOYMENT_WAGES"
+                    ? "Gross wages received during the period"
+                    : "Gross sales or receipts during the period";
 
                 return (
-                  <div key={src.id || originalIndex} className="v3-ledger-wrap" style={{ marginBottom: 14 }}>
-                    <div className="v3-ledger-source-head">
+                  <section key={src.id || originalIndex} className="v3-income-source">
+                    <div className="v3-income-source-head">
                       <div>
-                        <strong>{src.label || rule.label}</strong>
-                        <span> · {rule.label} ({months} months)</span>
+                        <span className="v3-income-source-kicker">Income source {idx + 1}</span>
+                        <h3>{sourceLabel}</h3>
                       </div>
-                      <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
-                        <select
-                          aria-label={`Source ${idx + 1} category`}
-                          className="v3-inline-select"
-                          value={src.sourceType}
-                          onChange={(e) => {
-                            const nextType = e.target.value;
-                            updListItem("incomeSources", originalIndex, "sourceType", nextType);
-                            if (!INCOME_SOURCE_RULES[nextType]?.costsAllowed) {
-                              updListItem("incomeSources", originalIndex, "directCostsKsh", 0);
-                              updListItem("incomeSources", originalIndex, "expenses", []);
-                            }
-                          }}
+                      {earnedEntries.length > 1 && (
+                        <button
+                          type="button"
+                          className="v3-text-link v3-danger-link"
+                          onClick={() => removeListItem("incomeSources", originalIndex)}
                         >
-                          {EARNED_SOURCE_TYPES.map((k) => (
-                            <option key={k} value={k}>
-                              {INCOME_SOURCE_RULES[k]?.label || k}
-                            </option>
-                          ))}
-                        </select>
-                        {earnedEntries.length > 1 && (
-                          <button
-                            type="button"
-                            className="v3-text-link v3-danger-link"
-                            onClick={() => removeListItem("incomeSources", originalIndex)}
+                          Remove source
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="v3-income-form-section">
+                      <h4>1. Identify the income source</h4>
+                      <div className="v3-income-form-grid">
+                        <label className="v3-income-field" htmlFor={`income-source-name-${idx}`}>
+                          <span>Business or income source name</span>
+                          <input
+                            id={`income-source-name-${idx}`}
+                            type="text"
+                            value={src.label || ""}
+                            placeholder="Enter the business or work name"
+                            onChange={(e) => updListItem("incomeSources", originalIndex, "label", e.target.value)}
+                          />
+                        </label>
+                        <label className="v3-income-field" htmlFor={`income-source-type-${idx}`}>
+                          <span>Type of income</span>
+                          <select
+                            id={`income-source-type-${idx}`}
+                            value={src.sourceType}
+                            onChange={(e) => {
+                              const nextType = e.target.value;
+                              updListItem("incomeSources", originalIndex, "sourceType", nextType);
+                              if (!INCOME_SOURCE_RULES[nextType]?.costsAllowed) {
+                                updListItem("incomeSources", originalIndex, "directCostsKsh", 0);
+                                updListItem("incomeSources", originalIndex, "expenses", []);
+                              }
+                            }}
                           >
-                            Remove
-                          </button>
-                        )}
+                            {EARNED_SOURCE_TYPES.map((type) => (
+                              <option key={type} value={type}>
+                                {INCOME_SOURCE_RULES[type]?.label || type}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        <label className="v3-income-field" htmlFor={`income-source-months-${idx}`}>
+                          <span>Number of months covered</span>
+                          <input
+                            id={`income-source-months-${idx}`}
+                            type="number"
+                            min={1}
+                            max={12}
+                            step={1}
+                            value={src.monthsObserved ?? 12}
+                            onChange={(e) => {
+                              const raw = e.target.value;
+                              updListItem(
+                                "incomeSources",
+                                originalIndex,
+                                "monthsObserved",
+                                raw === "" ? "" : Math.min(12, Math.max(1, Math.round(Number(raw) || 1)))
+                              );
+                            }}
+                          />
+                          <small>Enter 1 to 12 months for this report.</small>
+                        </label>
                       </div>
                     </div>
 
-                    <table className="v3-ledger">
-                      <thead>
-                        <tr>
-                          <th>Accounting line item</th>
-                          <th className="numeric">Monthly average<br /><small>Calculated automatically</small></th>
-                          <th className="numeric">{months}-month total<br /><small>Enter KSh here</small></th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        <tr>
-                          <td>
-                            {src.sourceType === "EMPLOYMENT_WAGES"
-                              ? "Gross salaried wages"
-                              : `Gross receipts (${rule.label})`}
-                          </td>
-                          <td className="numeric">{formatKsh(gross / months)}</td>
-                          <td className="numeric">
-                            <input
-                              id={idx === 0 ? "gross-total" : `gross-total-${idx}`}
-                              type="number"
-                              min={0}
-                              aria-label="Gross receipts"
-                              value={src.amountReceivedKsh === "" ? "" : (src.amountReceivedKsh ?? "")}
-                              onChange={(e) => {
-                                const raw = e.target.value;
-                                updListItem(
-                                  "incomeSources",
-                                  originalIndex,
-                                  "amountReceivedKsh",
-                                  raw === "" ? "" : Math.max(0, Number(raw) || 0)
-                                );
-                              }}
-                            />
-                          </td>
-                        </tr>
+                    <div className="v3-income-form-section">
+                      <h4>2. Report money received</h4>
+                      <div className="v3-income-form-grid v3-income-form-grid--single">
+                        <label className="v3-income-field" htmlFor={`income-gross-${idx}`}>
+                          <span>{grossFieldLabel} (KSh)</span>
+                          <input
+                            id={`income-gross-${idx}`}
+                            type="number"
+                            min={0}
+                            step={1}
+                            inputMode="numeric"
+                            value={src.amountReceivedKsh ?? ""}
+                            placeholder="Enter total received in KSh"
+                            onChange={(e) => {
+                              const raw = e.target.value;
+                              updListItem(
+                                "incomeSources",
+                                originalIndex,
+                                "amountReceivedKsh",
+                                raw === "" ? "" : Math.max(0, Number(raw) || 0)
+                              );
+                            }}
+                          />
+                          <small>Enter the total received across the full period, not a monthly estimate.</small>
+                        </label>
+                      </div>
+                    </div>
+
+                    {uiRules.showOperatingExpenses && (
+                      <div className="v3-income-form-section">
+                        <div className="v3-income-section-heading">
+                          <div>
+                            <h4>3. Report stock and business costs</h4>
+                            <p>Only enter costs that relate to earning this income.</p>
+                          </div>
+                          {!showInventory && (
+                            <button
+                              type="button"
+                              className="v3-text-link"
+                              onClick={() => enableInventoryReporting(originalIndex)}
+                            >
+                              + Add stock / inventory details
+                            </button>
+                          )}
+                        </div>
 
                         {showInventory && (
                           <>
-                            <tr className="indent">
-                              <td>Opening stock (inventory at start)</td>
-                              <td className="numeric">—</td>
-                              <td className="numeric">
+                            <div className="v3-income-form-grid v3-income-stock-grid">
+                              <label className="v3-income-field" htmlFor={`income-opening-stock-${idx}`}>
+                                <span>Value of stock at the start (KSh)</span>
                                 <input
-                                  id={idx === 0 ? "opening-stock" : `opening-stock-${idx}`}
+                                  id={`income-opening-stock-${idx}`}
                                   type="number"
                                   min={0}
-                                  aria-label="Opening stock"
-                                  value={src.openingStockKsh === "" ? "" : (src.openingStockKsh ?? "")}
+                                  step={1}
+                                  inputMode="numeric"
+                                  value={src.openingStockKsh ?? ""}
+                                  placeholder="Enter opening stock value"
                                   onChange={(e) => {
                                     const raw = e.target.value;
                                     updListItem(
@@ -1299,35 +1426,32 @@ export default function PresentationV3({
                                     );
                                   }}
                                 />
-                              </td>
-                            </tr>
-                            <tr className="indent">
-                              <td>Stock purchases during period</td>
-                              <td className="numeric">{formatKsh(purchases / months)}</td>
-                              <td className="numeric">
+                                <small>Value of goods available when the reporting period began.</small>
+                              </label>
+                              <label className="v3-income-field" htmlFor={`income-stock-purchases-${idx}`}>
+                                <span>Total stock purchases during the period (KSh)</span>
                                 <input
-                                  id={idx === 0 ? "purchases" : `purchases-${idx}`}
+                                  id={`income-stock-purchases-${idx}`}
                                   type="number"
                                   min={0}
-                                  aria-label="Stock purchases"
-                                  value={
-                                    src.expenses?.find((e) => e.category === "STOCK_PURCHASES")
-                                      ?.amountKsh ?? ""
-                                  }
+                                  step={1}
+                                  inputMode="numeric"
+                                  value={src.expenses?.find((expense) => expense.category === "STOCK_PURCHASES")?.amountKsh ?? ""}
+                                  placeholder="Enter total spent on stock"
                                   onChange={(e) => updateStockPurchases(originalIndex, e.target.value)}
                                 />
-                              </td>
-                            </tr>
-                            <tr className="indent">
-                              <td>Less: closing stock (inventory at end)</td>
-                              <td className="numeric">—</td>
-                              <td className="numeric">
+                                <small>Total paid for goods bought for resale during the period.</small>
+                              </label>
+                              <label className="v3-income-field" htmlFor={`income-closing-stock-${idx}`}>
+                                <span>Value of stock remaining at the end (KSh)</span>
                                 <input
-                                  id={idx === 0 ? "closing-stock" : `closing-stock-${idx}`}
+                                  id={`income-closing-stock-${idx}`}
                                   type="number"
                                   min={0}
-                                  aria-label="Closing stock"
-                                  value={src.closingStockKsh === "" ? "" : (src.closingStockKsh ?? "")}
+                                  step={1}
+                                  inputMode="numeric"
+                                  value={src.closingStockKsh ?? ""}
+                                  placeholder="Enter closing stock value"
                                   onChange={(e) => {
                                     const raw = e.target.value;
                                     updListItem(
@@ -1338,132 +1462,157 @@ export default function PresentationV3({
                                     );
                                   }}
                                 />
-                              </td>
-                            </tr>
-                            <tr className="total">
-                              <td>Cost of goods sold (Opening + Purchases − Closing)</td>
-                              <td className="numeric">{formatKsh(cogs / months)}</td>
-                              <td className="numeric">{formatKsh(cogs)}</td>
-                            </tr>
+                                <small>Value of goods still unsold at the end of the period.</small>
+                              </label>
+                            </div>
+                            <p className="v3-income-help">
+                              Opening and closing stock are values of goods at two points in time. They are not monthly income figures.
+                            </p>
                           </>
                         )}
 
-                        {uiRules.showOperatingExpenses ? (
-                          nonStockExpenses.length > 0 ? (
-                            nonStockExpenses.map(({ exp, expIdx }, itemRowIdx) => {
-                              const catLabel =
-                                OPERATING_EXPENSE_CATEGORIES[exp.category]?.label ||
-                                exp.description ||
-                                "Direct operating cost";
-                              return (
-                                <tr key={exp.id || expIdx}>
-                                  <td>{catLabel}</td>
-                                  <td className="numeric">
-                                    {formatKsh((Number(exp.amountKsh) || 0) / months)}
-                                  </td>
-                                  <td className="numeric">
-                                    <input
-                                      id={idx === 0 && itemRowIdx === 0 ? "other-costs" : undefined}
-                                      type="number"
-                                      min={0}
-                                      aria-label={catLabel}
-                                      value={exp.amountKsh === "" ? "" : (exp.amountKsh ?? "")}
-                                      onChange={(e) =>
-                                        updateExpenseItemAmount(originalIndex, expIdx, e.target.value)
-                                      }
-                                    />
-                                  </td>
-                                </tr>
-                              );
-                            })
-                          ) : (
-                            !showInventory && Number(src.directCostsKsh || 0) > 0 && (
-                              <tr>
-                                <td>Direct operating costs</td>
-                                <td className="numeric">
-                                  {formatKsh((Number(src.directCostsKsh) || 0) / months)}
-                                </td>
-                                <td className="numeric">
+                        <div className="v3-income-expenses-heading">
+                          <h5>Other operating expenses</h5>
+                          <span>Examples: rent, transport, labour, repairs and licence fees.</span>
+                        </div>
+
+                        {nonStockExpenses.length > 0 ? (
+                          <div className="v3-income-expense-list">
+                            {nonStockExpenses.map(({ expense, expenseIndex }, itemIndex) => (
+                              <div className="v3-income-expense-row" key={expense.id || expenseIndex}>
+                                <label className="v3-income-field" htmlFor={`income-expense-category-${idx}-${itemIndex}`}>
+                                  <span>Expense category</span>
+                                  <select
+                                    id={`income-expense-category-${idx}-${itemIndex}`}
+                                    value={expense.category}
+                                    onChange={(e) => updateExpenseItemCategory(originalIndex, expenseIndex, e.target.value)}
+                                  >
+                                    {OPERATING_EXPENSE_OPTIONS.map((option) => (
+                                      <option key={option.value} value={option.value}>{option.label}</option>
+                                    ))}
+                                  </select>
+                                </label>
+                                <label className="v3-income-field" htmlFor={`income-expense-amount-${idx}-${itemIndex}`}>
+                                  <span>Amount paid during the period (KSh)</span>
                                   <input
+                                    id={`income-expense-amount-${idx}-${itemIndex}`}
                                     type="number"
                                     min={0}
-                                    value={src.directCostsKsh ?? ""}
-                                    onChange={(e) =>
-                                      updListItem(
-                                        "incomeSources",
-                                        originalIndex,
-                                        "directCostsKsh",
-                                        e.target.value === "" ? "" : Math.max(0, Number(e.target.value) || 0)
-                                      )
-                                    }
+                                    step={1}
+                                    inputMode="numeric"
+                                    value={expense.amountKsh ?? ""}
+                                    placeholder="Enter expense total"
+                                    onChange={(e) => updateExpenseItemAmount(originalIndex, expenseIndex, e.target.value)}
                                   />
-                                </td>
-                              </tr>
-                            )
-                          )
+                                </label>
+                                <button
+                                  type="button"
+                                  className="v3-text-link v3-danger-link v3-income-expense-remove"
+                                  onClick={() => removeOperatingExpense(originalIndex, expenseIndex)}
+                                >
+                                  Remove
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        ) : !showInventory && src.directCostsKsh !== undefined && src.directCostsKsh !== null ? (
+                          <label className="v3-income-field v3-income-legacy-cost" htmlFor={`income-direct-costs-${idx}`}>
+                            <span>Total other reported business costs (KSh)</span>
+                            <input
+                              id={`income-direct-costs-${idx}`}
+                              type="number"
+                              min={0}
+                              step={1}
+                              inputMode="numeric"
+                              value={src.directCostsKsh ?? ""}
+                              placeholder="Enter total business costs"
+                              onChange={(e) =>
+                                updListItem(
+                                  "incomeSources",
+                                  originalIndex,
+                                  "directCostsKsh",
+                                  e.target.value === "" ? "" : Math.max(0, Number(e.target.value) || 0)
+                                )
+                              }
+                            />
+                            <small>Use this when the costs have not been split into separate categories.</small>
+                          </label>
                         ) : (
-                          <tr>
-                            <td>Operating costs</td>
-                            <td className="numeric">—</td>
-                            <td className="numeric" style={{ color: "var(--sha-muted)" }}>
-                              Not permitted for {rule.label}
-                            </td>
-                          </tr>
+                          <p className="v3-income-empty">
+                            No other operating expenses have been entered for this source.
+                          </p>
                         )}
 
-                        {uiRules.showOperatingExpenses && (
-                          <tr className="total">
-                            <td>Total reported costs</td>
-                            <td className="numeric">{formatKsh(totalCosts / months)}</td>
-                            <td className="numeric">{formatKsh(totalCosts)}</td>
-                          </tr>
-                        )}
+                        <button
+                          type="button"
+                          className="v3-text-link v3-income-add-expense"
+                          onClick={() => addOperatingExpense(originalIndex)}
+                        >
+                          + Add another business expense
+                        </button>
+                      </div>
+                    )}
 
-                        <tr className="net">
-                          <td>Net earned income</td>
-                          <td className="numeric">{formatKsh(net / months)}</td>
-                          <td className="numeric">{formatKsh(net)}</td>
-                        </tr>
-                      </tbody>
-                    </table>
-                    <div className="v3-income-equation" aria-label="Explanation of the income calculation">
-                      <div className="v3-income-equation-heading">How the net figure is worked out</div>
-                      <div className="v3-income-equation-grid">
+                    {!uiRules.showOperatingExpenses && (
+                      <div className="v3-income-cost-rule">
+                        <strong>Business costs are not deducted for this income type.</strong>
+                        <span>The prototype treats reported wages as earned income without business-expense deductions.</span>
+                      </div>
+                    )}
+
+                    <section className="v3-income-report" aria-label={`Calculated income report for ${sourceLabel}`}>
+                      <div className="v3-income-report-head">
                         <div>
-                          <span>1 · Gross receipts</span>
+                          <span>Automatically prepared report</span>
+                          <h4>Income report</h4>
+                        </div>
+                        <p>These results are calculated from the entries above. You do not type into this section.</p>
+                      </div>
+                      <div className="v3-income-report-lines">
+                        <div>
+                          <span>Gross receipts reported</span>
                           <strong>{formatKsh(gross)}</strong>
                         </div>
                         {showInventory && (
                           <div>
-                            <span>2 · Cost of goods sold</span>
-                            <strong>{formatKsh(opening)} + {formatKsh(purchases)} − {formatKsh(closing)} = {formatKsh(cogs)}</strong>
-                            <small>Opening stock + purchases − closing stock</small>
+                            <span>Cost of goods sold</span>
+                            <strong>{formatKsh(cogs)}</strong>
+                            <small>{formatKsh(opening)} opening stock + {formatKsh(purchases)} stock purchases minus {formatKsh(closing)} closing stock</small>
                           </div>
                         )}
                         {uiRules.showOperatingExpenses ? (
                           <div>
-                            <span>{showInventory ? "3 · Other operating costs" : "2 · Reported operating costs"}</span>
-                            <strong>{formatKsh(Math.max(0, totalCosts - cogs))}</strong>
+                            <span>Other operating expenses</span>
+                            <strong>{formatKsh(otherOperatingCosts)}</strong>
                           </div>
                         ) : (
                           <div>
-                            <span>Costs deducted</span>
-                            <strong>None for this income type</strong>
-                            <small>Current prototype treatment for this source</small>
+                            <span>Business expenses</span>
+                            <strong>Not deducted for this income type</strong>
                           </div>
                         )}
-                        <div className="v3-income-equation-result">
-                          <span>Net earned income · {months}-month period</span>
-                          <strong>{formatKsh(gross)} − {formatKsh(totalCosts)} = {formatKsh(net)}</strong>
+                        <div>
+                          <span>Total business costs</span>
+                          <strong>{formatKsh(totalCosts)}</strong>
+                        </div>
+                        <div className="v3-income-report-net">
+                          <span>Net earned income for the period</span>
+                          <strong>{formatKsh(net)}</strong>
+                          <small>Gross receipts minus total business costs</small>
+                        </div>
+                        <div className="v3-income-report-monthly">
+                          <span>Average net earned income per month</span>
+                          <strong>{formatKsh(net / months)}</strong>
+                          <small>{formatKsh(net)} divided by {months} months</small>
                         </div>
                       </div>
-                      <div className="v3-income-monthly-equation">
-                        <span>Monthly average</span>
-                        <strong>{formatKsh(net)} ÷ {months} months = {formatKsh(net / months)} per month</strong>
-                      </div>
-                      <p>In plain language: the business keeps the amount left after the reported costs are deducted from its receipts. The monthly figure is that net amount divided by the number of months observed.</p>
-                    </div>
-                  </div>
+                      {showInventory && (
+                        <p className="v3-income-report-note">
+                          Opening and closing stock are inventory balances, not monthly income. They are included only to work out the cost of goods sold.
+                        </p>
+                      )}
+                    </section>
+                  </section>
                 );
               })}
                 <div style={{ marginBottom: 14 }}>
@@ -1576,15 +1725,15 @@ export default function PresentationV3({
 
             <div className="v3-ledger-summary">
               <div>
-                <span>Gross receipts</span>
+                <span>Total gross receipts (annualised)</span>
                 <strong>{liveGrossAnnual !== null ? formatKsh(liveGrossAnnual) : "Profile-only"}</strong>
               </div>
               <div>
-                <span>Less · total costs</span>
+                <span>Total business costs (annualised)</span>
                 <strong>{liveCostsAnnual !== null ? formatKsh(liveCostsAnnual) : "Not itemised"}</strong>
               </div>
               <div>
-                <span>Net earned income (annual)</span>
+                <span>Net earned income (annualised)</span>
                 <strong>{formatKsh(liveNetAnnual)}</strong>
               </div>
             </div>
