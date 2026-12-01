@@ -387,12 +387,14 @@ test("Presentation whitespace: slide typography, form controls and content panel
 
   assert.match(shellSource, /data-slide-id=\{activeSlideId\}/);
   assert.match(presentationSource, /Who is in this household\?/);
-  assert.match(cssSource, /padding:clamp\(30px,3\.25vw,52px\)/);
-  assert.match(cssSource, /gap:clamp\(18px,2\.35vh,28px\)/);
-  assert.match(cssSource, /\.v3-form-grid\s*\{[^}]*gap:\s*19px 24px/s);
-  assert.match(cssSource, /\.v3-field input,\.v3-field select\s*\{[^}]*height:\s*44px/s);
-  assert.match(cssSource, /\.v3-side-note h4\s*\{[^}]*font-size:\s*27px/s);
-  assert.doesNotMatch(cssSource, /grid-template-rows:\s*46px minmax\(0, 1fr\) 44px/);
+  assert.match(cssSource, /--sha-paper:\s*#F5F3ED/);
+  assert.match(cssSource, /font-display:\s*"Newsreader"/);
+  assert.match(cssSource, /\.v3-slide-title\s*\{[^}]*font:\s*500 clamp\(/s);
+  assert.match(cssSource, /\.v3-form-grid\s*\{[^}]*gap:\s*17px 26px/s);
+  assert.match(cssSource, /\.v3-field input,[\s\S]*?min-height:\s*42px/s);
+  assert.match(cssSource, /\.v3-side-note h3\s*\{[^}]*font:\s*500 24px/s);
+  assert.match(cssSource, /\.v3-deck-shell\s*\{[^}]*grid-template-rows:\s*56px minmax\(0, 1fr\) 48px/s);
+  assert.doesNotMatch(cssSource, /\.v3-slide-stage\s*\{[^}]*box-shadow:/s);
 });
 
 test("Living slide moves secondary asset details into a dedicated editable panel", () => {
