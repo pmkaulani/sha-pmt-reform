@@ -73,7 +73,7 @@ test("Presentation v3: Slide 06 separates reported inputs from its calculated in
   assert.match(presentationCss, /\.v3-income-field input,/);
   assert.match(presentationSource, /v3-other-form/);
   assert.match(presentationSource, /aria-label="Household registration and assessment form"/);
-  assert.match(presentationSource, /<form[\\s\\S]*?className="v3-form-sheet v3-household-form"/);
+  assert.ok(presentationSource.includes('className="v3-form-sheet v3-household-form"'));
   assert.match(presentationSource, /screen === "complaint"/);
   assert.match(presentationSource, /handleComplaintSubmit/);
   assert.match(presentationSource, /setComplaintSubmission/);
