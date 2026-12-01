@@ -439,7 +439,7 @@ test("All presentation slides use dedicated 16:9 fit rules and presenter documen
   }
 
   assert.ok(shellSource.includes("data-slide-id={activeSlideId}"));
-  assert.ok(presentationSource.includes("statementPreviewText"));
+  assert.ok(presentationSource.includes("{monospacedStatementText}"));
   assert.ok(presentationSource.includes("v3-statement-dialog"));
   assert.ok(presentationSource.includes("Complete statement ·"));
   assert.ok(cssSource.includes(".v3-statement-dialog"));
@@ -460,4 +460,40 @@ test("Contribution and payment labels are unambiguous in the presentation deck",
   assert.ok(presentationSource.includes("Regulation 19."));
   assert.ok(presentationSource.includes("Payment initiated: NO"));
   assert.ok(presentationSource.includes("Amount actually paid: KSh 0.00"));
+});
+
+
+test("Slides remain scrollable and the complete receipt is visible on slide 11", () => {
+  const presentationSource = fs.readFileSync(
+    path.join(__dirname, "../src/presentation/PresentationV3.jsx"),
+    "utf8"
+  );
+  const cssSource = fs.readFileSync(
+    path.join(__dirname, "../src/presentation/presentation-v3.css"),
+    "utf8"
+  );
+
+  const receiptStart = presentationSource.indexOf('{screen === "receipt" && (');
+  const appendixStart = presentationSource.indexOf('APPENDIX A1', receiptStart);
+  const receiptSlide = presentationSource.slice(receiptStart, appendixStart);
+
+  assert.ok(receiptStart >= 0 && appendixStart > receiptStart);
+  assert.ok(receiptSlide.includes("{monospacedStatementText}"));
+  assert.ok(receiptSlide.includes("Copy statement"));
+  assert.ok(receiptSlide.includes("Open clean print view"));
+  assert.ok(receiptSlide.includes("Payment initiated: NO"));
+  assert.match(cssSource, /\.v3-slide\s*\{[^}]*overflow-y:\s*auto\s*!important/s);
+  assert.match(cssSource, /\.v3-slide\[data-slide-id="receipt"\]\s*\{[^}]*overflow-y:\s*auto\s*!important/s);
+  assert.match(cssSource, /\.v3-receipt-inline-document\s*\{[^}]*overflow-x:\s*auto/s);
+});
+
+test("Statement printing keeps the React root visible and prints only the statement document", () => {
+  const cssSource = fs.readFileSync(
+    path.join(__dirname, "../src/presentation/presentation-v3.css"),
+    "utf8"
+  );
+
+  assert.match(cssSource, /\.v3-root\s*\{[^}]*display:\s*block\s*!important/s);
+  assert.match(cssSource, /\.v3-root \.v3-statement-dialog\.v3-no-print\s*\{[^}]*display:\s*block\s*!important/s);
+  assert.match(cssSource, /\.v3-root > \.v3-deck-shell[\s\S]*?display:\s*none\s*!important/s);
 });
