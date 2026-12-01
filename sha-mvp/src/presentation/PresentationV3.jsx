@@ -532,52 +532,7 @@ export default function PresentationV3({
                 </div>
               </div>
 
-              <div className="v3-cover-monolith">
-                <div className="v3-monolith-head">
-                  <span>ACTIVE DEMONSTRATION CASE</span>
-                  <b>{scenarioMeta.displayLabel}</b>
-                </div>
-                <div className="v3-monolith-figure-block">
-                  <span>Resolved net earned income</span>
-                  <div className="v3-figure v3-figure--light">
-                    {formatKsh(liveNetAnnual)}
-                    <small>/ yr</small>
-                  </div>
-                </div>
-                <div className="v3-monolith-rows">
-                  <div>
-                    <span>Household head</span>
-                    <b>
-                      {headName} · {countyDisplay}
-                    </b>
-                  </div>
-                  <div>
-                    <span>Household composition</span>
-                    <b>
-                      {inputs.householdSize || 1} members
-                      {inputs.dependantCount != null
-                        ? ` · ${inputs.dependantCount} dependants`
-                        : ""}
-                    </b>
-                  </div>
-                  <div>
-                    <span>Gross receipts</span>
-                    <b>
-                      {inputs.hasNoEarnedIncome
-                        ? "KSh 0 (explicit zero)"
-                        : liveGrossAnnual !== null
-                          ? formatKsh(liveGrossAnnual)
-                          : "Profile-only baseline"}
-                    </b>
-                  </div>
-                  <div>
-                    <span>Operating costs deducted</span>
-                    <b>
-                      {liveCostsAnnual !== null ? formatKsh(liveCostsAnnual) : "Not itemised"}
-                    </b>
-                  </div>
-                </div>
-              </div>
+
             </div>
 
             <div className="v3-cover-footer-strip">
@@ -746,13 +701,21 @@ export default function PresentationV3({
             <div className="v3-slide-header">
               <div>
                 <div className="v3-slide-eyebrow">04 / Household profile</div>
-                <h1 className="v3-slide-title">Who is in this household?</h1>
+                <h1 className="v3-slide-title">Household particulars and member information</h1>
               </div>
               <span className="v3-case-chip">Synthetic profile · Editable</span>
             </div>
 
             <div className="v3-two-col-grid v3-household-layout">
               <div className="v3-form-sheet v3-household-form">
+                <div className="v3-household-form-banner">
+                  <div>
+                    <span>SOCIAL HEALTH CONTRIBUTION RESEARCH · DATA CAPTURE</span>
+                    <strong>Household registration and assessment form</strong>
+                    <p>Complete the fields using information declared by the household. Do not estimate or infer missing details.</p>
+                  </div>
+                  <b>FORM 01 · PROFILE</b>
+                </div>
                 <div className="v3-form-section">
                   <div className="v3-form-section-title">
                     <strong>Household head &amp; size</strong>
@@ -895,36 +858,7 @@ export default function PresentationV3({
                 </div>
               </div>
 
-              <aside className="v3-side-note v3-household-note">
-                <div className="v3-note-label">Why this matters</div>
-                <h4>Record the household. Do not infer its income.</h4>
-                <p>
-                  Household size and recorded dependants are separate declarations. Support and health
-                  indicators are visible for review; they do not silently change the contribution formula.
-                </p>
-                <div className="v3-household-summary">
-                  <div className="v3-household-summary-row">
-                    <span>Household head</span>
-                    <strong>{headName}</strong>
-                  </div>
-                  <div className="v3-household-summary-row">
-                    <span>County</span>
-                    <strong>{countyDisplay}</strong>
-                  </div>
-                  <div className="v3-household-summary-row">
-                    <span>Household size</span>
-                    <strong>{inputs.householdSize || "—"} members</strong>
-                  </div>
-                  <div className="v3-household-summary-row">
-                    <span>Recorded dependants</span>
-                    <strong>
-                      {inputs.dependantCount !== null && inputs.dependantCount !== undefined
-                        ? inputs.dependantCount
-                        : "Not recorded"}
-                    </strong>
-                  </div>
-                </div>
-              </aside>
+
             </div>
 
             <div className="v3-slide-actions">
@@ -1119,7 +1053,12 @@ export default function PresentationV3({
                 <div className="v3-slide-eyebrow">06 / Earned income</div>
                 <h1 className="v3-slide-title">Reconciling gross receipts to net income.</h1>
               </div>
-              <span className="v3-period-chip">01 Nov 2025 — 31 Oct 2026</span>
+              <span className="v3-period-chip">Assessment period · 01 Nov 2025 — 31 Oct 2026</span>
+            </div>
+
+            <div className="v3-ledger-instructions">
+              <strong>Income worksheet</strong>
+              <span>Enter the total amounts in the right-hand column. Monthly averages and net earnings are recalculated from the figures you enter.</span>
             </div>
 
             <label className="v3-zero-toggle">
@@ -1223,7 +1162,7 @@ export default function PresentationV3({
                         <tr>
                           <th>Accounting line item</th>
                           <th className="numeric">Monthly avg</th>
-                          <th className="numeric">{months}-month total (KSh)</th>
+                          <th className="numeric">{months}-month total · enter KSh</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -1988,78 +1927,105 @@ export default function PresentationV3({
               renderCalculationGate("Calculation trace")
             ) : (
               <>
-                <div className="v3-calc-hero">
+                <div className="v3-calculation-result">
                   <div>
-                    <div className="v3-slide-eyebrow">Illustrative monthly contribution</div>
-                    <div className="v3-figure v3-figure--green">
-                      {formatKsh(receipt.contribution.finalMonthlyEquivalent)}
-                      <small>/ month</small>
-                    </div>
+                    <span>FINAL ILLUSTRATIVE CONTRIBUTION</span>
+                    <strong>{formatKsh(receipt.contribution.finalMonthlyEquivalent)}</strong>
+                    <small>per month · research calculation only</small>
                   </div>
-                  <div className="v3-calc-hero-meta">
-                    <div>
-                      <span>Evaluated AGI</span>
-                      <strong>{formatKsh(receipt.reconciliation.adjustedGrossIncomeKsh)}</strong>
-                    </div>
-                    <div>
-                      <span>Rate (Reg. 18(1))</span>
-                      <strong>
-                        2.75% → {formatKsh(receipt.contribution.annualContributionAtRate)}/yr
-                      </strong>
-                    </div>
-                    <div>
-                      <span>KSh 300 Floor (Reg. 18(2))</span>
-                      <strong>
-                        {receipt.contribution.minimumContributionFloorApplied
-                          ? "Applied (below KSh 300)"
-                          : "Not applied (exceeds KSh 300)"}
-                      </strong>
-                    </div>
-                  </div>
+                  <p>
+                    This result is not guessed from household assets. It follows from the
+                    household's recorded earned income, allowable costs, the resulting AGI,
+                    and the statutory contribution rate and minimum.
+                  </p>
                 </div>
 
-                <div className="v3-math-ledger">
-                  <div className="v3-math-row">
-                    <span>
-                      {receipt.incomeLines.length > 0
-                        ? "Gross declared earned receipts"
-                        : "Profile-only declared baseline (annualised)"}
-                    </span>
-                    <strong>
-                      {formatKsh(receipt.totals.totalGrossAnnualKsh || receipt.annualIncomeBaseKsh)}
-                    </strong>
-                  </div>
-                  {receipt.incomeLines.length > 0 && (
-                    <div className="v3-math-row">
-                      <span>Less: reconciled operating &amp; inventory costs</span>
+                <div className="v3-calculation-walkthrough" aria-label="Step-by-step contribution calculation">
+                  <section className="v3-calculation-step">
+                    <div className="v3-calculation-step-number">1</div>
+                    <div className="v3-calculation-step-explanation">
+                      <h3>Start with the money received</h3>
+                      <p>All declared earned receipts for the assessment period, before business costs are deducted.</p>
+                    </div>
+                    <div className="v3-calculation-step-value">
+                      <span>Gross earned receipts</span>
+                      <strong>{formatKsh(receipt.totals.totalGrossAnnualKsh || receipt.annualIncomeBaseKsh)}</strong>
+                    </div>
+                  </section>
+
+                  <section className="v3-calculation-step">
+                    <div className="v3-calculation-step-number">2</div>
+                    <div className="v3-calculation-step-explanation">
+                      <h3>Subtract the cost of earning that money</h3>
+                      <p>Stock and inventory costs, plus eligible direct operating expenses recorded in the ledger.</p>
+                    </div>
+                    <div className="v3-calculation-step-value">
+                      <span>Less · business costs</span>
                       <strong>({formatKsh(receipt.totals.totalExpensesAnnualKsh)})</strong>
                     </div>
-                  )}
-                  <div className="v3-math-row">
-                    <span>Annualised net earned-income base (× 12 months)</span>
-                    <strong>{formatKsh(receipt.reconciliation.annualNetEarnedBase)}</strong>
-                  </div>
-                  {receipt.adjustments.length > 0 ? (
-                    receipt.adjustments.map((adj, i) => (
-                      <div key={i} className="v3-math-row">
-                        <span>Less: {adj.name} (experimental)</span>
-                        <strong>({formatKsh(adj.amount)})</strong>
+                  </section>
+
+                  <section className="v3-calculation-step">
+                    <div className="v3-calculation-step-number">3</div>
+                    <div className="v3-calculation-step-explanation">
+                      <h3>Find the net earned-income base</h3>
+                      <p>Gross receipts minus business costs. This is the household's annualised net earnings before any separately enabled research adjustments.</p>
+                      <div className="v3-calculation-equation">
+                        {formatKsh(receipt.totals.totalGrossAnnualKsh || receipt.annualIncomeBaseKsh)}
+                        <span>−</span>
+                        {formatKsh(receipt.totals.totalExpensesAnnualKsh)}
+                        <span>=</span>
+                        <strong>{formatKsh(receipt.reconciliation.annualNetEarnedBase)}</strong>
                       </div>
-                    ))
-                  ) : (
-                    <div className="v3-math-row">
-                      <span>Post-base experimental deductions</span>
-                      <strong>KSh 0 (disabled for baseline)</strong>
                     </div>
-                  )}
-                  <div className="v3-math-row">
-                    <span>Adjusted Gross Income (AGI)</span>
-                    <strong>{formatKsh(receipt.reconciliation.adjustedGrossIncomeKsh)}</strong>
-                  </div>
-                  <div className="v3-math-row final">
-                    <span>Final illustrative contribution (2.75% ÷ 12 vs KSh 300 floor)</span>
-                    <strong>{formatKsh(receipt.contribution.finalMonthlyEquivalent)} / month</strong>
-                  </div>
+                    <div className="v3-calculation-step-value">
+                      <span>Net earned-income base</span>
+                      <strong>{formatKsh(receipt.reconciliation.annualNetEarnedBase)}</strong>
+                      <small>{formatKsh(receipt.reconciliation.annualNetEarnedBase / 12)} average per month</small>
+                    </div>
+                  </section>
+
+                  <section className="v3-calculation-step">
+                    <div className="v3-calculation-step-number">4</div>
+                    <div className="v3-calculation-step-explanation">
+                      <h3>Arrive at Adjusted Gross Income (AGI)</h3>
+                      <p>Any enabled research adjustments are shown separately. The baseline demonstration keeps unapproved adjustments switched off.</p>
+                      {receipt.adjustments.length > 0 ? (
+                        <div className="v3-calculation-adjustments">
+                          {receipt.adjustments.map((adj, i) => (
+                            <div key={i}><span>{adj.name}</span><strong>({formatKsh(adj.amount)})</strong></div>
+                          ))}
+                        </div>
+                      ) : (
+                        <div className="v3-calculation-no-adjustments">No experimental deductions applied in this baseline.</div>
+                      )}
+                    </div>
+                    <div className="v3-calculation-step-value v3-calculation-step-value--agi">
+                      <span>Final AGI used</span>
+                      <strong>{formatKsh(receipt.reconciliation.adjustedGrossIncomeKsh)}</strong>
+                    </div>
+                  </section>
+
+                  <section className="v3-calculation-step v3-calculation-step--final">
+                    <div className="v3-calculation-step-number">5</div>
+                    <div className="v3-calculation-step-explanation">
+                      <h3>Apply the contribution rate and minimum</h3>
+                      <p>Calculate 2.75% of AGI, divide the annual amount by 12, then compare the monthly result with the KSh 300 minimum under Regulation 18(2).</p>
+                      <div className="v3-calculation-formula">
+                        <div><span>AGI × 2.75% · Regulation 18(1)</span><strong>{formatKsh(receipt.reconciliation.adjustedGrossIncomeKsh)} × 0.0275 = {formatKsh(receipt.contribution.annualContributionAtRate)} per year</strong></div>
+                        <div><span>Annual contribution ÷ 12</span><strong>{formatKsh(receipt.contribution.annualContributionAtRate)} ÷ 12 = {formatKsh(receipt.contribution.monthlyEquivalentBeforeFloor)} per month</strong></div>
+                        <div><span>KSh 300 monthly minimum · Regulation 18(2)</span><strong>{receipt.contribution.minimumContributionFloorApplied ? "The calculated amount is below KSh 300, so the minimum applies." : "The calculated amount is above KSh 300, so the minimum does not change it."}</strong></div>
+                      </div>
+                    </div>
+                    <div className="v3-calculation-step-value v3-calculation-step-value--final">
+                      <span>Monthly contribution</span>
+                      <strong>{formatKsh(receipt.contribution.finalMonthlyEquivalent)}</strong>
+                    </div>
+                  </section>
+                </div>
+
+                <div className="v3-calculation-disclaimer">
+                  This is the amount calculated by the research prototype. No payment has been initiated or received.
                 </div>
 
                 <div className="v3-slide-actions">
