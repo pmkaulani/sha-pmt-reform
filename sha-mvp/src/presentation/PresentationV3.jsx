@@ -474,6 +474,27 @@ export default function PresentationV3({
   const orderedScenarioKeys = Object.keys(SCENARIO_LEDGER_SEEDS).filter(
     (name) => scenarios && scenarios[name]
   );
+  const scenarioGroups = {
+    earningCases: orderedScenarioKeys.filter((name) => {
+      const seed = SCENARIO_LEDGER_SEEDS[name];
+      return seed.demoType === "structured-ledger" && !seed.isSalariedControl;
+    }),
+    referenceCases: orderedScenarioKeys.filter((name) => {
+      const seed = SCENARIO_LEDGER_SEEDS[name];
+      return seed.isSalariedControl || seed.demoType === "explicit-zero";
+    }),
+    profileOnly: orderedScenarioKeys.filter(
+      (name) => SCENARIO_LEDGER_SEEDS[name].demoType === "profile-only"
+    )
+  };
+  const scenarioSelectionSummary =
+    scenarioMeta.demoType === "structured-ledger"
+      ? "A preloaded earned-income record is available to inspect and edit on the next screens."
+      : scenarioMeta.demoType === "explicit-zero"
+        ? "This example begins with an explicit declaration of no earned income. You can inspect the household information before review."
+        : scenarioMeta.demoType === "profile-only"
+          ? "This profile has no source-level business ledger. The prototype will not invent gross receipts or itemised costs."
+          : "A blank household form is ready for manual entry. No sample household information has been loaded.";
 
   return (
     <>
@@ -560,64 +581,55 @@ export default function PresentationV3({
             SLIDE 02 · THE ASSESSMENT QUESTION
            ════════════════════════════════════════════════════════════════ */}
         {screen === "question" && (
-          <div className="v3-slide-body">
+          <div className="v3-slide-body v3-problem-slide">
             <div className="v3-slide-header">
               <div>
-                <div className="v3-slide-eyebrow">02 / The assessment question</div>
-                <h1 className="v3-slide-title">Turnover is not net income.</h1>
+                <div className="v3-slide-eyebrow">02 / The problem we are addressing</div>
+                <h1 className="v3-slide-title">A statement should explain the assessment — not just show a figure.</h1>
               </div>
-              <span className="v3-case-chip">{scenarioMeta.shortRole}</span>
+              <span className="v3-case-chip">Explainability · itemisation · review</span>
             </div>
 
-            <p className="v3-slide-copy">
-              A market trader selling stock or a treasurer handling group transfers passes large
-              sums through a till or M-PESA wallet. Only resolved earnings after inventory and direct
-              business costs reflect ability to pay.
+            <p className="v3-slide-copy v3-problem-intro">
+              A household should be able to understand how its assessment was reached. The statement
+              should make the information, treatment and reasoning visible so that a member or
+              reviewer can follow the decision and identify an error.
             </p>
 
-            <div className="v3-question-visual">
-              <div className="v3-q-col">
-                <div className="v3-q-tag">1 · Cash throughput</div>
-                <div className="v3-figure">
-                  {liveGrossAnnual !== null ? formatKsh(liveGrossAnnual) : formatKsh(inputs.grossMpesaMonthly || 0)}
-                </div>
-                <div className="v3-q-sub">
-                  {liveGrossAnnual !== null
-                    ? "Annual gross receipts (money passing through the till)"
-                    : "Monthly M-PESA transaction activity"}
-                </div>
-                <div className="v3-q-note">
-                  Taxable capacity does not equal gross sales or mobile-money turnover.
+            <div className="v3-problem-list" aria-label="Problems the research prototype is designed to address">
+              <div className="v3-problem-point">
+                <span className="v3-problem-index">01</span>
+                <div>
+                  <h2>What information was recorded?</h2>
+                  <p>The household profile, declared income sources, business costs and other cash flows should be visible in one coherent record.</p>
                 </div>
               </div>
-
-              <div className="v3-q-operator" aria-hidden="true">−</div>
-
-              <div className="v3-q-col">
-                <div className="v3-q-tag">2 · Cost of doing business</div>
-                <div className="v3-figure v3-figure--brass">
-                  {liveCostsAnnual !== null ? formatKsh(liveCostsAnnual) : "KSh 0"}
-                </div>
-                <div className="v3-q-sub">
-                  Opening stock + Purchases − Closing stock + Direct operating costs
-                </div>
-                <div className="v3-q-note">
-                  Restocking inventory and fuel/permits are costs of generating turnover, not income.
+              <div className="v3-problem-point">
+                <span className="v3-problem-index">02</span>
+                <div>
+                  <h2>How was each item treated?</h2>
+                  <p>The statement should distinguish what was included, excluded or held for review — and explain the reason for that treatment.</p>
                 </div>
               </div>
-
-              <div className="v3-q-operator" aria-hidden="true">=</div>
-
-              <div className="v3-q-col v3-q-col--highlight">
-                <div className="v3-q-tag">3 · Net earned base (AGI input)</div>
-                <div className="v3-figure v3-figure--green">{formatKsh(liveNetAnnual)}</div>
-                <div className="v3-q-sub">
-                  {formatKsh((liveNetAnnual || 0) / 12)} / month average net earned income
-                </div>
-                <div className="v3-q-note">
-                  Remittances, loans, chama custody, and M-PESA balances stay strictly separate on Slide 07.
+              <div className="v3-problem-point">
+                <span className="v3-problem-index">03</span>
+                <div>
+                  <h2>How was the assessment reached?</h2>
+                  <p>The calculation path, assumptions and adjustments should be presented in order, rather than hidden behind one unexplained result.</p>
                 </div>
               </div>
+              <div className="v3-problem-point">
+                <span className="v3-problem-index">04</span>
+                <div>
+                  <h2>What happens when something is wrong?</h2>
+                  <p>A member and reviewer should be able to inspect the source information, record a correction and see what changed.</p>
+                </div>
+              </div>
+            </div>
+
+            <div className="v3-problem-outcome">
+              <span>THE RESEARCH OBJECTIVE</span>
+              <strong>An understandable, itemised and reviewable assessment statement — from declared information to final outcome.</strong>
             </div>
 
             <div className="v3-slide-actions">
@@ -630,69 +642,141 @@ export default function PresentationV3({
             </div>
           </div>
         )}
-
         {/* ════════════════════════════════════════════════════════════════
             SLIDE 03 · CHOOSE A HOUSEHOLD
            ════════════════════════════════════════════════════════════════ */}
         {screen === "scenario" && (
-          <div className="v3-slide-body">
+          <div className="v3-slide-body v3-scenario-slide">
             <div className="v3-slide-header">
               <div>
-                <div className="v3-slide-eyebrow">03 / Choose a household</div>
-                <h1 className="v3-slide-title">Nine synthetic cases — honestly labelled.</h1>
+                <div className="v3-slide-eyebrow">03 / Select a demonstration household</div>
+                <h1 className="v3-slide-title">Choose a household to walk through the process.</h1>
+                <p className="v3-slide-copy v3-scenario-intro">
+                  Select a synthetic example to prefill the assessment. You will inspect and can edit
+                  its information before the prototype calculates anything.
+                </p>
               </div>
               <button
                 type="button"
                 className={`v3-btn${activeScenario === "Custom" ? " primary" : ""}`}
                 onClick={onSelectCustom}
               >
-                {activeScenario === "Custom" ? "✓ Custom manual entry" : "Start blank Custom entry"}
+                {activeScenario === "Custom" ? "✓ Blank manual entry selected" : "Start with a blank form"}
               </button>
             </div>
 
-            <div className="v3-scenario-grid" role="list" aria-label="Synthetic demonstration households">
-              {orderedScenarioKeys.map((name) => {
-                const seed = SCENARIO_LEDGER_SEEDS[name];
-                const isSelected = activeScenario === name;
-                return (
-                  <button
-                    key={name}
-                    type="button"
-                    role="listitem"
-                    className={`v3-scenario-card${isSelected ? " is-selected" : ""}`}
-                    onClick={() => loadScenario(name)}
-                    aria-pressed={isSelected}
-                  >
-                    <div className="v3-scenario-card-top">
-                      <span
-                        className={`v3-demo-kind v3-demo-kind--${
-                          seed.isSalariedControl ? "control" : seed.demoType
-                        }`}
+            <div className="v3-scenario-groups" aria-label="Demonstration household categories">
+              <section className="v3-scenario-group v3-scenario-group--primary">
+                <div className="v3-scenario-group-heading">
+                  <span>GROUP 01</span>
+                  <h2>Declared-earnings households</h2>
+                  <p>Examples with an income source record to inspect and edit.</p>
+                </div>
+                <div className="v3-scenario-options" role="list" aria-label="Declared-earnings households">
+                  {scenarioGroups.earningCases.map((name, index) => {
+                    const seed = SCENARIO_LEDGER_SEEDS[name];
+                    const isSelected = activeScenario === name;
+                    return (
+                      <button
+                        key={name}
+                        type="button"
+                        role="listitem"
+                        className={`v3-scenario-option${isSelected ? " is-selected" : ""}`}
+                        onClick={() => loadScenario(name)}
+                        aria-pressed={isSelected}
                       >
-                        {demoTypeBadgeLabel(seed)}
-                      </span>
-                      <span className="v3-scenario-net">
-                        {formatKsh(seed.expectedMonthlyNetKsh)}/mo
-                      </span>
-                    </div>
-                    <strong className="v3-scenario-title">{seed.displayLabel}</strong>
-                    <span className="v3-scenario-role">{seed.shortRole}</span>
-                  </button>
-                );
-              })}
+                        <span className="v3-scenario-option-index">{String(index + 1).padStart(2, "0")}</span>
+                        <span className="v3-scenario-option-content">
+                          <span className="v3-scenario-option-kind">{demoTypeBadgeLabel(seed)}</span>
+                          <strong>{seed.displayLabel}</strong>
+                          <small>{seed.shortRole}</small>
+                        </span>
+                        <span className="v3-scenario-option-state" aria-hidden="true">{isSelected ? "✓" : "＋"}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+
+              <div className="v3-scenario-groups-secondary">
+                <section className="v3-scenario-group">
+                  <div className="v3-scenario-group-heading">
+                    <span>GROUP 02</span>
+                    <h2>Reference cases</h2>
+                    <p>Different assessment conditions for comparison.</p>
+                  </div>
+                  <div className="v3-scenario-options" role="list" aria-label="Reference households">
+                    {scenarioGroups.referenceCases.map((name, index) => {
+                      const seed = SCENARIO_LEDGER_SEEDS[name];
+                      const isSelected = activeScenario === name;
+                      return (
+                        <button
+                          key={name}
+                          type="button"
+                          role="listitem"
+                          className={`v3-scenario-option${isSelected ? " is-selected" : ""}`}
+                          onClick={() => loadScenario(name)}
+                          aria-pressed={isSelected}
+                        >
+                          <span className="v3-scenario-option-index">{String(index + 1).padStart(2, "0")}</span>
+                          <span className="v3-scenario-option-content">
+                            <span className="v3-scenario-option-kind">{demoTypeBadgeLabel(seed)}</span>
+                            <strong>{seed.displayLabel}</strong>
+                            <small>{seed.shortRole}</small>
+                          </span>
+                          <span className="v3-scenario-option-state" aria-hidden="true">{isSelected ? "✓" : "＋"}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
+
+                <section className="v3-scenario-group v3-scenario-group--profile">
+                  <div className="v3-scenario-group-heading">
+                    <span>GROUP 03</span>
+                    <h2>Profile-only examples</h2>
+                    <p>Household details without an invented source-level business ledger.</p>
+                  </div>
+                  <div className="v3-scenario-options" role="list" aria-label="Profile-only examples">
+                    {scenarioGroups.profileOnly.map((name, index) => {
+                      const seed = SCENARIO_LEDGER_SEEDS[name];
+                      const isSelected = activeScenario === name;
+                      return (
+                        <button
+                          key={name}
+                          type="button"
+                          role="listitem"
+                          className={`v3-scenario-option${isSelected ? " is-selected" : ""}`}
+                          onClick={() => loadScenario(name)}
+                          aria-pressed={isSelected}
+                        >
+                          <span className="v3-scenario-option-index">{String(index + 1).padStart(2, "0")}</span>
+                          <span className="v3-scenario-option-content">
+                            <span className="v3-scenario-option-kind">{demoTypeBadgeLabel(seed)}</span>
+                            <strong>{seed.displayLabel}</strong>
+                            <small>{seed.shortRole}</small>
+                          </span>
+                          <span className="v3-scenario-option-state" aria-hidden="true">{isSelected ? "✓" : "＋"}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
+              </div>
             </div>
 
-            <div className="v3-scenario-seed-note">
+            <div className="v3-scenario-selection">
               <div>
-                <strong>{scenarioMeta.displayLabel}:</strong> {scenarioMeta.syntheticSeedNote}
+                <span className="v3-scenario-selection-label">CURRENT SELECTION</span>
+                <strong>{scenarioMeta.displayLabel}</strong>
+                <p>{scenarioSelectionSummary}</p>
               </div>
               <button type="button" className="v3-btn primary" onClick={() => navigate("household")}>
-                Inspect profile →
+                Continue to household form →
               </button>
             </div>
           </div>
         )}
-
         {/* ════════════════════════════════════════════════════════════════
             SLIDE 04 · HOUSEHOLD PROFILE
            ════════════════════════════════════════════════════════════════ */}
