@@ -2126,6 +2126,15 @@
   color: #53675D;
   font: 14px/1.45 Arial, Helvetica, sans-serif;
 }
+.v3-income-report-lines .v3-income-report-pending {
+  border-color: #DED3BB;
+  background: #FBF8F1;
+}
+.v3-income-report-lines .v3-income-report-pending strong {
+  color: #795A2D;
+  text-align: left;
+  font-size: 16px;
+}
 .v3-income-report-lines .v3-income-report-net {
   margin-top: 6px;
   padding: 15px 13px;
