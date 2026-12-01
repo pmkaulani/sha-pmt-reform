@@ -97,6 +97,13 @@ export default function ContributionStatementDocument({ receipt, results, format
           <div><dt>Dependants</dt><dd>{household.dependantCount ?? "Not recorded"}</dd></div>
           <div><dt>Age / gender</dt><dd>{household.headDescription || "Not recorded"}</dd></div>
           <div><dt>Assessment period</dt><dd>{periodLabel}</dd></div>
+          <div><dt>Dwelling / tenure</dt><dd>{[household.dwellingType, household.ownershipStatus].filter(Boolean).join(" · ") || "Not recorded"}</dd></div>
+          <div><dt>Walls / roof / floor</dt><dd>{[household.wallMaterial, household.roofMaterial, results?.d?.floorMaterial].filter(Boolean).join(" · ") || "Not recorded"}</dd></div>
+          <div><dt>Water / sanitation</dt><dd>{[household.waterSource, results?.d?.sanitationType].filter(Boolean).join(" · ") || "Not recorded"}</dd></div>
+          <div><dt>Lighting / cooking</dt><dd>{[household.lightingEnergy, household.cookingEnergy].filter(Boolean).join(" · ") || "Not recorded"}</dd></div>
+          <div><dt>Assets reported</dt><dd>{Array.isArray(household.assets) && household.assets.length ? household.assets.map((asset) => String(asset).replace(/_/g, " ")).join(", ") : "None recorded"}</dd></div>
+          <div><dt>Land / livestock</dt><dd>{[household.landAcreage != null ? household.landAcreage + " acres" : null, household.livestockCount != null ? household.livestockCount + " head" : null].filter(Boolean).join(" · ") || "Not recorded"}</dd></div>
+          <div><dt>Social assistance</dt><dd>{household.receivesAid ? "Reported recipient" : "Not reported"}</dd></div>
         </dl>
       </section>
 
