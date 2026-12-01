@@ -158,7 +158,7 @@ export default function DeckControls({
           title="Click to open slide overview (O)"
         >
           <span className="v3-deck-counter-num">
-            {isAppendix ? "A1 · Appendix" : `${activeSlide.number} / ${String(totalMain).padStart(2, "0")}`}
+            {isAppendix ? `${activeSlide.number} · Appendix` : `${activeSlide.number} / ${String(totalMain).padStart(2, "0")}`}
           </span>
           <span className="v3-deck-counter-title">{activeSlide.title}</span>
         </button>
