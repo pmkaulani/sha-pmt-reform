@@ -1223,7 +1223,7 @@ export default function PresentationV3({
             </div>
 
             <div className="v3-income-reporting-intro">
-              <strong>First: report the household's actual figures</strong>
+              <strong>First: Report the household's actual figures</strong>
               <p>Use the labelled fields below. Enter the total amounts for the number of months covered. The income report underneath each form is prepared automatically; do not enter figures into that report.</p>
             </div>
 
