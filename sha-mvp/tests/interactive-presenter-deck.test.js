@@ -33,10 +33,10 @@ import { formatV3TextStatement } from "../src/presentation/v3-statement-formatte
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-test("Deck structure: 11 main slides + 1 appendix slide with stable IDs and presenter notes", () => {
+test("Deck structure: 11 main slides + 2 appendices with stable IDs and presenter notes", () => {
   assert.equal(MAIN_SLIDES.length, 11);
-  assert.equal(APPENDIX_SLIDES.length, 1);
-  assert.equal(ALL_DECK_SLIDES.length, 12);
+  assert.equal(APPENDIX_SLIDES.length, 2);
+  assert.equal(ALL_DECK_SLIDES.length, 13);
 
   assert.deepEqual(
     MAIN_SLIDES.map((s) => s.id),
@@ -56,6 +56,8 @@ test("Deck structure: 11 main slides + 1 appendix slide with stable IDs and pres
   );
   assert.equal(APPENDIX_SLIDES[0].id, "correction");
   assert.equal(APPENDIX_SLIDES[0].number, "A1");
+  assert.equal(APPENDIX_SLIDES[1].id, "complaint");
+  assert.equal(APPENDIX_SLIDES[1].number, "A2");
 
   for (const slide of ALL_DECK_SLIDES) {
     assert.ok(slide.title && slide.title.length > 0, `Slide ${slide.id} needs title`);
@@ -109,6 +111,12 @@ test("Deck keyboard navigation: advances, rewinds, respects Appendix boundary, a
     slideId: "receipt"
   });
   assert.equal(resolveDeckKeyAction({ key: "ArrowRight", activeSlideId: "correction" }), null);
+  assert.deepEqual(resolveDeckKeyAction({ key: "ArrowLeft", activeSlideId: "complaint" }), {
+    type: "GO_MAIN",
+    index: 10,
+    slideId: "receipt"
+  });
+  assert.equal(resolveDeckKeyAction({ key: "ArrowRight", activeSlideId: "complaint" }), null);
 
   // Never hijacks form inputs, buttons, contentEditable, or modifier combos
   for (const tag of ["INPUT", "TEXTAREA", "SELECT", "BUTTON", "input", "select"]) {
@@ -418,6 +426,9 @@ test("Meeting presentation uses a clean white opening and large, familiar input 
   assert.ok(introMetadata.includes('theme: "light"'));
   assert.doesNotMatch(presentationSource, /v3-cover-monolith|ACTIVE DEMONSTRATION CASE/);
   assert.ok(presentationSource.includes("v3-household-form-banner"));
+  assert.ok(presentationSource.includes('<form'));
+  assert.ok(presentationSource.includes('aria-label="Household registration and assessment form"'));
+  assert.ok(!presentationSource.includes('className="v3-two-col-grid v3-household-layout"'));
   assert.ok(presentationSource.includes("Household registration and assessment form"));
   assert.ok(presentationSource.includes("v3-income-reporting-intro"));
   assert.ok(presentationSource.includes("Report the household's actual figures"));
@@ -430,6 +441,16 @@ test("Meeting presentation uses a clean white opening and large, familiar input 
   assert.ok(presentationSource.includes("M-PESA transaction activity"));
   assert.ok(presentationSource.includes("v3-calculation-walkthrough"));
   assert.ok(presentationSource.includes("v3-calculation-step-number"));
+  assert.ok(presentationSource.includes('screen === "complaint"'));
+  assert.ok(presentationSource.includes('navigate("complaint")'));
+  assert.ok(presentationSource.includes("Select the type of problem"));
+  assert.ok(presentationSource.includes("What should it say instead?"));
+  assert.ok(presentationSource.includes("Explain why you believe this is wrong"));
+  assert.ok(presentationSource.includes("Supporting evidence reference (optional)"));
+  assert.ok(presentationSource.includes("Submit complaint in this demo"));
+  assert.ok(presentationSource.includes("not transmitted to SHA"));
+  assert.ok(slidesSource.includes('id: "complaint"'));
+  assert.ok(slidesSource.includes('number: "A2"'));
   assert.ok(cssSource.includes("--sha-paper: #FFFFFF;"));
   assert.ok(cssSource.includes(".v3-household-form .v3-field input,"));
   assert.ok(cssSource.includes("--font-body: Arial, Helvetica, sans-serif;"));
