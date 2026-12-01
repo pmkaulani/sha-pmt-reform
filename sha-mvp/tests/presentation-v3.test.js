@@ -53,7 +53,7 @@ function runWanjiruAssessment(adminParams = { enableExperimentalPolicyAdjustment
   };
 }
 
-test("Presentation v3: Slide 06 explains its arithmetic, Slide 07 is a declaration form, and the statement uses readable system fonts", () => {
+test("Presentation v3: Slide 06 separates reported inputs from its calculated income report, Slide 07 is a declaration form, and the statement uses readable system fonts", () => {
   const presentationSource = fs.readFileSync(
     path.resolve(__dirname, "../src/presentation/PresentationV3.jsx"),
     "utf8"
@@ -63,9 +63,14 @@ test("Presentation v3: Slide 06 explains its arithmetic, Slide 07 is a declarati
     "utf8"
   );
 
-  assert.match(presentationSource, /v3-income-equation/);
-  assert.match(presentationSource, /Monthly average/);
-  assert.match(presentationSource, /Opening stock \+ purchases − closing stock/);
+  assert.match(presentationSource, /v3-income-report/);
+  assert.match(presentationSource, /Average net earned income per month/);
+  assert.match(presentationSource, /Opening and closing stock are inventory balances/);
+  assert.match(presentationSource, /Report the household's actual figures/);
+  assert.match(presentationSource, /v3-income-field/);
+  assert.match(presentationSource, /v3-income-expense-row/);
+  assert.doesNotMatch(presentationSource, /className="v3-ledger"/);
+  assert.match(presentationCss, /\.v3-income-field input,/);
   assert.match(presentationSource, /v3-other-form/);
   assert.match(presentationSource, /M-PESA transaction activity/);
   assert.match(presentationSource, /Total received in period/);
