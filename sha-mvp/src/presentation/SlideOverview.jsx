@@ -1,6 +1,6 @@
 /**
  * SlideOverview.jsx
- * On-demand modal slide sorter displaying all 11 Main Slides plus the technical Appendix A1.
+ * On-demand modal slide sorter displaying all 11 Main Slides plus Appendices A1 and A2.
  * Supports Escape closing and returns focus via parent callback.
  */
 import React, { useEffect, useRef } from "react";
