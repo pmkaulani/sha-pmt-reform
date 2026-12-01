@@ -1,5 +1,5 @@
 /**
- * Presentation Deck Slide Metadata (11 Main Slides + Appendix)
+ * Presentation Deck Slide Metadata (11 Main Slides + Appendices A1 and A2)
  *
  * Module-level constants shared between PresentationV3, DeckShell,
  * SlideOverview, and PresenterNotes. Presenter speaking notes stay in
@@ -93,7 +93,7 @@ export const MAIN_SLIDES = Object.freeze([
     shortTitle: "Statement",
     title: "Itemised statement",
     theme: "light",
-    note: "Show the fixed-width 100-column statement bound to the immutable calculation snapshot, timestamped at calculation time, with Payment initiated: NO and clear regulatory disclosures. Mention Appendix A1 is available for audit/correction demos."
+    note: "Show the complete itemised household statement and its payment-status disclosure. Ask the room to imagine the citizen checking each line after receiving it. Point out the visible complaint action: the citizen can select the disputed item, enter what the statement shows, provide the correct information and explain the issue. The demonstration complaint form is Appendix A2; it creates a local sample record only and does not contact SHA. Appendix A1 remains the technical audit/correction demonstration."
   }
 ]);
 
@@ -104,7 +104,15 @@ export const APPENDIX_SLIDES = Object.freeze([
     shortTitle: "Correction audit",
     title: "Correction history",
     theme: "light",
-    note: "Demonstrate how a contested declaration creates a revised calculation snapshot on an independent deep clone while preserving the original declaration and audit history intact."
+    note: "Demonstrate how a contested declaration creates a revised calculation snapshot on an independent deep clone while preserving the original declaration and audit history intact. This is the technical reviewer workflow, separate from the citizen complaint form."
+  },
+  {
+    id: "complaint",
+    number: "A2",
+    shortTitle: "Citizen complaint",
+    title: "Complaint / correction request",
+    theme: "light",
+    note: "Start from Slide 11's citizen complaint button. Show how a member selects the type of problem, identifies the statement line, records the value printed, supplies the correct information, explains the issue, and provides an optional evidence reference. Submit to create a demonstration-only complaint record. Be explicit that the form is not connected to SHA, does not transmit the complaint and does not alter the calculation."
   }
 ]);
 
@@ -148,7 +156,7 @@ export function resolveDeckKeyAction({
 
   const currentIdx = MAIN_SLIDES.findIndex((s) => s.id === activeSlideId);
   if (currentIdx === -1) {
-    // When on Appendix A1, do not hijack Space/ArrowRight; allow explicit return to main deck.
+    // On appendix screens, keep slide-show navigation from accidentally changing a citizen's form; explicit in-page buttons control return to the statement.
     if (key === "Home") return { type: "GO_MAIN", index: 0, slideId: MAIN_SLIDES[0].id };
     if (key === "End" || key === "ArrowLeft" || key === "PageUp") {
       const lastIdx = MAIN_SLIDES.length - 1;
