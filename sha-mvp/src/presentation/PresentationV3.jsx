@@ -505,9 +505,9 @@ export default function PresentationV3({
                   A clearer way to assess household contributions.
                 </h1>
                 <p className="v3-slide-copy v3-copy--light">
-                  Evaluating an explicit declared-income and cash-flow methodology for Kenya’s
-                  non-salaried households — separating business turnover, cost of goods sold, and
-                  non-earned transfers before calculating illustrative contributions.
+                  A practical research prototype for evaluating what non-salaried households can
+                  contribute — distinguishing business turnover from net earnings and keeping
+                  transfers separate from income.
                 </p>
 
                 <div className="v3-cover-disclosure">
