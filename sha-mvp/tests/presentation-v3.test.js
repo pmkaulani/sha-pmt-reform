@@ -78,8 +78,8 @@ test("Presentation v3: Slide 06 separates reported inputs from its calculated in
   assert.match(presentationSource, /handleComplaintSubmit/);
   assert.match(presentationSource, /setComplaintSubmission/);
   assert.match(presentationSource, /DEMO-CR-/);
-  assert.match(presentationCss, /\\.v3-citizen-complaint-cta/);
-  assert.match(presentationCss, /\\.v3-complaint-field textarea/);
+  assert.ok(presentationCss.includes(".v3-citizen-complaint-cta"));
+  assert.ok(presentationCss.includes(".v3-complaint-field textarea"));
   assert.match(presentationSource, /M-PESA transaction activity/);
   assert.match(presentationSource, /Total received in period/);
   assert.match(presentationCss, /--font-body:\s*Arial, Helvetica, sans-serif/);
