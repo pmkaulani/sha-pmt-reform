@@ -388,7 +388,7 @@ test("Presentation whitespace: slide typography, form controls and content panel
   assert.match(shellSource, /data-slide-id=\{activeSlideId\}/);
   assert.match(presentationSource, /Household particulars and member information/);
   assert.match(cssSource, /--sha-paper:\s*#FFFFFF/);
-  assert.match(cssSource, /font-display:\s*"Newsreader"/);
+  assert.match(cssSource, /font-display:\s*"Times New Roman"/);
   assert.match(cssSource, /\.v3-slide-title\s*\{[^}]*font:\s*500 clamp\(/s);
   assert.match(cssSource, /\.v3-form-grid\s*\{[^}]*gap:\s*17px 26px/s);
   assert.match(cssSource, /\.v3-field input,[\s\S]*?min-height:\s*42px/s);
@@ -420,11 +420,18 @@ test("Meeting presentation uses a clean white opening and large, familiar input 
   assert.ok(presentationSource.includes("v3-household-form-banner"));
   assert.ok(presentationSource.includes("Household registration and assessment form"));
   assert.ok(presentationSource.includes("v3-ledger-instructions"));
-  assert.ok(presentationSource.includes("-month total · enter KSh"));
+  assert.ok(presentationSource.includes("Enter KSh here"));
+  assert.ok(presentationSource.includes("v3-income-equation"));
+  assert.ok(presentationSource.includes("v3-other-form"));
+  assert.ok(presentationSource.includes("M-PESA transaction activity"));
   assert.ok(presentationSource.includes("v3-calculation-walkthrough"));
   assert.ok(presentationSource.includes("v3-calculation-step-number"));
   assert.ok(cssSource.includes("--sha-paper: #FFFFFF;"));
   assert.ok(cssSource.includes(".v3-household-form .v3-field input,"));
+  assert.ok(cssSource.includes("--font-body: Arial, Helvetica, sans-serif;"));
+  assert.ok(cssSource.includes("--font-display: \"Times New Roman\", Times, serif;"));
+  assert.ok(cssSource.includes(".v3-statement-document-page {"));
+  assert.ok(cssSource.includes("font: 15px/1.4 \"Times New Roman\", Times, serif;"));
   assert.ok(cssSource.includes("font-size: 18px;"));
   assert.ok(cssSource.includes(".v3-ledger input,"));
   assert.ok(cssSource.includes("font: 500 17px/1.2 var(--font-mono);"));
