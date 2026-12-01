@@ -1058,7 +1058,7 @@ export default function PresentationV3({
 
             <div className="v3-ledger-instructions">
               <strong>Income worksheet</strong>
-              <span>Enter the total amounts in the right-hand column. Monthly averages and net earnings are recalculated from the figures you enter.</span>
+              <span>Enter the observation-period totals in the right-hand column. The monthly averages, total costs and net earnings are calculated automatically and explained below each worksheet.</span>
             </div>
 
             <label className="v3-zero-toggle">
@@ -1161,8 +1161,8 @@ export default function PresentationV3({
                       <thead>
                         <tr>
                           <th>Accounting line item</th>
-                          <th className="numeric">Monthly avg</th>
-                          <th className="numeric">{months}-month total · enter KSh</th>
+                          <th className="numeric">Monthly average<br /><small>Calculated automatically</small></th>
+                          <th className="numeric">{months}-month total<br /><small>Enter KSh here</small></th>
                         </tr>
                       </thead>
                       <tbody>
@@ -1342,6 +1342,43 @@ export default function PresentationV3({
                         </tr>
                       </tbody>
                     </table>
+                    <div className="v3-income-equation" aria-label="Explanation of the income calculation">
+                      <div className="v3-income-equation-heading">How the net figure is worked out</div>
+                      <div className="v3-income-equation-grid">
+                        <div>
+                          <span>1 · Gross receipts</span>
+                          <strong>{formatKsh(gross)}</strong>
+                        </div>
+                        {showInventory && (
+                          <div>
+                            <span>2 · Cost of goods sold</span>
+                            <strong>{formatKsh(opening)} + {formatKsh(purchases)} − {formatKsh(closing)} = {formatKsh(cogs)}</strong>
+                            <small>Opening stock + purchases − closing stock</small>
+                          </div>
+                        )}
+                        {uiRules.showOperatingExpenses ? (
+                          <div>
+                            <span>{showInventory ? "3 · Other operating costs" : "2 · Reported operating costs"}</span>
+                            <strong>{formatKsh(Math.max(0, totalCosts - cogs))}</strong>
+                          </div>
+                        ) : (
+                          <div>
+                            <span>Costs deducted</span>
+                            <strong>None for this income type</strong>
+                            <small>Current prototype treatment for this source</small>
+                          </div>
+                        )}
+                        <div className="v3-income-equation-result">
+                          <span>Net earned income · {months}-month period</span>
+                          <strong>{formatKsh(gross)} − {formatKsh(totalCosts)} = {formatKsh(net)}</strong>
+                        </div>
+                      </div>
+                      <div className="v3-income-monthly-equation">
+                        <span>Monthly average</span>
+                        <strong>{formatKsh(net)} ÷ {months} months = {formatKsh(net / months)} per month</strong>
+                      </div>
+                      <p>In plain language: the business keeps the amount left after the reported costs are deducted from its receipts. The monthly figure is that net amount divided by the number of months observed.</p>
+                    </div>
                   </div>
                 );
               })}
@@ -1492,25 +1529,29 @@ export default function PresentationV3({
               <span className="v3-case-chip">Strictly separated from earned income</span>
             </div>
 
-            <div className="v3-ledger-wrap">
-              <table className="v3-flow-table">
-                <thead>
-                  <tr>
-                    <th>Financial activity / cash flow</th>
-                    <th>Reported value</th>
-                    <th>Classification &amp; prototype rule</th>
-                    <th>In earned-income base?</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr>
-                    <td className="v3-flow-type">M-PESA transaction activity</td>
-                    <td>
+            <div className="v3-other-form">
+              <div className="v3-other-form-intro">
+                <strong>Other money, transfers and financial context</strong>
+                <p>Enter what the household reports. These are separate declaration fields, not additions to the earned-income total. Use monthly amounts where stated and the current balance for retained funds.</p>
+              </div>
+
+              <section className="v3-other-form-section">
+                <div className="v3-other-section-heading">
+                  <div>
+                    <h2>Transaction activity and liquidity</h2>
+                    <p>These figures help describe cash movement and available balances. Transaction volume is not the same as personal earnings.</p>
+                  </div>
+                </div>
+                <div className="v3-other-form-grid">
+                  <label className="v3-other-field" htmlFor="mpesa-volume">
+                    <span className="v3-other-field-label">M-PESA transaction activity</span>
+                    <div className="v3-other-input-wrap">
+                      <span>KSh / month</span>
                       <input
                         id="mpesa-volume"
                         type="number"
                         min={0}
-                        aria-label="M-PESA transaction activity"
+                        aria-label="M-PESA transaction activity per month"
                         value={inputs.grossMpesaMonthly === "" ? "" : (inputs.grossMpesaMonthly ?? "")}
                         onChange={(e) => {
                           const raw = e.target.value;
@@ -1519,17 +1560,16 @@ export default function PresentationV3({
                         onBlur={() => {
                           if (inputs.grossMpesaMonthly === "") upd("grossMpesaMonthly", 0);
                         }}
-                      />{" "}
-                      / mo
-                    </td>
-                    <td>Transaction turnover signal; volume is never automatically income</td>
-                    <td>
-                      <span className="v3-class-pill neutral">No · context only</span>
-                    </td>
-                  </tr>
-                  <tr>
-                    <td className="v3-flow-type">Average retained balance</td>
-                    <td>
+                      />
+                    </div>
+                    <small>Total transaction volume passing through the account. Not automatically treated as income.</small>
+                    <span className="v3-other-status">Recorded as transaction context only</span>
+                  </label>
+
+                  <label className="v3-other-field" htmlFor="retained-balance">
+                    <span className="v3-other-field-label">Average retained balance</span>
+                    <div className="v3-other-input-wrap">
+                      <span>KSh balance</span>
                       <input
                         id="retained-balance"
                         type="number"
@@ -1544,20 +1584,20 @@ export default function PresentationV3({
                           if (inputs.avgRetainedBalance === "") upd("avgRetainedBalance", 0);
                         }}
                       />
-                    </td>
-                    <td>Liquidity context only (stored float / balance is not new income)</td>
-                    <td>
-                      <span className="v3-class-pill neutral">No · liquidity context</span>
-                    </td>
-                  </tr>
-                  <tr>
-                    <td className="v3-flow-type">Diaspora / family remittances</td>
-                    <td>
+                    </div>
+                    <small>Money typically left in accounts or wallets. A balance is not new income.</small>
+                    <span className="v3-other-status">Recorded as liquidity context only</span>
+                  </label>
+
+                  <label className="v3-other-field" htmlFor="remittances">
+                    <span className="v3-other-field-label">Family / diaspora remittances</span>
+                    <div className="v3-other-input-wrap">
+                      <span>KSh / month</span>
                       <input
                         id="remittances"
                         type="number"
                         min={0}
-                        aria-label="Diaspora remittances"
+                        aria-label="Family and diaspora remittances per month"
                         value={inputs.diasporaRemittances === "" ? "" : (inputs.diasporaRemittances ?? "")}
                         onChange={(e) => {
                           const raw = e.target.value;
@@ -1566,156 +1606,210 @@ export default function PresentationV3({
                         onBlur={() => {
                           if (inputs.diasporaRemittances === "") upd("diasporaRemittances", 0);
                         }}
-                      />{" "}
-                      / mo
-                    </td>
-                    <td>Policy-review transfer; requires formal SHA inclusion rules</td>
-                    <td>
-                      <span className="v3-class-pill warn">Policy review</span>
-                    </td>
-                  </tr>
-                  <tr>
-                    <td className="v3-flow-type">Fuliza defaults &amp; SACCO account</td>
-                    <td>
-                      <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-                        <input
-                          id="fuliza-defaults"
-                          type="number"
-                          min={0}
-                          max={50}
-                          style={{ width: 64 }}
-                          aria-label="Fuliza defaults"
-                          value={inputs.fulizaDefaults === "" ? "" : (inputs.fulizaDefaults ?? "")}
-                          onChange={(e) => {
-                            const raw = e.target.value;
-                            upd("fulizaDefaults", raw === "" ? "" : Math.max(0, Math.round(Number(raw) || 0)));
-                          }}
-                          onBlur={() => {
-                            if (inputs.fulizaDefaults === "") upd("fulizaDefaults", 0);
-                          }}
-                        />
-                        <span>defaults ·</span>
-                        <select
-                          id="sacco-account"
-                          aria-label="Has active SACCO account"
-                          value={inputs.hasSaccoAccount ? "Yes" : "No"}
-                          onChange={(e) => upd("hasSaccoAccount", e.target.value === "Yes")}
-                        >
-                          <option value="No">SACCO: No</option>
-                          <option value="Yes">SACCO: Yes</option>
-                        </select>
-                      </div>
-                    </td>
-                    <td>Debt distress &amp; illiquid membership signals</td>
-                    <td>
-                      <span className="v3-class-pill neutral">No · context only</span>
-                    </td>
-                  </tr>
-                  {inputs.isGroupTreasurer && (
-                    <tr>
-                      <td className="v3-flow-type">Group / chama treasurer role</td>
-                      <td>Custodial group wallet</td>
-                      <td>Funds held in fiduciary custody for chama members (no personal amount claimed)</td>
-                      <td>
-                        <span className="v3-class-pill neutral">No · fiduciary only</span>
-                      </td>
-                    </tr>
-                  )}
-                  {otherMoneyEntries.map(({ src, originalIndex }) => {
-                    const rule = INCOME_SOURCE_RULES[src.sourceType] || {};
-                    return (
-                      <tr key={src.id || originalIndex}>
-                        <td className="v3-flow-type">
-                          <select
-                            className="v3-inline-select"
-                            aria-label="Non-earned flow category"
-                            value={src.sourceType}
-                            onChange={(e) =>
-                              updListItem("incomeSources", originalIndex, "sourceType", e.target.value)
-                            }
-                          >
-                            {OTHER_MONEY_SOURCE_TYPES.map((k) => (
-                              <option key={k} value={k}>
-                                {INCOME_SOURCE_RULES[k]?.label || k}
-                              </option>
-                            ))}
-                          </select>
-                        </td>
-                        <td>
-                          <input
-                            type="number"
-                            min={0}
-                            aria-label={`${rule.label || src.sourceType} amount`}
-                            value={src.amountReceivedKsh === "" ? "" : (src.amountReceivedKsh ?? "")}
-                            onChange={(e) =>
-                              updListItem(
-                                "incomeSources",
-                                originalIndex,
-                                "amountReceivedKsh",
-                                e.target.value === "" ? "" : Math.max(0, Number(e.target.value) || 0)
-                              )
-                            }
-                          />
-                        </td>
-                        <td>
-                          {rule.bucket === "FIDUCIARY_FLOW"
-                            ? "Fiduciary / custodial funds"
-                            : rule.bucket === "POLICY_REVIEW"
-                              ? "Transfer subject to SHA policy rule"
-                              : "Non-earned loan / reimbursement flow"}
-                        </td>
-                        <td>
-                          <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                            <span className="v3-class-pill neutral">No · separated</span>
+                      />
+                    </div>
+                    <small>Support received from relatives or people living outside the household.</small>
+                    <span className="v3-other-status review">Kept separate · policy classification required</span>
+                  </label>
+                </div>
+              </section>
+
+              <section className="v3-other-form-section">
+                <div className="v3-other-section-heading">
+                  <div>
+                    <h2>Debt and membership context</h2>
+                    <p>Record these facts without treating borrowing or account membership as earned income.</p>
+                  </div>
+                </div>
+                <div className="v3-other-form-grid v3-other-form-grid--two">
+                  <label className="v3-other-field" htmlFor="fuliza-defaults">
+                    <span className="v3-other-field-label">Fuliza defaults recorded</span>
+                    <div className="v3-other-input-wrap">
+                      <span>Number of defaults</span>
+                      <input
+                        id="fuliza-defaults"
+                        type="number"
+                        min={0}
+                        max={50}
+                        aria-label="Number of Fuliza defaults"
+                        value={inputs.fulizaDefaults === "" ? "" : (inputs.fulizaDefaults ?? "")}
+                        onChange={(e) => {
+                          const raw = e.target.value;
+                          upd("fulizaDefaults", raw === "" ? "" : Math.max(0, Math.round(Number(raw) || 0)));
+                        }}
+                        onBlur={() => {
+                          if (inputs.fulizaDefaults === "") upd("fulizaDefaults", 0);
+                        }}
+                      />
+                    </div>
+                    <small>Enter the number of defaults reported for the recorded period.</small>
+                    <span className="v3-other-status">Debt-distress context only</span>
+                  </label>
+
+                  <label className="v3-other-field" htmlFor="sacco-account">
+                    <span className="v3-other-field-label">Active SACCO account</span>
+                    <select
+                      id="sacco-account"
+                      aria-label="Has active SACCO account"
+                      value={inputs.hasSaccoAccount ? "Yes" : "No"}
+                      onChange={(e) => upd("hasSaccoAccount", e.target.value === "Yes")}
+                    >
+                      <option value="No">No</option>
+                      <option value="Yes">Yes</option>
+                    </select>
+                    <small>Membership is recorded as context and is not a measure of disposable income.</small>
+                    <span className="v3-other-status">Membership context only</span>
+                  </label>
+                </div>
+              </section>
+
+              {inputs.isGroupTreasurer && (
+                <div className="v3-other-notice">
+                  <strong>Group / chama treasurer role recorded</strong>
+                  <span>Money held in a group wallet is treated as custodial funds unless a personal beneficial amount is separately established.</span>
+                </div>
+              )}
+
+              <section className="v3-other-form-section">
+                <div className="v3-other-section-heading v3-other-section-heading--actions">
+                  <div>
+                    <h2>Other declared cash flows</h2>
+                    <p>Loans, reimbursements, chama funds and other non-earned flows can be recorded separately for review.</p>
+                  </div>
+                  <button
+                    type="button"
+                    className="v3-btn"
+                    onClick={() =>
+                      addListItem("incomeSources", {
+                        id: `flow-${Date.now()}`,
+                        sourceType: "GROUP_FUNDS",
+                        label: "Other declared cash flow",
+                        monthsObserved: 12,
+                        observationStartDate: DEFAULT_COMMON_ASSESSMENT_PERIOD.startDate,
+                        observationEndDate: DEFAULT_COMMON_ASSESSMENT_PERIOD.endDate,
+                        amountReceivedKsh: 0,
+                        directCostsKsh: 0,
+                        expenses: []
+                      })
+                    }
+                  >
+                    + Add a cash-flow entry
+                  </button>
+                </div>
+
+                {otherMoneyEntries.length > 0 ? (
+                  <div className="v3-other-flow-list">
+                    {otherMoneyEntries.map(({ src, originalIndex }, flowIndex) => {
+                      const rule = INCOME_SOURCE_RULES[src.sourceType] || {};
+                      const bucketExplanation =
+                        rule.bucket === "FIDUCIARY_FLOW"
+                          ? "Custodial funds held for other group members; not personal earned income."
+                          : rule.bucket === "POLICY_REVIEW"
+                            ? "Transfer recorded separately; its treatment requires an explicit policy decision."
+                            : "Loan, reimbursement or other non-earned flow; kept outside the earned-income total.";
+                      return (
+                        <div className="v3-other-flow-item" key={src.id || originalIndex}>
+                          <div className="v3-other-flow-heading">
+                            <strong>Cash-flow record {flowIndex + 1}</strong>
                             <button
                               type="button"
                               className="v3-text-link v3-danger-link"
                               onClick={() => removeListItem("incomeSources", originalIndex)}
                             >
-                              Remove
+                              Remove entry
                             </button>
                           </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+                          <div className="v3-other-flow-grid">
+                            <label className="v3-other-field" htmlFor={`other-flow-type-${flowIndex}`}>
+                              <span className="v3-other-field-label">Cash-flow category</span>
+                              <select
+                                id={`other-flow-type-${flowIndex}`}
+                                value={src.sourceType}
+                                onChange={(e) =>
+                                  updListItem("incomeSources", originalIndex, "sourceType", e.target.value)
+                                }
+                              >
+                                {OTHER_MONEY_SOURCE_TYPES.map((k) => (
+                                  <option key={k} value={k}>
+                                    {INCOME_SOURCE_RULES[k]?.label || k}
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+                            <label className="v3-other-field" htmlFor={`other-flow-label-${flowIndex}`}>
+                              <span className="v3-other-field-label">Description / source</span>
+                              <input
+                                id={`other-flow-label-${flowIndex}`}
+                                type="text"
+                                value={src.label || ""}
+                                placeholder="e.g. family loan or chama funds"
+                                onChange={(e) =>
+                                  updListItem("incomeSources", originalIndex, "label", e.target.value)
+                                }
+                              />
+                            </label>
+                            <label className="v3-other-field" htmlFor={`other-flow-amount-${flowIndex}`}>
+                              <span className="v3-other-field-label">Total received in period</span>
+                              <div className="v3-other-input-wrap">
+                                <span>KSh total</span>
+                                <input
+                                  id={`other-flow-amount-${flowIndex}`}
+                                  type="number"
+                                  min={0}
+                                  value={src.amountReceivedKsh === "" ? "" : (src.amountReceivedKsh ?? "")}
+                                  onChange={(e) =>
+                                    updListItem(
+                                      "incomeSources",
+                                      originalIndex,
+                                      "amountReceivedKsh",
+                                      e.target.value === "" ? "" : Math.max(0, Number(e.target.value) || 0)
+                                    )
+                                  }
+                                />
+                              </div>
+                            </label>
+                            <label className="v3-other-field" htmlFor={`other-flow-months-${flowIndex}`}>
+                              <span className="v3-other-field-label">Months observed</span>
+                              <input
+                                id={`other-flow-months-${flowIndex}`}
+                                type="number"
+                                min={1}
+                                max={12}
+                                value={src.monthsObserved ?? 12}
+                                onChange={(e) =>
+                                  updListItem(
+                                    "incomeSources",
+                                    originalIndex,
+                                    "monthsObserved",
+                                    e.target.value === "" ? "" : Math.min(12, Math.max(1, Math.round(Number(e.target.value) || 1)))
+                                  )
+                                }
+                              />
+                            </label>
+                          </div>
+                          <div className="v3-other-flow-rule">
+                            <strong>Classification:</strong> {bucketExplanation}
+                            <span>Not added to the earned-income base on this slide.</span>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="v3-other-empty">No separate non-earned cash flows have been entered. Add a record only where the household reports one.</div>
+                )}
+              </section>
 
-              <div style={{ marginTop: 10 }}>
-                <button
-                  type="button"
-                  className="v3-text-link"
-                  onClick={() =>
-                    addListItem("incomeSources", {
-                      id: `flow-${Date.now()}`,
-                      sourceType: "GROUP_FUNDS",
-                      monthsObserved: 12,
-                      observationStartDate: DEFAULT_COMMON_ASSESSMENT_PERIOD.startDate,
-                      observationEndDate: DEFAULT_COMMON_ASSESSMENT_PERIOD.endDate,
-                      amountReceivedKsh: 0,
-                      directCostsKsh: 0,
-                      expenses: []
-                    })
-                  }
-                >
-                  + Add separate non-earned flow record (loan, reimbursement, chama funds)
-                </button>
-              </div>
-
-              <div className="v3-context-band">
+              <div className="v3-other-boundary">
                 <div>
-                  <b>Enters proposed AGI base</b>
-                  <p>
-                    Resolved declared net earned income only ({formatKsh(liveNetAnnual)} / year).
-                  </p>
+                  <span>Proposed earned-income base</span>
+                  <strong>{formatKsh(liveNetAnnual)} per year</strong>
+                  <p>Carried forward from the earned-income worksheet on Slide 06.</p>
                 </div>
                 <div>
-                  <b>Kept strictly separate</b>
-                  <p>
-                    M-PESA turnover, retained balances, chama custody, loans, and reimbursements
-                    require explicit statutory rules before ever entering a contribution base.
-                  </p>
+                  <span>Separate contextual records</span>
+                  <strong>Not added to earned income</strong>
+                  <p>M-PESA activity, retained balances, loans, reimbursements and custodial chama funds remain separately identified.</p>
                 </div>
               </div>
             </div>
