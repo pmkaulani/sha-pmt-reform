@@ -268,6 +268,10 @@ export default function PresentationV3({
         ? 0
         : null;
 
+  const hasInventoryReview = (liveIncomeSnapshot.reviewFlags || []).some(
+    (flag) => flag.code === "INVENTORY_RECONCILIATION_REQUIRED"
+  );
+
   const liveNetAnnual =
     earnedLinesLive.length > 0
       ? earnedLinesLive.reduce((s, l) => s + (l.reportedNetKsh || 0), 0)
@@ -1801,11 +1805,11 @@ export default function PresentationV3({
               </div>
               <div>
                 <span>Total business costs (annualised)</span>
-                <strong>{liveCostsAnnual !== null ? formatKsh(liveCostsAnnual) : "Not itemised"}</strong>
+                <strong>{hasInventoryReview ? "Pending stock review" : liveCostsAnnual !== null ? formatKsh(liveCostsAnnual) : "Not itemised"}</strong>
               </div>
               <div>
                 <span>Net earned income (annualised)</span>
-                <strong>{formatKsh(liveNetAnnual)}</strong>
+                <strong>{hasInventoryReview ? "Pending stock review" : formatKsh(liveNetAnnual)}</strong>
               </div>
             </div>
 
