@@ -12,7 +12,7 @@ export const MAIN_SLIDES = Object.freeze([
     number: "01",
     shortTitle: "Opening",
     title: "Opening",
-    theme: "dark",
+    theme: "light",
     note: "State the prototype's research purpose cleanly: testing an explicit cash-flow and declared-income methodology for non-salaried households in Kenya. Emphasise upfront that all figures are synthetic and no SHA, KRA, NTSA, bank, or M-Pesa service is connected."
   },
   {
