@@ -463,8 +463,17 @@ export default function PresentationV3({
   const addOperatingExpense = (originalIndex) => {
     const src = allSources[originalIndex];
     if (!src) return;
+    const existingExpenses = Array.isArray(src.expenses) ? [...src.expenses] : [];
+    if (existingExpenses.length === 0 && Number(src.directCostsKsh) > 0) {
+      existingExpenses.push({
+        id: `exp-operating-legacy-${src.id || originalIndex}-${Date.now()}`,
+        category: "OTHER_OPERATING",
+        amountKsh: Number(src.directCostsKsh),
+        description: "Previously reported business costs"
+      });
+    }
     const updatedExpenses = [
-      ...(Array.isArray(src.expenses) ? src.expenses : []),
+      ...existingExpenses,
       {
         id: `exp-operating-${src.id || originalIndex}-${Date.now()}`,
         category: "OTHER_OPERATING",
@@ -1201,7 +1210,7 @@ export default function PresentationV3({
         )}
 
         {/* ════════════════════════════════════════════════════════════════
-            SLIDE 06 · EARNED INCOME LEDGER
+            SLIDE 06 · INCOME REPORTING FORM
            ════════════════════════════════════════════════════════════════ */}
         {screen === "income" && (
           <div className="v3-slide-body">
@@ -1229,7 +1238,7 @@ export default function PresentationV3({
                 }}
               />
               <span>
-                <strong>Household declares zero earned income</strong> — keeps any inactive draft
+                <strong>Household declares zero earned income</strong>. This keeps any inactive draft
                 records auditable while evaluating explicit zero active earnings under Regulation
                 18(2).
               </span>
@@ -1348,7 +1357,7 @@ export default function PresentationV3({
                                 "incomeSources",
                                 originalIndex,
                                 "monthsObserved",
-                                raw === "" ? "" : Math.min(12, Math.max(1, Math.round(Number(raw) || 1)))
+                                raw === "" ? 12 : Math.min(12, Math.max(1, Math.round(Number(raw) || 1)))
                               );
                             }}
                           />
