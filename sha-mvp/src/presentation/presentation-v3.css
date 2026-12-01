@@ -1299,3 +1299,20 @@
   .v3-statement-table th,.v3-statement-table td { padding:5pt 6pt!important; }
   .v3-statement-document-footer { display:flex!important; }
 }
+
+
+/* Slide-specific editorial compositions (selectors are intentional layout hooks). */
+.v3-slide[data-slide-id="intro"] .v3-cover-grid { min-height: 0; }
+.v3-slide[data-slide-id="question"] .v3-question-visual { min-height: 250px; }
+.v3-slide[data-slide-id="scenario"] .v3-scenario-grid { margin-top: 3px; }
+.v3-slide[data-slide-id="household"] .v3-household-layout { align-items: start; }
+.v3-slide[data-slide-id="living"] .v3-two-col-grid { align-items: start; }
+.v3-slide[data-slide-id="income"] .v3-ledger-wrap { max-width: 100%; }
+.v3-slide[data-slide-id="other"] .v3-flow-table { margin-top: 4px; }
+.v3-slide[data-slide-id="review"] .v3-review-board { align-content: start; }
+.v3-slide[data-slide-id="logic"] .v3-calc-hero { align-items: center; }
+.v3-slide[data-slide-id="methods"] .v3-method-compare { align-items: start; }
+.v3-slide[data-slide-id="receipt"] {
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+}
