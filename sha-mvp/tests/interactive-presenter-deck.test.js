@@ -478,7 +478,7 @@ test("Slides remain scrollable and the complete receipt is visible on slide 11",
   const receiptSlide = presentationSource.slice(receiptStart, appendixStart);
 
   assert.ok(receiptStart >= 0 && appendixStart > receiptStart);
-  assert.ok(receiptSlide.includes("{monospacedStatementText}"));
+  assert.ok(receiptSlide.includes("<ContributionStatementDocument"));
   assert.ok(receiptSlide.includes("Copy statement"));
   assert.ok(receiptSlide.includes("Open clean print view"));
   assert.ok(receiptSlide.includes("Payment initiated: NO"));
