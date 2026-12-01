@@ -2311,7 +2311,18 @@
 }
 .v3-statement-dialog,
 .v3-statement-document { background: #FFFFFF; }
-.v3-statement-inline-document { font-family: "Times New Roman", Times, serif; }
+.v3-receipt-inline-document { font-family: "Times New Roman", Times, serif; }
+.v3-receipt-slide-copy { font: 14px/1.45 Arial, Helvetica, sans-serif; }
+.v3-receipt-inline-toolbar strong {
+  color: #1B3031;
+  font: 700 23px/1.2 "Times New Roman", Times, serif;
+}
+.v3-receipt-inline-toolbar span,
+.v3-receipt-payment-disclosure {
+  color: #52645D;
+  font: 14px/1.45 Arial, Helvetica, sans-serif;
+}
+.v3-receipt-payment-disclosure strong { font: 700 14px/1.3 Arial, Helvetica, sans-serif; }
 .v3-statement-dialog-toolbar > div:first-child strong {
   font: 700 23px/1.2 "Times New Roman", Times, serif;
 }
