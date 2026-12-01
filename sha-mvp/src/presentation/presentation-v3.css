@@ -7,8 +7,8 @@
    ========================================================================== */
 
 :root {
-  --sha-paper: #F5F3ED;
-  --sha-paper-white: #FCFBF7;
+  --sha-paper: #FFFFFF;
+  --sha-paper-white: #FFFFFF;
   --sha-ink: #182F35;
   --sha-ink-soft: #435A5D;
   --sha-muted: #75817D;
@@ -45,7 +45,7 @@
   height: 100dvh;
   overflow: hidden;
   color: var(--sha-ink);
-  background: var(--sha-paper);
+  background: #FFFFFF;
   font-family: var(--font-body);
   font-size: 14px;
   line-height: 1.55;
@@ -84,7 +84,7 @@
   grid-template-rows: 56px minmax(0, 1fr) 48px;
   gap: 0;
   padding: 0 clamp(18px, 3.5vw, 64px);
-  background: var(--sha-paper);
+  background: #FFFFFF;
 }
 
 .v3-deck-shell--fullscreen {
@@ -862,7 +862,7 @@
   overflow-x: auto;
   padding: clamp(18px,2.2vw,34px);
   border: 1px solid #E0E2D9;
-  background: #FCFBF7;
+  background: #FFFFFF;
   box-shadow: 0 8px 28px rgba(35,55,47,.045);
 }
 .v3-receipt-inline-document > .v3-sr-only { position: absolute; }
@@ -1067,7 +1067,7 @@
   max-height: min(88dvh, 760px);
   display: flex;
   flex-direction: column;
-  background: var(--sha-paper-white);
+  background: #FFFFFF;
   border: 1px solid rgba(24,47,53,.15);
   box-shadow: 0 24px 70px rgba(16,35,39,.24);
 }
@@ -1315,4 +1315,580 @@
 .v3-slide[data-slide-id="receipt"] {
   overflow-y: auto !important;
   overflow-x: hidden !important;
+}
+
+
+/* ==========================================================================
+   MEETING-ROOM READABILITY PASS
+   Pure white canvas, form-like data capture, spreadsheet familiarity and
+   larger type for a projected presentation viewed at a distance.
+   ========================================================================== */
+
+.v3-root {
+  background: #FFFFFF;
+  color: #173238;
+  font-size: 16px;
+}
+.v3-deck-shell,
+.v3-slide-stage,
+.v3-slide,
+.v3-overview-panel,
+.v3-statement-document,
+.v3-statement-dialog {
+  background-color: #FFFFFF;
+}
+.v3-slide { background: #FFFFFF; }
+.v3-slide--dark { background: #FFFFFF; color: #173238; }
+.v3-slide--dark .v3-slide-body { color: #173238; }
+.v3-slide--dark .v3-slide-title { color: #173238; }
+.v3-slide--dark .v3-slide-header { border-bottom-color: #D8E0DA; }
+.v3-slide--dark .v3-slide-actions { border-top-color: #D8E0DA; }
+.v3-slide--dark .v3-slide-copy { color: #435A5D; }
+.v3-slide--dark .v3-method-column h3 { color: #173238; }
+.v3-slide--dark .v3-method-list li { color: #40575A; border-top-color: #D8E0DA; }
+.v3-slide--dark .v3-method-list b { color: #173238; }
+.v3-slide--dark .v3-method-result { color: #294448; border-top-color: #D8E0DA; }
+.v3-slide--dark .v3-method-column + .v3-method-column { border-left-color: #D8E0DA; }
+.v3-slide--dark .v3-method-caution-dark { color: #526762; border-color: #D8E0DA; }
+.v3-slide--dark .v3-method-caution-dark strong { color: #76572F; }
+.v3-slide--dark .v3-method-tag,
+.v3-slide--dark .v3-method-column--dark-green .v3-method-tag { color: var(--sha-green); }
+
+.v3-slide-title {
+  font-size: clamp(42px, 4.1vw, 60px);
+  line-height: 1.02;
+}
+.v3-slide-subtitle { font-size: clamp(28px, 2.5vw, 37px); }
+.v3-slide-copy {
+  max-width: 920px;
+  color: #3E5659;
+  font-size: clamp(17px, 1.22vw, 20px);
+  line-height: 1.62;
+}
+.v3-slide-eyebrow { font-size: 13px; letter-spacing: .12em; }
+.v3-case-chip,
+.v3-period-chip { font-size: 13px; }
+.v3-slide-actions { padding-top: 20px; }
+.v3-btn {
+  min-height: 48px;
+  padding-inline: 23px;
+  font-size: 15px;
+}
+.v3-btn--ghost-light {
+  color: var(--sha-green);
+  border-color: #9EB3A4;
+}
+.v3-btn--ghost-light:hover { color: var(--sha-green-deep); background: #EEF4EF; border-color: var(--sha-green); }
+.v3-copy--light { color: #435A5D; }
+.v3-eyebrow--gold { color: var(--sha-green); }
+
+/* Opening slide: one proposition, no persona preview or sample figures. */
+.v3-slide[data-slide-id="intro"] .v3-slide-body { justify-content: space-between; }
+.v3-slide[data-slide-id="intro"] .v3-cover-grid {
+  display: block;
+  min-height: 0;
+  padding: clamp(24px, 6vh, 68px) 0 30px;
+}
+.v3-slide[data-slide-id="intro"] .v3-cover-main {
+  max-width: 1120px;
+  min-height: 0;
+  gap: clamp(20px, 3vh, 34px);
+}
+.v3-slide[data-slide-id="intro"] .v3-cover-title {
+  max-width: 1050px;
+  color: #173238;
+  font-size: clamp(58px, 6.2vw, 88px);
+  line-height: .99;
+}
+.v3-slide[data-slide-id="intro"] .v3-cover-main .v3-slide-copy {
+  max-width: 860px;
+  color: #435A5D;
+  font-size: clamp(19px, 1.4vw, 22px);
+}
+.v3-slide[data-slide-id="intro"] .v3-cover-disclosure {
+  color: #687871;
+  font-size: 13px;
+  letter-spacing: .04em;
+}
+.v3-slide[data-slide-id="intro"] .v3-cover-footer-strip {
+  grid-template-columns: repeat(4,minmax(0,1fr));
+  gap: 28px;
+  padding-top: 23px;
+  border-top: 1px solid #CBD6CE;
+}
+.v3-slide[data-slide-id="intro"] .v3-cover-footer-strip strong {
+  color: var(--sha-green);
+  font-size: 13px;
+}
+.v3-slide[data-slide-id="intro"] .v3-cover-footer-strip span {
+  color: #526761;
+  font-size: 15px;
+}
+
+/* Familiar SHA-style household data-entry form. */
+.v3-household-layout { grid-template-columns: minmax(0,1fr); }
+.v3-household-form {
+  width: 100%;
+  padding: clamp(22px, 3vw, 42px);
+  border: 1px solid #C9D4CC;
+  background: #FFFFFF;
+}
+.v3-household-form-banner {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 26px;
+  padding: 0 0 23px;
+  margin-bottom: 23px;
+  border-bottom: 2px solid var(--sha-green);
+}
+.v3-household-form-banner > div { display: grid; gap: 6px; }
+.v3-household-form-banner span {
+  color: var(--sha-green);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: .12em;
+}
+.v3-household-form-banner strong {
+  color: #18343A;
+  font: 500 clamp(25px,2.3vw,34px)/1.1 var(--font-display);
+}
+.v3-household-form-banner p {
+  margin: 0;
+  color: #526761;
+  font-size: 16px;
+}
+.v3-household-form-banner > b {
+  flex: 0 0 auto;
+  padding: 8px 12px;
+  border: 1px solid #B7C8BB;
+  color: var(--sha-green);
+  background: #F5F8F5;
+  font: 600 12px/1.2 var(--font-mono);
+}
+.v3-household-form .v3-form-section { padding-bottom: 28px; }
+.v3-household-form .v3-form-section-title {
+  align-items: center;
+  margin-bottom: 21px;
+}
+.v3-household-form .v3-form-section-title strong {
+  color: #18343A;
+  font-size: 26px;
+}
+.v3-household-form .v3-form-section-title span { font-size: 12px; }
+.v3-household-form .v3-form-grid {
+  grid-template-columns: repeat(3,minmax(0,1fr));
+  gap: 23px 28px;
+}
+.v3-household-form .v3-field { gap: 8px; }
+.v3-household-form .v3-field label {
+  color: #3F5653;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: .015em;
+  text-transform: none;
+}
+.v3-household-form .v3-field input,
+.v3-household-form .v3-field select {
+  min-height: 54px;
+  padding: 10px 13px;
+  border: 1px solid #AEBDB2;
+  border-radius: 3px;
+  background: #FFFFFF;
+  color: #18343A;
+  font-size: 18px;
+  font-weight: 500;
+  box-shadow: inset 0 1px 2px rgba(20,45,34,.035);
+}
+.v3-household-form .v3-field input::placeholder { color: #7C8981; }
+.v3-household-form .v3-field input:focus,
+.v3-household-form .v3-field select:focus {
+  border: 2px solid var(--sha-green);
+  padding: 9px 12px;
+}
+.v3-zero-toggle {
+  padding: 16px 18px;
+  border: 1px solid #CBD7CE;
+  background: #F7FAF7;
+  font-size: 16px;
+  line-height: 1.5;
+}
+.v3-zero-toggle strong { color: #173D30; }
+
+/* Slide 06: a worksheet with cells, row guides and calculated subtotal rows. */
+.v3-ledger-instructions {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 14px 18px;
+  border: 1px solid #C9D5CC;
+  border-left: 5px solid var(--sha-green);
+  background: #F7FAF7;
+}
+.v3-ledger-instructions strong {
+  flex: 0 0 auto;
+  color: #173D30;
+  font: 500 23px/1.1 var(--font-display);
+}
+.v3-ledger-instructions span { color: #435A53; font-size: 16px; line-height: 1.45; }
+.v3-ledger-wrap {
+  margin-bottom: 22px !important;
+  padding: 14px 16px 16px;
+  border: 1px solid #C5D1C8;
+  background: #FFFFFF;
+  overflow-x: auto;
+}
+.v3-ledger-source-head {
+  margin: -14px -16px 13px;
+  padding: 13px 16px;
+  border-bottom: 1px solid #C5D1C8;
+  background: #EEF3EF;
+}
+.v3-ledger-source-head strong { color: #173D30; font-size: 23px; }
+.v3-ledger-source-head span { color: #53675B; font-size: 14px; }
+.v3-ledger-source-head .v3-inline-select {
+  min-height: 44px;
+  padding: 7px 10px;
+  border: 1px solid #9FB1A4;
+  border-radius: 3px;
+  background: #FFFFFF;
+  font-size: 15px;
+}
+.v3-ledger {
+  min-width: 820px;
+  border-collapse: separate;
+  border-spacing: 0;
+  table-layout: fixed;
+  font-size: 16px;
+}
+.v3-ledger th {
+  padding: 14px 13px;
+  border-top: 1px solid #BDCCBF;
+  border-right: 1px solid #D8E1D9;
+  border-bottom: 2px solid #A7B9AA;
+  background: #E8F0EA;
+  color: #345044;
+  font-size: 13px;
+  letter-spacing: .035em;
+}
+.v3-ledger th:first-child { width: 48%; border-left: 1px solid #D8E1D9; }
+.v3-ledger th:nth-child(2) { width: 21%; }
+.v3-ledger th:nth-child(3) { width: 31%; }
+.v3-ledger td {
+  min-height: 54px;
+  padding: 11px 13px;
+  border-right: 1px solid #E0E7E1;
+  border-bottom: 1px solid #D5DED7;
+  background: #FFFFFF;
+  color: #263F3D;
+  font-size: 16px;
+  line-height: 1.4;
+}
+.v3-ledger td:first-child { border-left: 1px solid #E0E7E1; }
+.v3-ledger tbody tr:nth-child(even) td { background: #FAFCFA; }
+.v3-ledger td.numeric { text-align: right; font-variant-numeric: tabular-nums; }
+.v3-ledger input,
+.v3-ledger select {
+  width: 100%;
+  min-width: 105px;
+  min-height: 48px;
+  padding: 8px 11px;
+  border: 1px solid #96AA9B;
+  border-radius: 2px;
+  background: #FFFFFF;
+  color: #18343A;
+  font: 500 17px/1.2 var(--font-mono);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.v3-ledger input:focus,
+.v3-ledger select:focus { outline: 2px solid #6E9A7A; outline-offset: 1px; }
+.v3-ledger tr.total td {
+  border-top: 1px solid #B9C9BD;
+  background: #F0F5F1 !important;
+  color: #234638;
+  font-weight: 700;
+}
+.v3-ledger tr.net td {
+  border-top: 2px solid #315D4D;
+  border-bottom: 2px solid #315D4D;
+  background: #E6F0E8 !important;
+  color: #173D30;
+  font-size: 17px;
+  font-weight: 700;
+}
+.v3-ledger-summary {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 20px 42px;
+  padding: 20px 2px;
+  border-top: 2px solid #AEBEB1;
+}
+.v3-ledger-summary > div { gap: 8px; }
+.v3-ledger-summary span {
+  color: #52675C;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: .035em;
+  text-transform: none;
+}
+.v3-ledger-summary strong { color: #173D30; font-size: clamp(21px,2vw,29px); }
+.v3-formula-note {
+  padding: 20px 22px;
+  border: 1px solid #C9D5CC;
+  border-left: 5px solid var(--sha-gold);
+  background: #FBFCFA;
+  color: #344C47;
+  font-size: 17px;
+  line-height: 1.6;
+}
+.v3-formula-note b { display: block; margin-bottom: 6px; color: #173D30; font-size: 21px; }
+.v3-formula-note p { margin: 0; }
+
+/* Slide 08: declaration confirmation in large readable form sections. */
+.v3-review-check {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 8px 14px;
+  border: 1px solid #8DAF97;
+  border-radius: 3px;
+  color: #23533C;
+  background: #F0F7F1;
+  font-size: 15px;
+  font-weight: 700;
+}
+.v3-review-check.warn { color: #7B542A; background: #FCF6EB; border-color: #D4BD91; }
+.v3-review-check.error { color: #8A3933; background: #F9EFEE; border-color: #DDB6B1; }
+.v3-review-board {
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  gap: 20px 24px;
+}
+.v3-review-block {
+  padding: 19px 22px 18px;
+  border: 1px solid #D2DBD4;
+  border-top: 3px solid #A9BCAF;
+  background: #FFFFFF;
+}
+.v3-review-block-head { margin-bottom: 12px; }
+.v3-review-block-head strong { color: #173D30; font-size: 25px; }
+.v3-review-block-head button { font-size: 14px; }
+.v3-review-line {
+  align-items: flex-start;
+  padding: 11px 0;
+  gap: 20px;
+  font-size: 16px;
+  line-height: 1.45;
+}
+.v3-review-line span { min-width: 34%; color: #52665D; font-size: 15px; }
+.v3-review-line b { color: #1D383B; font-size: 16px; line-height: 1.4; }
+.v3-alert-box {
+  margin: 12px 0;
+  padding: 16px 19px;
+  font-size: 16px;
+  line-height: 1.55;
+}
+.v3-review-footnote {
+  align-items: flex-start;
+  flex-direction: column;
+  gap: 12px;
+  padding: 17px 0;
+  font-size: 14px;
+}
+.v3-policy-toggle { font-size: 15px; line-height: 1.4; }
+
+/* Slide 09: explain the arithmetic in the order a person follows it. */
+.v3-calculation-result {
+  display: grid;
+  grid-template-columns: minmax(300px,.8fr) minmax(0,1.2fr);
+  align-items: center;
+  gap: clamp(28px,4vw,58px);
+  padding: 23px 27px;
+  border: 1px solid #BDCDC1;
+  border-left: 6px solid var(--sha-green);
+  background: #F6FAF6;
+}
+.v3-calculation-result > div { display: grid; gap: 7px; }
+.v3-calculation-result span {
+  color: #50675B;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: .08em;
+}
+.v3-calculation-result strong {
+  color: #1D5639;
+  font: 600 clamp(48px,5vw,68px)/1 var(--font-mono);
+  letter-spacing: -.055em;
+}
+.v3-calculation-result small { color: #50675B; font-size: 16px; }
+.v3-calculation-result p {
+  margin: 0;
+  color: #344F49;
+  font-size: 18px;
+  line-height: 1.55;
+}
+.v3-calculation-walkthrough {
+  width: min(100%, 1240px);
+  margin: 0 auto;
+  border-left: 2px solid #B8CBBB;
+}
+.v3-calculation-step {
+  display: grid;
+  grid-template-columns: 50px minmax(0,1fr) minmax(230px,.43fr);
+  align-items: center;
+  gap: 18px 24px;
+  padding: 18px 0 20px 22px;
+  border-bottom: 1px solid #DDE5DE;
+}
+.v3-calculation-step-number {
+  width: 38px;
+  height: 38px;
+  display: grid;
+  place-items: center;
+  border: 1px solid #9DB6A3;
+  border-radius: 50%;
+  color: #27543A;
+  background: #F1F7F2;
+  font: 600 16px/1 var(--font-mono);
+}
+.v3-calculation-step-explanation { min-width: 0; }
+.v3-calculation-step-explanation h3 {
+  margin: 0 0 5px;
+  color: #18383A;
+  font: 500 clamp(21px,1.8vw,26px)/1.15 var(--font-display);
+}
+.v3-calculation-step-explanation p {
+  max-width: 720px;
+  margin: 0;
+  color: #4B605B;
+  font-size: 16px;
+  line-height: 1.48;
+}
+.v3-calculation-step-value {
+  display: grid;
+  gap: 5px;
+  justify-items: end;
+  text-align: right;
+}
+.v3-calculation-step-value span { color: #60746A; font-size: 12px; font-weight: 700; }
+.v3-calculation-step-value strong {
+  color: #1A3538;
+  font: 600 clamp(20px,2vw,27px)/1.2 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+.v3-calculation-step-value small { color: #60746A; font-size: 13px; }
+.v3-calculation-equation {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  margin-top: 12px;
+  padding: 12px 14px;
+  border: 1px solid #D6E0D8;
+  background: #FAFCFA;
+  color: #294B3D;
+  font: 600 17px/1.3 var(--font-mono);
+}
+.v3-calculation-equation span { color: #84978A; font-size: 20px; }
+.v3-calculation-equation strong { color: #1D5639; font-size: 20px; }
+.v3-calculation-no-adjustments {
+  display: inline-block;
+  margin-top: 10px;
+  padding: 9px 12px;
+  border-left: 3px solid #A9B9AA;
+  background: #F7F9F7;
+  color: #4D6258;
+  font-size: 14px;
+}
+.v3-calculation-adjustments {
+  display: grid;
+  gap: 6px;
+  margin-top: 9px;
+}
+.v3-calculation-adjustments > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 7px 10px;
+  background: #F7F9F7;
+  color: #405B50;
+  font-size: 15px;
+}
+.v3-calculation-adjustments strong { font-family: var(--font-mono); }
+.v3-calculation-step--final {
+  border-bottom: 2px solid #315D4D;
+  background: #FBFDFB;
+}
+.v3-calculation-step--final .v3-calculation-step-number {
+  color: #FFFFFF;
+  background: var(--sha-green);
+  border-color: var(--sha-green);
+}
+.v3-calculation-formula {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+}
+.v3-calculation-formula > div {
+  display: grid;
+  gap: 4px;
+  padding: 9px 12px;
+  border-left: 3px solid #CAD8CC;
+  background: #F7FAF7;
+}
+.v3-calculation-formula span { color: #536B60; font-size: 13px; font-weight: 700; }
+.v3-calculation-formula strong { color: #203F36; font: 500 15px/1.35 var(--font-body); }
+.v3-calculation-step-value--final strong { color: #1D5639; font-size: clamp(26px,2.4vw,34px); }
+.v3-calculation-disclaimer {
+  padding: 13px 0;
+  border-top: 1px solid #D7E0D8;
+  color: #596C64;
+  font-size: 14px;
+}
+
+/* Other slides also need to read clearly when projected in a large room. */
+.v3-q-tag { font-size: 13px; }
+.v3-q-sub { font-size: 17px; line-height: 1.45; }
+.v3-q-note { max-width: 330px; color: #53675F; font-size: 15px; line-height: 1.55; }
+.v3-q-col .v3-figure { font-size: clamp(36px,3.4vw,52px); }
+.v3-scenario-title { font-size: 25px; }
+.v3-scenario-role { font-size: 15px; }
+.v3-scenario-net,
+.v3-demo-kind { font-size: 12px; }
+.v3-scenario-card { padding-block: 21px; }
+.v3-scenario-seed-note { font-size: 15px; }
+.v3-method-tag { font-size: 13px; }
+.v3-method-list li { font-size: 16px; line-height: 1.6; }
+.v3-method-result,
+.v3-method-caution-dark { font-size: 14px; }
+.v3-flow-table { font-size: 15px; }
+.v3-flow-table th { font-size: 12px; padding: 14px 13px; }
+.v3-flow-table td { padding: 14px 13px; }
+.v3-flow-table input,
+.v3-flow-table select { min-height: 46px; font-size: 16px; }
+.v3-review-check { font-size: 14px; }
+.v3-receipt-inline-toolbar strong { font-size: 23px; }
+.v3-receipt-inline-toolbar span { font-size: 14px; }
+.v3-statement-dialog-toolbar > div:first-child strong { font-size: 26px; }
+
+/* Responsive layout for large type without losing field or worksheet access. */
+@media (max-width: 1050px) {
+  .v3-household-form .v3-form-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .v3-calculation-step { grid-template-columns: 42px minmax(0,1fr); }
+  .v3-calculation-step-value { grid-column: 2; justify-items: start; text-align: left; }
+}
+@media (max-width: 820px) {
+  .v3-slide[data-slide-id="intro"] .v3-cover-footer-strip { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .v3-household-form-banner { flex-direction: column; }
+  .v3-household-form .v3-form-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .v3-calculation-result { grid-template-columns: 1fr; }
+  .v3-calculation-step { padding-left: 14px; }
+  .v3-calculation-step-value { grid-column: 2; }
+  .v3-review-board { grid-template-columns: 1fr; }
+}
+@media (max-width: 540px) {
+  .v3-household-form .v3-form-grid { grid-template-columns: 1fr; }
+  .v3-calculation-step { grid-template-columns: 34px minmax(0,1fr); gap: 12px; }
+  .v3-calculation-step-number { width: 30px; height: 30px; }
+  .v3-calculation-equation { font-size: 14px; }
 }
