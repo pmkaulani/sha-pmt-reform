@@ -1945,11 +1945,11 @@ export default function PresentationV3({
                     <div className="v3-calculation-step-number">1</div>
                     <div className="v3-calculation-step-explanation">
                       <h3>Start with the money received</h3>
-                      <p>All declared earned receipts for the assessment period, before business costs are deducted.</p>
+                      <p>{receipt.incomeLines.length > 0 ? "All declared earned receipts for the assessment period, before business costs are deducted." : "The member-declared monthly net figure is carried forward and annualised. This profile-only case has no source-level receipts ledger."}</p>
                     </div>
                     <div className="v3-calculation-step-value">
-                      <span>Gross earned receipts</span>
-                      <strong>{formatKsh(receipt.totals.totalGrossAnnualKsh || receipt.annualIncomeBaseKsh)}</strong>
+                      <span>{receipt.incomeLines.length > 0 ? "Gross earned receipts" : "Declared net baseline · annualised"}</span>
+                      <strong>{formatKsh(receipt.incomeLines.length > 0 ? receipt.totals.totalGrossAnnualKsh : receipt.annualIncomeBaseKsh)}</strong>
                     </div>
                   </section>
 
@@ -1957,11 +1957,11 @@ export default function PresentationV3({
                     <div className="v3-calculation-step-number">2</div>
                     <div className="v3-calculation-step-explanation">
                       <h3>Subtract the cost of earning that money</h3>
-                      <p>Stock and inventory costs, plus eligible direct operating expenses recorded in the ledger.</p>
+                      <p>{receipt.incomeLines.length > 0 ? "Stock and inventory costs, plus eligible direct operating expenses recorded in the ledger." : "No inventory or operating-cost amounts are invented where a detailed source ledger has not been supplied."}</p>
                     </div>
                     <div className="v3-calculation-step-value">
-                      <span>Less · business costs</span>
-                      <strong>({formatKsh(receipt.totals.totalExpensesAnnualKsh)})</strong>
+                      <span>{receipt.incomeLines.length > 0 ? "Less · business costs" : "Source-level costs"}</span>
+                      <strong>{receipt.incomeLines.length > 0 ? "(" + formatKsh(receipt.totals.totalExpensesAnnualKsh) + ")" : "Not itemised"}</strong>
                     </div>
                   </section>
 
@@ -1971,10 +1971,16 @@ export default function PresentationV3({
                       <h3>Find the net earned-income base</h3>
                       <p>Gross receipts minus business costs. This is the household's annualised net earnings before any separately enabled research adjustments.</p>
                       <div className="v3-calculation-equation">
-                        {formatKsh(receipt.totals.totalGrossAnnualKsh || receipt.annualIncomeBaseKsh)}
-                        <span>−</span>
-                        {formatKsh(receipt.totals.totalExpensesAnnualKsh)}
-                        <span>=</span>
+                        {receipt.incomeLines.length > 0 ? (
+                          <>
+                            {formatKsh(receipt.totals.totalGrossAnnualKsh)}
+                            <span>−</span>
+                            {formatKsh(receipt.totals.totalExpensesAnnualKsh)}
+                            <span>=</span>
+                          </>
+                        ) : (
+                          <span>Annualised declared net income</span>
+                        )}
                         <strong>{formatKsh(receipt.reconciliation.annualNetEarnedBase)}</strong>
                       </div>
                     </div>
