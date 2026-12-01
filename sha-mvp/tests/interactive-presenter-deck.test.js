@@ -397,6 +397,36 @@ test("Presentation whitespace: slide typography, form controls and content panel
   assert.match(cssSource, /\.v3-slide-stage\s*\{[^}]*box-shadow:\s*none/s);
 });
 
+test("Meeting presentation uses a clean white opening and large, familiar input layouts", () => {
+  const presentationSource = fs.readFileSync(
+    path.join(__dirname, "../src/presentation/PresentationV3.jsx"),
+    "utf8"
+  );
+  const slidesSource = fs.readFileSync(
+    path.join(__dirname, "../src/presentation/presentation-slides.js"),
+    "utf8"
+  );
+  const cssSource = fs.readFileSync(
+    path.join(__dirname, "../src/presentation/presentation-v3.css"),
+    "utf8"
+  );
+
+  const opening = slidesSource.match(/id: "intro",[\\s\\S]*?theme: "([^"]+)"/);
+  assert.equal(opening?.[1], "light");
+  assert.doesNotMatch(presentationSource, /v3-cover-monolith|ACTIVE DEMONSTRATION CASE/);
+  assert.ok(presentationSource.includes("v3-household-form-banner"));
+  assert.ok(presentationSource.includes("Household registration and assessment form"));
+  assert.ok(presentationSource.includes("v3-ledger-instructions"));
+  assert.ok(presentationSource.includes("12-month total · enter KSh"));
+  assert.ok(presentationSource.includes("v3-calculation-walkthrough"));
+  assert.ok(presentationSource.includes("v3-calculation-step-number"));
+  assert.match(cssSource, /--sha-paper:\\s*#FFFFFF/);
+  assert.match(cssSource, /\.v3-household-form \.v3-field input,[\\s\\S]*?font-size: 18px/s);
+  assert.match(cssSource, /\.v3-ledger input,[\\s\\S]*?font: 500 17px/);
+  assert.match(cssSource, /\.v3-review-line \\{[\\s\\S]*?font-size: 16px/);
+  assert.match(cssSource, /\.v3-calculation-step-explanation p \\{[\\s\\S]*?font-size: 16px/);
+});
+
 test("Living slide moves secondary asset details into a dedicated editable panel", () => {
   const presentationSource = fs.readFileSync(
     path.join(__dirname, "../src/presentation/PresentationV3.jsx"),
