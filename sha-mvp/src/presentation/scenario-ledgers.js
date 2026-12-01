@@ -207,7 +207,7 @@ export const SCENARIO_LEDGER_SEEDS = Object.freeze({
     expectedMonthlyNetKsh: 0,
     expectedAnnualNetKsh: 0,
     syntheticSeedNote:
-      "Tests explicit zero earned income (hasNoEarnedIncome: true) with older-person review flags and chronic illness context. Demonstrates why KSh 300/month under Regulation 17(2) is NOT equivalent to statutory indigence approval under Regulation 18.",
+      "Tests explicit zero earned income (hasNoEarnedIncome: true) with older-person review flags and chronic illness context. Demonstrates why KSh 300/month under Regulation 18(2) is NOT equivalent to statutory indigence approval under Regulation 19.",
     householdHead: "Mzee Kamau",
     dependantCount: 1,
     hasNoEarnedIncome: true,
