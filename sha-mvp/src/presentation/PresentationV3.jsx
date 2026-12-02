@@ -2648,7 +2648,7 @@ export default function PresentationV3({
           <div className="v3-slide-body">
             <div className="v3-slide-header">
               <div>
-                <div className="v3-slide-eyebrow v3-eyebrow--gold">10 / Method comparison</div>
+                <div className="v3-slide-eyebrow v3-eyebrow--gold">11 / Method comparison</div>
                 <h1 className="v3-slide-title">
                   Two instruments. Different questions. Different evidence.
                 </h1>
@@ -3060,7 +3060,7 @@ export default function PresentationV3({
                 </p>
               </div>
               <button type="button" className="v3-btn" onClick={() => navigate("receipt")}>
-                ← Return to Statement (11)
+                ← Return to Statement (12)
               </button>
             </div>
 
