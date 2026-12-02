@@ -1433,10 +1433,10 @@ export default function PresentationV3({
               <div className="v3-formula-note">
                 <b>Explicit zero earned income (Mzee Kamau / zero-earnings pathway)</b>
                 <p>
-                  Earned-income base is explicitly KSh 0/month. Under Regulation 18(2), non-salaried
+                  Earned-income base is explicitly KSh 0/month. Under Regulation 17(2), non-salaried
                   households default to the KSh 300/month minimum contribution. Paying KSh 300/month
                   does <strong>not</strong> constitute an approval for financial assistance under
-                  Regulation 19.
+                  Regulation 18.
                 </p>
               </div>
             ) : earnedEntries.length > 0 ? (
@@ -2612,11 +2612,11 @@ export default function PresentationV3({
                     <div className="v3-calculation-step-number">5</div>
                     <div className="v3-calculation-step-explanation">
                       <h3>Apply the contribution rate and minimum</h3>
-                      <p>Calculate 2.75% of AGI, divide the annual amount by 12, then compare the monthly result with the KSh 300 minimum under Regulation 18(2).</p>
+                      <p>Calculate 2.75% of AGI, divide the annual amount by 12, then compare the monthly result with the KSh 300 minimum under Regulation 17(2).</p>
                       <div className="v3-calculation-formula">
-                        <div><span>AGI × 2.75% · Regulation 18(1)</span><strong>{formatKsh(receipt.reconciliation.adjustedGrossIncomeKsh)} × 0.0275 = {formatKsh(receipt.contribution.annualContributionAtRate)} per year</strong></div>
+                        <div><span>AGI × 2.75% · Regulation 17(1)</span><strong>{formatKsh(receipt.reconciliation.adjustedGrossIncomeKsh)} × 0.0275 = {formatKsh(receipt.contribution.annualContributionAtRate)} per year</strong></div>
                         <div><span>Annual contribution ÷ 12</span><strong>{formatKsh(receipt.contribution.annualContributionAtRate)} ÷ 12 = {formatKsh(receipt.contribution.monthlyEquivalentBeforeFloor)} per month</strong></div>
-                        <div><span>KSh 300 monthly minimum · Regulation 18(2)</span><strong>{receipt.contribution.minimumContributionFloorApplied ? "The calculated amount is below KSh 300, so the minimum applies." : "The calculated amount is above KSh 300, so the minimum does not change it."}</strong></div>
+                        <div><span>KSh 300 monthly minimum · Regulation 17(2)</span><strong>{receipt.contribution.minimumContributionFloorApplied ? "The calculated amount is below KSh 300, so the minimum applies." : "The calculated amount is above KSh 300, so the minimum does not change it."}</strong></div>
                       </div>
                     </div>
                     <div className="v3-calculation-step-value v3-calculation-step-value--final">
@@ -2690,7 +2690,7 @@ export default function PresentationV3({
                   </li>
                   <li>
                     <b>Method:</b> Exact arithmetic reconciliation from annualised net income through
-                    Regulation 18(1)–(2) rates.
+                    Regulation 17(1)–(2) rates.
                   </li>
                   <li>
                     <b>Transparency:</b> Every deduction and review flag is auditable on an itemised
