@@ -87,12 +87,32 @@ export function createDeclarationSnapshot({
 
   const snapshotData = {
     activeScenario: String(activeScenario || "Custom"),
-    householdHead: String(input.householdHead || ""),
+    householdHeadPresent: Boolean(String(input.householdHead || "").trim()),
     county: String(input.county || ""),
+    headAge: cleanNumber(input.headAge),
+    headGender: String(input.headGender || ""),
     householdSize: cleanNumber(input.householdSize),
     dependantCount: input.dependantCount == null ? null : cleanNumber(input.dependantCount),
     declaredAnnualGrossReceiptsKsh: annualGrossReceiptsKsh == null ? null : cleanNumber(annualGrossReceiptsKsh),
     hasNoEarnedIncome: Boolean(input.hasNoEarnedIncome),
+    dwellingType: String(input.dwellingType || ""),
+    ownershipStatus: String(input.ownershipStatus || ""),
+    monthlyRentKsh: cleanNumber(input.monthlyRent),
+    subletIncomeKsh: cleanNumber(input.subletIncome),
+    wallMaterial: String(input.wallMaterial || ""),
+    roofMaterial: String(input.roofMaterial || ""),
+    floorMaterial: String(input.floorMaterial || ""),
+    rooms: cleanNumber(input.rooms),
+    waterSource: String(input.waterSource || ""),
+    sanitationType: String(input.sanitationType || ""),
+    cookingEnergy: String(input.cookingEnergy || ""),
+    lightingEnergy: String(input.lightingEnergy || ""),
+    motorcycleIsCommercial: Boolean(input.motorcycleIsCommercial),
+    vehicleType: String(input.vehicleType || ""),
+    receivesAid: Boolean(input.receivesAid),
+    isRefugee: Boolean(input.isRefugee),
+    hasChronicIllness: Boolean(input.hasChronicIllness),
+    hasRegisteredDisability: Boolean(input.hasRegisteredDisability),
     incomeSources: Array.isArray(input.incomeSources) ? input.incomeSources.map((source) => ({
       id: String(source?.id || ""),
       label: String(source?.label || ""),
@@ -110,18 +130,38 @@ export function createDeclarationSnapshot({
       })) : []
     })) : [],
     declaredAssetCodes: assetCodes,
+    vehicles: Array.isArray(input.vehicles) ? input.vehicles.map((vehicle) => ({
+      type: String(vehicle?.type || vehicle?.vehicleType || vehicle?.assetType || "").toUpperCase(),
+      ownershipStatus: String(vehicle?.ownershipStatus || vehicle?.status || ""),
+      use: String(vehicle?.use || vehicle?.purpose || ""),
+      isCommercial: Boolean(vehicle?.isCommercial)
+    })) : [],
     landAcreage: cleanNumber(input.landAcreage),
-    landParcels: Array.isArray(input.landParcels) ? input.landParcels.map((parcel) => safeCopy(parcel)) : [],
-    rentalProperties: Array.isArray(input.rentalProperties) ? input.rentalProperties.map((property) => safeCopy(property)) : [],
+    landParcels: Array.isArray(input.landParcels) ? input.landParcels.map((parcel) => ({
+      acreage: cleanNumber(parcel?.acreage ?? parcel?.sizeAcres),
+      use: String(parcel?.use || parcel?.landUse || ""),
+      ownershipStatus: String(parcel?.ownershipStatus || parcel?.status || ""),
+      isProductive: Boolean(parcel?.isProductive)
+    })) : [],
+    rentalProperties: Array.isArray(input.rentalProperties) ? input.rentalProperties.map((property) => ({
+      monthlyRentKsh: cleanNumber(property?.monthlyRentKsh ?? property?.monthlyRent),
+      vacancyMonths: cleanNumber(property?.vacancyMonths),
+      ownershipSharePercent: cleanNumber(property?.ownershipSharePercent),
+      isJointlyOwned: Boolean(property?.isJointlyOwned)
+    })) : [],
     livestockCount: cleanNumber(input.livestockCount),
     saccoShareCapitalKsh: cleanNumber(input.saccoShareCapital),
     monthlyMpesaActivityKsh: cleanNumber(input.grossMpesaMonthly),
+    mpesaTransactionCount: cleanNumber(input.transactionCount),
     retainedBalanceKsh: cleanNumber(input.avgRetainedBalance),
+    lowSeasonRetainedBalanceKsh: cleanNumber(input.lowSeasonRetainedBalance),
     diasporaRemittancesKsh: cleanNumber(input.diasporaRemittances),
     fulizaDefaultsKsh: cleanNumber(input.fulizaDefaults),
     hasSaccoAccount: Boolean(input.hasSaccoAccount),
     isGroupTreasurer: Boolean(input.isGroupTreasurer),
-    isSeasonalWorker: Boolean(input.isSeasonalWorker)
+    isSeasonalWorker: Boolean(input.isSeasonalWorker),
+    kraPinType: String(input.kraPinType || ""),
+    consentWithheld: Boolean(input.consentWithheld)
   };
 
   return {
