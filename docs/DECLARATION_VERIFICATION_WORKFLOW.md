@@ -295,6 +295,7 @@ Consent should not be used as a shortcut to avoid determining the correct lawful
 
 - Demonstrate version submission, simulated identity check, synthetic transaction and NTSA mismatch, member explanation, reviewer acceptance, audit history, and blocked calculation until the gate passes.
 - Demonstrate editing the household/income form after submission; the fingerprint changes and the previous check becomes stale.
+- Demonstrate that a profile-only estimate without source-level gross receipts cannot be compared to simulated transaction inflows; the member must add a ledger or explicitly declare zero.
 - Demonstrate editing a previously submitted explanation; the previous reviewer decision is cleared.
 - Verify a complaint links back to the declaration version and evidence status.
 - Use only synthetic examples; do not enter actual member IDs, names, phone numbers, bank/M-PESA statements or SHA member records.
@@ -390,3 +391,17 @@ Do not set target thresholds before a baseline is measured. Report error bars an
 - The screen clearly says no external system is connected and local event history is not a production audit log.
 - Original AGI v2.1 and the existing contribution calculation engines are unchanged.
 
+
+
+---
+
+## 14. Primary legal and governance references
+
+Use the versions in force at the time SHA implements the workflow and have SHA Legal/DPO validate the precise application:
+
+- [Social Health Insurance (General) Regulations, 2024 — Ministry of Health official copy](https://health.go.ke/sites/default/files/2024-11/Social%20Health%20Insurance%20%28General%29%20Regulations%2C%202024_0.pdf). Regulation 65 refers to the Authority using relevant existing government databases; Regulation 68 sets out registered persons' rights relating to personal data, including information and access/correction rights. These provisions should not be read as a blanket authorisation for every data field, purpose or agency interface.
+- [Data Protection Act, 2019 — Kenya Law](https://kenyalaw.org/akn/ke/act/2019/24/). Sections 29 and 30 address information to data subjects and lawful processing; section 31 addresses DPIAs where processing is likely to create high risk; section 41 addresses data protection by design/default.
+- [ODPC Guidance Note for the Public Sector (2025)](https://www.odpc.go.ke/wp-content/uploads/2025/11/ODPC-%E2%80%93-Guidance-Note-FOR-PUBLIC-SECTOR.pdf). Use this as current operational guidance for public-sector data sharing, defined purposes, safeguards, access controls and controller/processor responsibilities.
+- [ODPC draft Public Sector Data Sharing Code](https://www.odpc.go.ke/wp-content/uploads/2024/12/24-06-2024-Guidance-Note-Data-Sharing-Code-Draft-8.pdf). This is a draft consultation document and should not be represented as binding law.
+
+Do not represent the prototype's checkbox as legal consent to every data query. Section 30 of the Data Protection Act recognises different lawful bases; the controller must identify and document the basis that actually applies to each processing purpose.
