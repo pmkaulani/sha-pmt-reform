@@ -76,7 +76,8 @@ export function createDeclarationSnapshot({
   annualGrossReceiptsKsh = 0,
   activeScenario = "Custom",
   version = 1,
-  submittedAt = new Date().toISOString()
+  submittedAt = new Date().toISOString(),
+  hasSourceLevelIncomeBase = false
 } = {}) {
   const input = safeCopy(inputs);
   const declaredAssets = Array.isArray(input.assets) ? input.assets.map(String) : [];
@@ -94,6 +95,7 @@ export function createDeclarationSnapshot({
     householdSize: cleanNumber(input.householdSize),
     dependantCount: input.dependantCount == null ? null : cleanNumber(input.dependantCount),
     declaredAnnualGrossReceiptsKsh: annualGrossReceiptsKsh == null ? null : cleanNumber(annualGrossReceiptsKsh),
+    hasSourceLevelIncomeBase: Boolean(hasSourceLevelIncomeBase),
     hasNoEarnedIncome: Boolean(input.hasNoEarnedIncome),
     dwellingType: String(input.dwellingType || ""),
     ownershipStatus: String(input.ownershipStatus || ""),
@@ -182,8 +184,8 @@ export function createDeclarationSnapshot({
  */
 export function buildDemoVerificationChecks(declarationSnapshot) {
   const data = declarationSnapshot?.snapshotData || {};
-  const hasSourceLevelIncomeBase = data.declaredAnnualGrossReceiptsKsh != null || data.hasNoEarnedIncome === true;
-  const declaredGross = data.declaredAnnualGrossReceiptsKsh == null
+  const hasSourceLevelIncomeBase = data.hasSourceLevelIncomeBase === true;
+  const declaredGross = !hasSourceLevelIncomeBase || data.declaredAnnualGrossReceiptsKsh == null
     ? null
     : cleanNumber(data.declaredAnnualGrossReceiptsKsh);
   const assetCodes = Array.isArray(data.declaredAssetCodes) ? data.declaredAssetCodes : [];
