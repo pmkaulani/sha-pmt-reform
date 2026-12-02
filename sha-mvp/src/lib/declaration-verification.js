@@ -180,13 +180,15 @@ export function createDeclarationSnapshot({
  */
 export function buildDemoVerificationChecks(declarationSnapshot) {
   const data = declarationSnapshot?.snapshotData || {};
+  const hasSourceLevelIncomeBase = data.declaredAnnualGrossReceiptsKsh != null || data.hasNoEarnedIncome === true;
   const declaredGross = data.declaredAnnualGrossReceiptsKsh == null
-    ? 0
+    ? null
     : cleanNumber(data.declaredAnnualGrossReceiptsKsh);
   const assetCodes = Array.isArray(data.declaredAssetCodes) ? data.declaredAssetCodes : [];
   const declaredVehicleCount = assetCodes.filter((code) => ["MOTORCYCLE", "CAR"].includes(String(code).toUpperCase())).length;
-  const hasDeclaredVehicle = declaredVehicleCount > 0;
-  const mpesaDifference = 180000;
+  const declaredMotorcycleCount = assetCodes.filter((code) => String(code).toUpperCase() === "MOTORCYCLE").length;
+  const motorcycleMatches = declaredMotorcycleCount === 1;
+  const mpesaDifference = hasSourceLevelIncomeBase ? 180000 : null;
 
   return {
     identity: {
@@ -199,22 +201,25 @@ export function buildDemoVerificationChecks(declarationSnapshot) {
       detail: "The synthetic identity token matches the demo household-head record. The fixture also illustrates member-count linkage only; it does not independently verify each dependant or relationship. No real national ID number or biometric is used."
     },
     mpesa: {
-      status: "RECONCILIATION_REQUIRED",
+      status: hasSourceLevelIncomeBase ? "RECONCILIATION_REQUIRED" : "BASE_NOT_DECLARED",
       source: "Member-supplied transaction summary (simulated)",
       declaredGrossReceiptsKsh: declaredGross,
-      observedIncomingKsh: declaredGross + mpesaDifference,
+      observedIncomingKsh: hasSourceLevelIncomeBase ? declaredGross + mpesaDifference : null,
       differenceKsh: mpesaDifference,
-      detail: "Incoming money is not automatically treated as earned income. Transfers, loans, refunds and group collections must be classified."
+      detail: hasSourceLevelIncomeBase
+        ? "Fixed synthetic comparison for the same illustrative reporting window. Incoming money is not automatically treated as earned income. Transfers, loans, refunds and group collections must be classified."
+        : "No source-level gross-receipts declaration is available for this profile. A profile-only net estimate must not be compared to transaction credits as if it were gross sales. Add a source ledger or explicitly declare zero earned income first."
     },
     ntsa: {
-      status: hasDeclaredVehicle ? "MATCHED" : "POSSIBLE_MISMATCH",
+      status: motorcycleMatches ? "MATCHED" : "POSSIBLE_MISMATCH",
       source: "NTSA vehicle record (simulated)",
       linkedVehicleCount: 1,
       declaredVehicleCount,
-      discrepancy: !hasDeclaredVehicle,
-      detail: hasDeclaredVehicle
-        ? "A declared vehicle category is present in the household profile. The sample match is illustrative only."
-        : "The synthetic register returns one motorcycle record linked to the demo identity token, but no motorcycle is listed in the declaration. This requires explanation; it does not establish income or fraud."
+      declaredMotorcycleCount,
+      discrepancy: !motorcycleMatches,
+      detail: motorcycleMatches
+        ? "The demo household lists one motorcycle, matching the one synthetic motorcycle registration record. This is an illustrative category match only."
+        : "The synthetic register returns one motorcycle record linked to the demo identity token, while the declaration lists " + declaredMotorcycleCount + " motorcycle(s). This requires explanation; it does not establish income or fraud."
     },
     kra: {
       status: "NOT_CONNECTED",
@@ -305,6 +310,9 @@ export function getVerificationReadiness({ state = {}, currentFingerprint = "" }
   }
   if (state.checks.identity?.status !== "MATCHED") {
     return { isReady: false, status: "IDENTITY_REVIEW_REQUIRED", reason: "Identity linkage has not been confirmed. Route the case for manual identity review." };
+  }
+  if (state.checks.mpesa?.status === "BASE_NOT_DECLARED") {
+    return { isReady: false, status: "DECLARATION_BASE_REQUIRED", reason: "A source-level gross-receipts ledger or an explicit zero-earned-income declaration is required. Do not infer zero turnover from a profile-only estimate." };
   }
   if (state.checks.mpesa?.differenceKsh > 0) {
     if (!state.mpesa?.responseSubmitted || state.mpesa?.reviewerDecision !== VERIFICATION_REVIEW_DECISIONS.ACCEPTED) {
