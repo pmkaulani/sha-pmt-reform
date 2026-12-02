@@ -68,6 +68,35 @@ test("declaration fingerprint changes when an asset is added", () => {
   assert.equal(fingerprintDeclaration(first.snapshotData), first.fingerprint);
 });
 
+test("profile-only net estimates cannot be compared to gross incoming transactions", () => {
+  const snapshot = createDeclarationSnapshot({
+    inputs: { householdSize: 3, assets: ["FEATURE_PHONE"], incomeSources: [], hasNoEarnedIncome: false },
+    annualGrossReceiptsKsh: null,
+    activeScenario: "Profile-only synthetic example",
+    version: 1,
+    submittedAt: "2026-12-02T10:00:00.000Z"
+  });
+  const checks = buildDemoVerificationChecks(snapshot);
+  assert.equal(checks.mpesa.status, "BASE_NOT_DECLARED");
+  assert.equal(checks.mpesa.declaredGrossReceiptsKsh, null);
+  assert.equal(checks.mpesa.observedIncomingKsh, null);
+  const state = createInitialDeclarationVerificationState();
+  state.submittedDeclaration = snapshot;
+  state.checks = checks;
+  state.verificationRunAt = "2026-12-02T10:01:00.000Z";
+  assert.equal(
+    getVerificationReadiness({ state, currentFingerprint: snapshot.fingerprint }).status,
+    "DECLARATION_BASE_REQUIRED"
+  );
+});
+
+test("a synthetic motorcycle record does not match a car declaration", () => {
+  const snapshot = makeSnapshot({ assets: ["CAR"] });
+  const checks = buildDemoVerificationChecks(snapshot);
+  assert.equal(checks.ntsa.discrepancy, true);
+  assert.equal(checks.ntsa.declaredMotorcycleCount, 0);
+});
+
 test("M-PESA inflow difference is not automatically treated as earned income", () => {
   const snapshot = makeSnapshot();
   const checks = buildDemoVerificationChecks(snapshot);
