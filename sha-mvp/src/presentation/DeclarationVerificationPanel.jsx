@@ -237,6 +237,18 @@ export default function DeclarationVerificationPanel({
           <div><span style={styles.label}>Annual gross receipts declared</span><strong>{currentSnapshot?.snapshotData?.declaredAnnualGrossReceiptsKsh == null ? "Not available" : money(currentSnapshot.snapshotData.declaredAnnualGrossReceiptsKsh)}</strong></div>
           <div><span style={styles.label}>Current form fingerprint</span><strong style={{ fontFamily: "monospace" }}>{currentFingerprint || "Not available"}</strong></div>
         </div>
+        {(state.declarationVersions || []).length > 0 && (
+          <div style={{ marginTop: 14, borderTop: "1px solid #E1E6EC", paddingTop: 12 }}>
+            <strong>Submitted declaration history</strong>
+            <ol style={{ margin: "8px 0 0 20px", display: "grid", gap: 5 }}>
+              {[...(state.declarationVersions || [])].reverse().map((version) => (
+                <li key={version.version}>
+                  Version {version.version} · {new Date(version.submittedAt).toLocaleString("en-KE")} · <span style={{ fontFamily: "monospace" }}>{version.fingerprint}</span>
+                </li>
+              ))}
+            </ol>
+          </div>
+        )}
         {hasSubmitted && (
           <div style={{ ...styles.banner, marginTop: 14, background: declarationChanged ? "#FFF7ED" : "#F0FDF4", borderColor: declarationChanged ? "#E7B36A" : "#A7D9B6" }}>
             <strong>{declarationChanged ? "The declaration has changed since submission." : "The current form matches the submitted version."}</strong>
@@ -271,6 +283,10 @@ export default function DeclarationVerificationPanel({
                 <span style={styles.status}>{checks.identity?.status || "NOT RUN"}</span>
               </div>
               <div style={styles.muted}>{checks.identity?.source} · Demo token: <strong>{checks.identity?.token}</strong></div>
+              <div style={styles.grid}>
+                <div><span style={styles.label}>Household members declared</span><strong>{checks.identity?.declaredHouseholdMembers ?? "Not shown"}</strong></div>
+                <div><span style={styles.label}>Member-count linkage (simulated)</span><strong>{checks.identity?.linkedHouseholdMembers ?? "Not shown"} · {checks.identity?.householdLinkageStatus || "NOT CHECKED"}</strong></div>
+              </div>
               <p style={{ margin: "6px 0 0" }}>{checks.identity?.detail}</p>
               <p style={{ margin: "6px 0 0", ...styles.muted }}>Production design: verify the person against an authorised identity service and link household members using verified identifiers. The result confirms identity only; it does not confirm income, ownership or ability to pay.</p>
             </div>
