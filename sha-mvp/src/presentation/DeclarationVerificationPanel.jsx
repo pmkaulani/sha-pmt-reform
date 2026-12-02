@@ -297,11 +297,19 @@ export default function DeclarationVerificationPanel({
                 <span style={styles.status}>{checks.mpesa?.status || "NOT RUN"}</span>
               </div>
               <div style={styles.grid}>
-                <div><span style={styles.label}>Declared annual gross receipts</span><strong>{money(checks.mpesa?.declaredGrossReceiptsKsh)}</strong></div>
-                <div><span style={styles.label}>Synthetic observed incoming transfers</span><strong>{money(checks.mpesa?.observedIncomingKsh)}</strong></div>
-                <div><span style={styles.label}>Difference requiring classification</span><strong>{money(checks.mpesa?.differenceKsh)}</strong></div>
+                <div><span style={styles.label}>Declared annual gross receipts</span><strong>{checks.mpesa?.declaredGrossReceiptsKsh == null ? "No source ledger" : money(checks.mpesa.declaredGrossReceiptsKsh)}</strong></div>
+                <div><span style={styles.label}>Synthetic observed incoming transfers</span><strong>{checks.mpesa?.observedIncomingKsh == null ? "Not compared" : money(checks.mpesa.observedIncomingKsh)}</strong></div>
+                <div><span style={styles.label}>Difference requiring classification</span><strong>{checks.mpesa?.differenceKsh == null ? "Not calculated" : money(checks.mpesa.differenceKsh)}</strong></div>
               </div>
               <p style={{ ...styles.muted, marginTop: 8 }}>{checks.mpesa?.detail}</p>
+              {checks.mpesa?.status === "BASE_NOT_DECLARED" ? (
+                <div style={{ ...styles.banner, marginTop: 12 }}>
+                  <strong>A source-level income declaration is required before this comparison.</strong>
+                  <p style={{ margin: "6px 0 0" }}>{checks.mpesa?.detail}</p>
+                  <p style={{ margin: "6px 0 0" }}>Return to the income reporting form and record the business/source ledger, or explicitly declare zero earned income. Do not convert a profile-only monthly estimate into gross turnover.</p>
+                </div>
+              ) : (
+                <>
               <p style={{ margin: "8px 0 12px", fontWeight: 700 }}>Classify the difference. Do not treat all incoming money as earned income.</p>
               <div style={styles.grid}>
                 <Field label="Chama / group funds (KSh)" type="number" value={state.mpesa?.chamaKsh} onChange={(value) => updateField("mpesa", "chamaKsh", value)} />
@@ -335,6 +343,9 @@ export default function DeclarationVerificationPanel({
                     <DecisionBadge value={state.mpesa.reviewerDecision} />
                   </div>
                 </div>
+              )}
+
+                </>
               )}
             </div>
 
