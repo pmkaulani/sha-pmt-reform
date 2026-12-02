@@ -1,6 +1,6 @@
 /**
  * PresentationV3.jsx
- * 11-Slide Interactive Research Presentation Deck + Appendix A1
+ * 12-Slide Interactive Research Presentation Deck + Appendices A1 and A2
  * Layered directly over shared App state and the live calculation engine.
  */
 import React, { useMemo, useState, useEffect, useRef } from "react";
@@ -2749,7 +2749,7 @@ export default function PresentationV3({
               <>
                 <div className="v3-slide-header">
                   <div>
-                    <div className="v3-slide-eyebrow">11 / Itemised member contribution statement</div>
+                    <div className="v3-slide-eyebrow">12 / Itemised member contribution statement</div>
                     <h1 className="v3-slide-title">The full calculation, in a statement you can inspect.</h1>
                     <p className="v3-slide-copy v3-receipt-slide-copy">
                       {receipt.reference} · {receipt.date} · {receipt.model.version}
