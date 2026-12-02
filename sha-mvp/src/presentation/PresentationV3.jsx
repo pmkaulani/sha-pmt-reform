@@ -560,6 +560,17 @@ export default function PresentationV3({
       timeZone: "Africa/Nairobi"
     }).format(new Date());
 
+    const submittedVersion = verificationState.submittedDeclaration;
+    const appealVerificationContext = {
+      declarationVersion: submittedVersion?.version ?? null,
+      declarationFingerprint: submittedVersion?.fingerprint ?? null,
+      verificationStatus: verificationReadiness.status,
+      identityStatus: verificationState.checks?.identity?.status || "NOT_AVAILABLE",
+      transactionStatus: verificationState.checks?.mpesa?.status || "NOT_AVAILABLE",
+      vehicleStatus: verificationState.checks?.ntsa?.status || "NOT_AVAILABLE",
+      transactionReviewerDecision: verificationState.mpesa?.reviewerDecision || "NOT_AVAILABLE",
+      vehicleReviewerDecision: verificationState.vehicle?.reviewerDecision || "NOT_AVAILABLE"
+    };
     setComplaintSubmission({
       reference: `DEMO-CR-${Date.now().toString(36).toUpperCase()}`,
       receiptReference: receipt?.reference || "No statement reference",
@@ -570,8 +581,17 @@ export default function PresentationV3({
       correctValue: complaintCorrectValue.trim(),
       comment: complaintComment.trim(),
       evidenceRef: complaintEvidenceRef.trim(),
+      verificationContext: appealVerificationContext,
       submittedAt
     });
+    setVerificationState((previous) => ({
+      ...previous,
+      events: [...(previous.events || []), createVerificationAuditEvent({
+        type: "ASSESSMENT_COMPLAINT_DRAFTED",
+        actor: "Household / Presenter",
+        detail: "Demonstration complaint linked to declaration version " + (previous.submittedDeclaration?.version || "unknown") + ", fingerprint " + (previous.submittedDeclaration?.fingerprint || "not available") + ". Issue: " + (issue?.label || "Other statement issue") + "."
+      })]
+    }));
     setComplaintError("");
   };
 
@@ -691,7 +711,7 @@ export default function PresentationV3({
     <div className="v3-gate-card">
       <div className="v3-slide-eyebrow">Confirmation required before computation</div>
       <h2 className="v3-slide-subtitle">
-        Confirm the household declaration on Slide 09 after completing verification on Slide 08 before viewing {screenTitle.toLowerCase()}.
+        Complete declaration verification on Slide 08 and confirm the reviewed declaration on Slide 09 before viewing {screenTitle.toLowerCase()}.
       </h2>
       <p className="v3-slide-copy" style={{ fontSize: 16 }}>
         Nothing is computed until the room reviews the entered household profile, living context,
@@ -699,8 +719,8 @@ export default function PresentationV3({
         matches a confirmed snapshot.
       </p>
       <div className="v3-slide-actions">
-        <button type="button" className="v3-btn" onClick={() => navigate("review")}>
-          Go to Review declaration (09)
+        <button type="button" className="v3-btn" onClick={() => navigate(verificationReadiness.isReady ? "review" : "verification")}>
+          {verificationReadiness.isReady ? "Go to Review declaration (09)" : "Complete declaration verification (08)"}
         </button>
         {!isBlockedReview && (
           <button
@@ -2427,14 +2447,16 @@ export default function PresentationV3({
               >
                 <strong>{isBlockedReview ? "Calculation blocked: " : "Ledger note: "}</strong>
                 {formError ||
-                  (isCustomWithoutDirect
-                    ? "Custom or modified entries without a structured ledger must add an earned-income source on Slide 06 or explicitly declare zero earned income."
-                    : !liveIncomeSnapshot.isValid
-                      ? (liveIncomeSnapshot.errors || []).join(" ")
-                      : (liveIncomeSnapshot.reviewFlags || [])
-                          .filter((f) => f.code !== "DIRECT_ENTRY_DEMO_BASELINE")
-                          .map((f) => f.message)
-                          .join(" "))}
+                  (!verificationReadiness.isReady
+                    ? verificationReadiness.reason
+                    : isCustomWithoutDirect
+                      ? "Custom or modified entries without a structured ledger must add an earned-income source on Slide 06 or explicitly declare zero earned income."
+                      : !liveIncomeSnapshot.isValid
+                        ? (liveIncomeSnapshot.errors || []).join(" ")
+                        : (liveIncomeSnapshot.reviewFlags || [])
+                            .filter((f) => f.code !== "DIRECT_ENTRY_DEMO_BASELINE")
+                            .map((f) => f.message)
+                            .join(" "))}
               </div>
             )}
 
@@ -2483,7 +2505,7 @@ export default function PresentationV3({
           <div className="v3-slide-body">
             <div className="v3-slide-header">
               <div>
-                <div className="v3-slide-eyebrow">09 / Calculation</div>
+                <div className="v3-slide-eyebrow">10 / Calculation</div>
                 <h1 className="v3-slide-title">From confirmed declaration to contribution.</h1>
               </div>
               {receipt && (
@@ -2826,7 +2848,7 @@ export default function PresentationV3({
                 <h1 className="v3-slide-title">Revise the record without erasing history.</h1>
               </div>
               <button type="button" className="v3-btn" onClick={() => navigate("receipt")}>
-                ← Return to Statement (11)
+                ← Return to Statement (12)
               </button>
             </div>
 
@@ -3081,6 +3103,10 @@ export default function PresentationV3({
                       <div><dt>Correct information supplied</dt><dd>{complaintSubmission.correctValue}</dd></div>
                       <div><dt>Citizen explanation</dt><dd>{complaintSubmission.comment}</dd></div>
                       <div><dt>Evidence reference</dt><dd>{complaintSubmission.evidenceRef || "Not supplied"}</dd></div>
+                      <div><dt>Declaration version</dt><dd>{complaintSubmission.verificationContext?.declarationVersion ?? "Not available"}</dd></div>
+                      <div><dt>Declaration fingerprint</dt><dd>{complaintSubmission.verificationContext?.declarationFingerprint || "Not available"}</dd></div>
+                      <div><dt>Verification status at complaint</dt><dd>{complaintSubmission.verificationContext?.verificationStatus || "Not available"}</dd></div>
+                      <div><dt>Source reconciliation status</dt><dd>Identity: {complaintSubmission.verificationContext?.identityStatus || "N/A"} · Transactions: {complaintSubmission.verificationContext?.transactionStatus || "N/A"} · Vehicle: {complaintSubmission.verificationContext?.vehicleStatus || "N/A"}</dd></div>
                     </dl>
                     <div className="v3-complaint-next-step">
                       <strong>Illustrative next step</strong>
