@@ -87,10 +87,30 @@ export default function DeclarationVerificationPanel({
   const readiness = getVerificationReadiness({ state, currentFingerprint });
 
   const updateField = (section, key, value) => {
-    onVerificationStateChange((previous) => ({
-      ...previous,
-      [section]: { ...(previous[section] || {}), [key]: value }
-    }));
+    const isMemberEvidenceField = key !== "reviewerNote";
+    onVerificationStateChange((previous) => {
+      const currentSection = previous[section] || {};
+      const shouldReopenReview = isMemberEvidenceField && currentSection.responseSubmitted;
+      const event = shouldReopenReview
+        ? createVerificationAuditEvent({
+            type: "MEMBER_RESPONSE_CHANGED",
+            actor: "Household / Presenter",
+            detail: "A previously submitted " + section + " explanation was edited. The prior reviewer decision has been cleared and the explanation must be resubmitted."
+          })
+        : null;
+      return {
+        ...previous,
+        [section]: {
+          ...currentSection,
+          [key]: value,
+          ...(shouldReopenReview ? {
+            responseSubmitted: false,
+            reviewerDecision: VERIFICATION_REVIEW_DECISIONS.PENDING
+          } : {})
+        },
+        ...(event ? { events: [...(previous.events || []), event] } : {})
+      };
+    });
   };
 
   const appendEvent = (type, detail) => {
@@ -285,12 +305,13 @@ export default function DeclarationVerificationPanel({
                 {!mpesaValidation.isValid && <ul style={{ margin: "6px 0 0 18px" }}>{mpesaValidation.errors.map((error) => <li key={error}>{error}</li>)}</ul>}
                 {state.mpesa?.responseSubmitted && <p style={{ margin: "6px 0 0" }}>Member explanation submitted · <DecisionBadge value={state.mpesa.reviewerDecision} /></p>}
               </div>
-              <button type="button" style={{ ...styles.secondary, marginTop: 12 }} disabled={!mpesaValidation.isValid} onClick={submitMpesaResponse}>
-                Submit transaction explanation for review
+              <button type="button" style={{ ...styles.secondary, marginTop: 12 }} disabled={!mpesaValidation.isValid || Boolean(state.mpesa?.responseSubmitted)} onClick={submitMpesaResponse}>
+                {state.mpesa?.responseSubmitted ? "Transaction explanation submitted" : "Submit transaction explanation for review"}
               </button>
               {state.mpesa?.responseSubmitted && (
                 <div style={{ borderTop: "1px solid #E1E6EC", paddingTop: 12, marginTop: 14 }}>
                   <h3 style={styles.h3}>Reviewer decision — transaction explanation</h3>
+                  <Field label="Reviewer name / role (demonstration)" value={state.reviewerName} onChange={(value) => onVerificationStateChange((previous) => ({ ...previous, reviewerName: value }))} />
                   <Field label="Reviewer note / reason" value={state.mpesa?.reviewerNote} onChange={(value) => updateField("mpesa", "reviewerNote", value)} />
                   <div style={{ ...styles.row, marginTop: 10 }}>
                     <button type="button" style={styles.button} onClick={() => reviewDecision("mpesa", VERIFICATION_REVIEW_DECISIONS.ACCEPTED)}>Accept explanation</button>
@@ -330,12 +351,13 @@ export default function DeclarationVerificationPanel({
                   </div>
                   {!vehicleValidation.isValid && <ul style={{ margin: "6px 0 0 18px", color: "#8A341A" }}>{vehicleValidation.errors.map((error) => <li key={error}>{error}</li>)}</ul>}
                   {state.vehicle?.responseSubmitted && <p style={{ marginTop: 8 }}>Member explanation submitted · <DecisionBadge value={state.vehicle.reviewerDecision} /></p>}
-                  <button type="button" style={{ ...styles.secondary, marginTop: 10 }} disabled={!vehicleValidation.isValid} onClick={submitVehicleResponse}>
-                    Submit vehicle explanation for review
+                  <button type="button" style={{ ...styles.secondary, marginTop: 10 }} disabled={!vehicleValidation.isValid || Boolean(state.vehicle?.responseSubmitted)} onClick={submitVehicleResponse}>
+                    {state.vehicle?.responseSubmitted ? "Vehicle explanation submitted" : "Submit vehicle explanation for review"}
                   </button>
                   {state.vehicle?.responseSubmitted && (
                     <div style={{ borderTop: "1px solid #E1E6EC", paddingTop: 12, marginTop: 14 }}>
                       <h3 style={styles.h3}>Reviewer decision — vehicle record</h3>
+                      <Field label="Reviewer name / role (demonstration)" value={state.reviewerName} onChange={(value) => onVerificationStateChange((previous) => ({ ...previous, reviewerName: value }))} />
                       <Field label="Reviewer note / reason" value={state.vehicle?.reviewerNote} onChange={(value) => updateField("vehicle", "reviewerNote", value)} />
                       <div style={{ ...styles.row, marginTop: 10 }}>
                         <button type="button" style={styles.button} onClick={() => reviewDecision("vehicle", VERIFICATION_REVIEW_DECISIONS.ACCEPTED)}>Accept explanation</button>
