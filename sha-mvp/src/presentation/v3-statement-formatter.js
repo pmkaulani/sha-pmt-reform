@@ -465,7 +465,7 @@ export function formatV3TextStatement(results, receipt) {
   lines.push("07. NON-SALARIED CONTRIBUTION CALCULATION");
   lines.push(DASH);
   lines.push(kvLine("Adjusted Gross Income:", formatKsh(rec.adjustedGrossIncomeKsh)));
-  lines.push(kvLine("Annual contribution rate (Regulation 18(1)):", "2.75%"));
+  lines.push(kvLine("Annual contribution rate (Regulation 17(1)):", "2.75%"));
   lines.push(
     kvLine(
       `Annual contribution = ${formatKsh(rec.adjustedGrossIncomeKsh)} × 0.0275 =`,
@@ -478,7 +478,7 @@ export function formatV3TextStatement(results, receipt) {
       monthlyRawStr
     )
   );
-  lines.push(kvLine("Minimum monthly floor (Regulation 18(2)):", "KSh 300"));
+  lines.push(kvLine("Minimum monthly floor (Regulation 17(2)):", "KSh 300"));
   lines.push(
     `Floor test: ${monthlyRawStr} ${
       c.minimumContributionFloorApplied ? "<" : ">"
@@ -553,8 +553,8 @@ export function formatV3TextStatement(results, receipt) {
   lines.push("data. It is not an official SHA assessment, demand note, invoice, statement of account or payment");
   lines.push("receipt. The declared-income AGI v1.1 is not SHA’s operational Proxy Means Testing Instrument.");
   lines.push("Operating-cost treatment and experimental deductions require formal policy and legal validation.");
-  lines.push("Regulation 18 governs non-salaried household contributions (2.75% and KSh 300 monthly minimum);");
-  lines.push("Regulation 19 concerns financial assistance; Regulation 21 governs means testing. The KSh 300");
+  lines.push("Regulation 17 governs non-salaried household contributions (2.75% and KSh 300 monthly minimum);");
+  lines.push("Regulation 18 concerns financial assistance; Regulation 21 governs means testing. The KSh 300");
   lines.push("minimum contribution does not itself establish indigence or approval for financial assistance.");
   lines.push("");
   lines.push(

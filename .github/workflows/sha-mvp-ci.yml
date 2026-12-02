@@ -9,6 +9,7 @@ on:
   push:
     branches:
       - recovery/restore-original-agi-v2.1
+      - feat/declaration-verification-demo
 
 permissions:
   contents: read

@@ -371,9 +371,9 @@ export function buildReceiptViewModel(results) {
       contribution.minimumContributionFloorApplied === true,
 
     statutoryCitation: {
-      rate: "Regulation 18(1) — 2.75% of household income as determined by the means testing instrument",
-      floor: "Regulation 18(2) — KSh 300 monthly minimum floor for non-salaried households",
-      financialAssistance: "Regulation 19 — Financial assistance for households in need",
+      rate: "Regulation 17(1) — 2.75% of household income as determined by the means testing instrument",
+      floor: "Regulation 17(2) — KSh 300 monthly minimum floor for non-salaried households",
+      financialAssistance: "Regulation 18 — Financial assistance for households in need",
       meansTesting: "Regulation 21 — Means testing criteria and mechanisms"
     },
 

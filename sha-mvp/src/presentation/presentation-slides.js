@@ -1,5 +1,5 @@
 /**
- * Presentation Deck Slide Metadata (11 Main Slides + Appendices A1 and A2)
+ * Presentation Deck Slide Metadata (12 Main Slides + Appendices A1 and A2)
  *
  * Module-level constants shared between PresentationV3, DeckShell,
  * SlideOverview, and PresenterNotes. Presenter speaking notes stay in
@@ -64,24 +64,32 @@ export const MAIN_SLIDES = Object.freeze([
     note: "Treat Slide 07 as a second declaration form. Enter monthly M-PESA activity, retained balances, remittances, debt and SACCO context, then add any separate loan, reimbursement or chama cash-flow records. Explain that these fields remain separate from earned income unless a clear statutory rule says otherwise."
   },
   {
-    id: "review",
+    id: "verification",
     number: "08",
+    shortTitle: "Declaration verification",
+    title: "Declaration verification",
+    theme: "light",
+    note: "Show the member-facing verification and reconciliation step before calculation. First display the planned data-use notice and submit a versioned declaration snapshot. Then run only the fixed synthetic checks: a demo identity token match, an illustrative incoming-transaction difference, and an illustrative NTSA vehicle record. Ask the member to classify loans, remittances and chama pass-throughs with evidence references, explain any vehicle mismatch, and show a reviewer decision. Demonstrate that editing the declaration invalidates the old verification and requires a new version. State clearly that there are no live NRB, KRA, NTSA, BRS, Land Registry, bank or M-PESA connections, and that the demo fingerprint and event log are not production security controls."
+  },
+  {
+    id: "review",
+    number: "09",
     shortTitle: "Review & confirm",
     title: "Review declaration",
     theme: "light",
-    note: "Pause for room confirmation before computing. Point out the explicit edit shortcuts back to each input slide and verify that unapproved experimental household deductions are OFF for the baseline run."
+    note: "Confirm only after Slide 08's declaration-verification gate is complete. Point out that the submitted version, source-check results, member explanations and reviewer decisions are linked. If the form changes, the verification is stale and the declaration must be resubmitted and rechecked. Experimental household deductions must remain OFF for the baseline run."
   },
   {
     id: "logic",
-    number: "09",
+    number: "10",
     shortTitle: "Calculation",
     title: "Calculation",
     theme: "light",
-    note: "Trace the locked engine output line by line from annualised net earned income to Adjusted Gross Income, 2.75% under Regulation 18(1), and the KSh 300 floor test under Regulation 18(2). Note that paying the KSh 300 floor does not establish eligibility for financial assistance under Regulation 19."
+    note: "Trace the locked engine output line by line from annualised net earned income to Adjusted Gross Income, 2.75% under Regulation 17(1), and the KSh 300 floor test under Regulation 17(2). Note that paying the KSh 300 floor does not establish eligibility for financial assistance under Regulation 18."
   },
   {
     id: "methods",
-    number: "10",
+    number: "11",
     shortTitle: "Method comparison",
     title: "Method comparison",
     theme: "dark",
@@ -89,7 +97,7 @@ export const MAIN_SLIDES = Object.freeze([
   },
   {
     id: "receipt",
-    number: "11",
+    number: "12",
     shortTitle: "Statement",
     title: "Itemised statement",
     theme: "light",
@@ -112,7 +120,7 @@ export const APPENDIX_SLIDES = Object.freeze([
     shortTitle: "Citizen complaint",
     title: "Complaint / correction request",
     theme: "light",
-    note: "Start from Slide 11's citizen complaint button. Show how a member selects the type of problem, identifies the statement line, records the value printed, supplies the correct information, explains the issue, and provides an optional evidence reference. Submit to create a demonstration-only complaint record. Be explicit that the form is not connected to SHA, does not transmit the complaint and does not alter the calculation."
+    note: "Start from Slide 12's citizen complaint button. Show how a member selects the type of problem, identifies the statement line, records the value printed, supplies the correct information, explains the issue, and provides an optional evidence reference. Submit to create a demonstration-only complaint record. Be explicit that the form is not connected to SHA, does not transmit the complaint and does not alter the calculation."
   }
 ]);
 
