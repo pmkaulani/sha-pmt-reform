@@ -85,7 +85,7 @@ export const MAIN_SLIDES = Object.freeze([
     shortTitle: "Calculation",
     title: "Calculation",
     theme: "light",
-    note: "Trace the locked engine output line by line from annualised net earned income to Adjusted Gross Income, 2.75% under Regulation 18(1), and the KSh 300 floor test under Regulation 18(2). Note that paying the KSh 300 floor does not establish eligibility for financial assistance under Regulation 19."
+    note: "Trace the locked engine output line by line from annualised net earned income to Adjusted Gross Income, 2.75% under Regulation 17(1), and the KSh 300 floor test under Regulation 17(2). Note that paying the KSh 300 floor does not establish eligibility for financial assistance under Regulation 18."
   },
   {
     id: "methods",
