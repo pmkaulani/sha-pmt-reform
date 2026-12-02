@@ -45,6 +45,39 @@ function makeSnapshot(overrides = {}) {
   });
 }
 
+test("submitted declaration version retains the same income-base flag and fingerprint", () => {
+  const inputs = {
+    householdSize: 4,
+    hasNoEarnedIncome: false,
+    incomeSources: [{
+      id: "income-1",
+      sourceType: "SELF_EMPLOYMENT",
+      amountReceivedKsh: 500000,
+      monthsObserved: 12,
+      directCostsKsh: 100000,
+      expenses: [{ category: "STOCK_PURCHASES", amountKsh: 300000 }]
+    }]
+  };
+  const currentForm = createDeclarationSnapshot({
+    inputs,
+    annualGrossReceiptsKsh: 500000,
+    activeScenario: "Synthetic kiosk",
+    hasSourceLevelIncomeBase: true,
+    version: 1,
+    submittedAt: "2026-12-02T10:00:00.000Z"
+  });
+  const submittedVersion = createDeclarationSnapshot({
+    inputs,
+    annualGrossReceiptsKsh: 500000,
+    activeScenario: "Synthetic kiosk",
+    hasSourceLevelIncomeBase: true,
+    version: 2,
+    submittedAt: "2026-12-02T10:00:00.000Z"
+  });
+  assert.equal(submittedVersion.fingerprint, currentForm.fingerprint);
+  assert.equal(submittedVersion.snapshotData.hasSourceLevelIncomeBase, true);
+});
+
 test("declaration fingerprint changes when a declared cost is edited", () => {
   const first = makeSnapshot();
   const second = makeSnapshot({
