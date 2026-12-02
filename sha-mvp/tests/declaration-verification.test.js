@@ -40,7 +40,8 @@ function makeSnapshot(overrides = {}) {
     annualGrossReceiptsKsh: 500000,
     activeScenario: "Synthetic kiosk",
     version: 1,
-    submittedAt: "2026-12-02T10:00:00.000Z"
+    submittedAt: "2026-12-02T10:00:00.000Z",
+    hasSourceLevelIncomeBase: true
   });
 }
 
