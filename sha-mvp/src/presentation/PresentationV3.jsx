@@ -326,6 +326,7 @@ export default function PresentationV3({
     inputs,
     annualGrossReceiptsKsh: liveGrossAnnual,
     activeScenario,
+    hasSourceLevelIncomeBase: inputs.hasNoEarnedIncome === true || earnedLinesLive.length > 0,
     version: 1
   }), [inputs, liveGrossAnnual, activeScenario]);
 
