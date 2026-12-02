@@ -341,6 +341,7 @@ export default function PresentationV3({
         inputs,
         annualGrossReceiptsKsh: liveGrossAnnual,
         activeScenario,
+        hasSourceLevelIncomeBase: inputs.hasNoEarnedIncome === true || earnedLinesLive.length > 0,
         version: (previous.submittedDeclaration?.version || 0) + 1
       });
       const fresh = createInitialDeclarationVerificationState();
