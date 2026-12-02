@@ -271,7 +271,7 @@ Verification orchestration service
 
 ## 9. Legal and governance checkpoints before production access
 
-The Social Health Insurance (General) Regulations, 2024 include Regulation 65 on use of relevant existing government databases and Regulation 68 on registered persons' personal-data rights. These provisions should be read together with the Constitution of Kenya and the Data Protection Act, 2019. Regulation 65 should not be treated as a blanket permission for unrestricted access to every agency database or every field.
+The Social Health Insurance (General) Regulations, 2024 place the 2.75% annual contribution and KSh 300 monthly minimum for households not deriving income from salaried employment in Regulation 17(1) and (2). Regulation 18 concerns households in need of financial assistance, while Regulation 21 governs means testing. Regulation 65 concerns use of relevant existing government databases and Regulation 68 sets out registered persons' personal-data rights. These provisions should be read together with the Constitution of Kenya and the Data Protection Act, 2019. Regulation 65 should not be treated as a blanket permission for unrestricted access to every agency database or every field.
 
 Before a connector is approved, SHA should document:
 1. the specific statutory function and lawful basis for the processing;
