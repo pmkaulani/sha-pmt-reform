@@ -72,7 +72,7 @@ test("declaration fingerprint changes when an asset is added", () => {
 test("profile-only net estimates cannot be compared to gross incoming transactions", () => {
   const snapshot = createDeclarationSnapshot({
     inputs: { householdSize: 3, assets: ["FEATURE_PHONE"], incomeSources: [], hasNoEarnedIncome: false },
-    annualGrossReceiptsKsh: null,
+    annualGrossReceiptsKsh: 0,
     activeScenario: "Profile-only synthetic example",
     version: 1,
     submittedAt: "2026-12-02T10:00:00.000Z"
