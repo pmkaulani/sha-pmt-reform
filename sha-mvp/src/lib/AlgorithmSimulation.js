@@ -1,7 +1,13 @@
-// SHA Means-Testing Algorithm - v2.1 Optimization
-// This engine implements the Adjustable Gross Income (AGI) model to calculate SHA contributions.
-// It complies with the legally mandated 2.75% rate while fixing 28 systemic flaws by applying
-// mathematically rigorous deductions before the flat rate is calculated.
+// SHA Means-Testing Evaluation - v2.1 prototype rules engine
+// The 2.75% contribution rate and KSh 300 monthly floor are statutory reference parameters
+// for non-salaried households under Regulation 17(1) & (2) of the Social Health Insurance (General) Regulations, 2024 (Legal Notice No. 49 of 2024).
+// Means testing is conducted pursuant to Regulation 21 using the criteria and mechanisms set out under the Regulations.
+// Note: While the Regulations set out an urban/rural means-testing framework, complete operational parameters,
+// coefficients, variable encodings, and production implementation details have not been fully disclosed.
+// Current income estimations, illustrative deductions, and calculation rules are research prototype assumptions
+// that require validation against SHA's official instrument, model parameters, and administrative implementation.
+// Regulation 18 governs households in need of financial assistance (indigent households); applying the KSh 300
+// minimum contribution under Regulation 17(2) does not constitute a statutory indigence determination.
 //
 // IMPORTANT (audit v2, read before citing this file to a technical reviewer):
 // This entire module is a deterministic rules engine (if/else + fixed
@@ -27,15 +33,41 @@ export function deriveVehicleList(d) {
   return d.assets.includes('CAR') ? [{ type: d.vehicleType || 'STANDARD_OLD' }] : [];
 }
 
+/**
+ * Validates household assessment inputs.
+ * Ensures the authoritative declared net earned income is present and non-negative.
+ */
+export function validateAssessmentInputs(d) {
+  const errors = [];
+  if (
+    d.monthlyNetEarnedIncome === null ||
+    d.monthlyNetEarnedIncome === undefined ||
+    (typeof d.monthlyNetEarnedIncome === "string" && d.monthlyNetEarnedIncome.trim() === "")
+  ) {
+    errors.push("Declared monthly net earned income is required.");
+  } else {
+    const income = Number(d.monthlyNetEarnedIncome);
+    if (!Number.isFinite(income)) {
+      errors.push("Declared monthly net earned income must be a finite valid number.");
+    } else if (income < 0) {
+      errors.push("Declared monthly net earned income cannot be negative.");
+    }
+  }
+  return {
+    isValid: errors.length === 0,
+    errors
+  };
+}
+
 export const BANDS = [
-  { min: 0, max: 131000, monthly: 300, isIndigent: true, tier: 'Indigent (Subsidized)' },
-  { min: 131001, max: 450000, isIndigent: false, tier: 'Standard' }, // Flat 2.75%
-  { min: 450001, max: Infinity, isIndigent: false, tier: 'Upper' }, // Flat 2.75% — same formula as Standard; kept separate for reporting/tier-label purposes only
+  { min: 0, max: 131000, monthly: 300, isIndigent: null, tier: 'Low-Income (Reg. 17(2) Minimum Contribution Rule: KSh 300 Floor)' },
+  { min: 131001, max: 450000, isIndigent: null, tier: 'Standard' }, // Reg. 17(1) 2.75% reference parameter
+  { min: 450001, max: Infinity, isIndigent: null, tier: 'Upper' }, // Reg. 17(1) 2.75% reference parameter — same formula as Standard; kept separate for reporting/tier-label purposes only
 ];
 
 export const PROPOSED_BANDS = [
-  { min: 0, max: 131000, monthly: 300, isIndigent: true }, // Subsidized by government
-  { min: 131001, max: Infinity, isIndigent: false }, // Flat 2.75% of AGI
+  { min: 0, max: 131000, monthly: 300, isIndigent: null }, // Reg. 17(2) reference minimum contribution (KSh 300 floor for non-salaried households)
+  { min: 131001, max: Infinity, isIndigent: null }, // Reg. 17(1) 2.75% rate applied to evaluated AGI
 ];
 
 const ASAL_COUNTIES = {
@@ -66,8 +98,13 @@ const DEFAULT_MAX_RENT = {
 };
 
 /**
- * Calculates the current flawed baseline linear PMT model for comparison.
- * Simulates overcharging by weighting gross M-Pesa, visible assets, and penalizing urban residency.
+ * Author-created illustrative comparator — not SHA's instrument.
+ * 
+ * DISCLOSURE: This hand-authored comparator uses invented weights and demonstration constants
+ * (e.g. gross M-Pesa volume factor, flat dwelling additions). It is NOT SHA's operational means-testing
+ * instrument under Regulation 21(6) and the Fifth Schedule, and is NOT a reconstruction of SHA's 43-variable
+ * regression. It exists solely as an illustrative baseline for software testing and interface demonstration.
+ * A difference between this comparator and an AGI model does not demonstrate actual SHA overcharging.
  */
 export function calculateCurrentModel(d) {
   let score = 0;
@@ -126,61 +163,91 @@ export function calculateCurrentModel(d) {
  * into an actual monthly-contribution object, the same shape the proposed
  * model already returns.
  */
-export function calculateCurrentModelContribution(lassoAnnual) {
-  const band = BANDS.find(b => lassoAnnual <= b.max) ?? BANDS[BANDS.length - 1];
-  const isIndigent = band.isIndigent === true;
-  const monthly = isIndigent ? band.monthly : Math.max(300, Math.round((lassoAnnual * 0.0275) / 12));
-  return { annualIncome: lassoAnnual, monthly, isIndigent, tier: band.tier };
+export function calculateCurrentModelContribution(annualIncome) {
+  const annual = Math.max(0, Number(annualIncome) || 0);
+  const contributionRate = 0.0275;
+  const minimumMonthlyContribution = 300;
+  const annualContributionAtRate = annual * contributionRate;
+  const monthlyEquivalentBeforeFloor = annualContributionAtRate / 12;
+  const roundedMonthlyEquivalentBeforeFloor = Math.round(monthlyEquivalentBeforeFloor);
+  const minimumContributionFloorApplied = monthlyEquivalentBeforeFloor < minimumMonthlyContribution;
+  const monthlyContribution = Math.max(minimumMonthlyContribution, roundedMonthlyEquivalentBeforeFloor);
+
+  const contributionCalculation = {
+    rate: contributionRate,
+    annualContributionAtRate,
+    monthlyEquivalentBeforeFloor,
+    roundedMonthlyEquivalentBeforeFloor,
+    minimumMonthlyFloor: minimumMonthlyContribution,
+    minimumContributionFloorApplied,
+    finalMonthlyEquivalent: monthlyContribution,
+    illustrativeAnnualEquivalent: monthlyContribution * 12
+  };
+
+  return {
+    annualIncome: annual,
+    monthly: monthlyContribution,
+    contributionRate,
+    minimumMonthlyContribution,
+    minimumContributionFloorApplied,
+    contributionCalculation,
+    contributionClassification: minimumContributionFloorApplied
+      ? "MINIMUM_CONTRIBUTION_FLOOR"
+      : "RATE_BASED_CONTRIBUTION",
+    isIndigent: null,
+    financialAssistanceStatus: "NOT_ASSESSED",
+    tier: minimumContributionFloorApplied ? "LOW" : (annual <= 450000 ? "MIDDLE" : "HIGH")
+  };
 }
 
 /**
  * Calculates the proposed SHA PMT v2.1 Optimization using the AGI model.
  */
 export function calculateProposedModel(d, adminParams = {}) {
-  let factors = [];
-  let deductions = [];
-  let baseIncome = 0;
+  // 1. Authoritative input validation
+  const validation = validateAssessmentInputs(d);
+  if (!validation.isValid) {
+    throw new Error(`Assessment input validation failed: ${validation.errors.join("; ")}`);
+  }
 
-  // --- TRIANGULATION: INCOME & LIQUIDITY ---
-  // Flaw 1, 2, 6: Use 12-month rolling avgRetainedBalance, not gross velocity.
-  // Flaw 6: Chama Treasurer Fiduciary Exception
+  let factors = [];
+  const postBaseDeductions = [];
+
+  // Authoritative earned income base: annualised net declared earned income
+  const annualBaseTotal = Math.round(Number(d.monthlyNetEarnedIncome) * 12);
+  const annualBaseItems = [
+    {
+      description: "Declared net earned household income (annualised)",
+      amount: annualBaseTotal,
+      type: "DECLARED_EARNED_INCOME",
+      explanation: "Average monthly net earnings × 12 months"
+    }
+  ];
+
+  // --- CONTEXTUAL FACTORS: LIQUIDITY & TRANSACTION ACTIVITY ---
+  // Assets, debts, and transaction activity are treated as contextual verification factors
+  // rather than arbitrarily converted into annual earned income.
   let isOffline = adminParams.triangulationOffline || false;
   let effectiveBalance = isOffline ? 0 : (d.avgRetainedBalance || 0);
   
   if (!isOffline && d.isGroupTreasurer) {
-    effectiveBalance *= 0.2; // Discount 80% as fiduciary funds
-    deductions.push({ name: 'Fiduciary Exemption', amount: (d.avgRetainedBalance * 0.8) * 12, reason: 'Chama Treasurer Trap' });
-    factors.push({ name: 'Group Treasurer', impact: 'High', direction: 'down', description: 'Discounted retained balance by 80%', isFlaw: false });
+    effectiveBalance *= 0.2; // Discount 80% for group funds (illustrative prototype policy assumption — requires SHA validation)
+    factors.push({ name: 'Group Treasurer Context', impact: 'High', direction: 'neutral', description: 'Retained balance discounted 80% for group fund holding (illustrative prototype policy assumption — requires SHA validation)', isFlaw: false });
   }
 
   // Transaction-size distribution check to prevent misclassifying active-but-poor digital finance users
   let avgTransactionSize = d.avgTransactionSize || (d.grossMpesaMonthly && d.transactionCount ? d.grossMpesaMonthly / d.transactionCount : 0);
   if (!avgTransactionSize && d.grossMpesaMonthly && d.grossMpesaMonthly > 0) {
-    // If no count, assume an average number of transactions (e.g. 80 transactions per month)
     avgTransactionSize = d.grossMpesaMonthly / 80;
   }
   let isSubsistenceUser = false;
-  // FIX (audit v2) — real, previously-undiscovered crash bug: this was
-  // declared with `let` down near the Digital Ghost check (~230 lines
-  // below) but assigned right here on the seasonal-worker branch, which
-  // runs first. That's a JS temporal-dead-zone ReferenceError, not a typo
-  // that silently does the wrong thing — it CRASHES the whole assessment
-  // for any seasonal worker (farm/tourism-sector labourer, exactly who the
-  // "Seasonal Worker Override" feature exists to help) who declares a zero
-  // low-season balance. The 6 hand-picked PRESETS never hit this combination,
-  // so verify_logic.js never caught it; a 500-household synthetic
-  // population (see generateSyntheticPopulation, used by the new Bias &
-  // Compliance tab) hit it on the first run. Declared here now, before the
-  // branch that assigns to it.
   let requiresChpVerification = false;
   if (d.grossMpesaMonthly && d.grossMpesaMonthly > 25000 && (d.avgRetainedBalance || 0) < 3000 && avgTransactionSize < 450) {
     isSubsistenceUser = true;
-    effectiveBalance *= 0.4; // 60% discount on the retained balance due to subsistence activity
-    deductions.push({ name: 'Subsistence Digital User Exemption', amount: (d.avgRetainedBalance * 0.6) * 12, reason: 'High velocity of small subsistence transactions' });
-    factors.push({ name: 'Subsistence Digital User', impact: 'Medium', direction: 'down', description: 'Discounted retained balance by 60% due to low average transaction size', isFlaw: false });
+    effectiveBalance *= 0.4;
+    factors.push({ name: 'Subsistence Digital User', impact: 'Medium', direction: 'neutral', description: 'High transaction velocity with low average size reflects subsistence digital finance', isFlaw: false });
   }
 
-  // Base income is extrapolated from retained liquidity plus formal declarations
   if (!isOffline) {
     if (d.isSeasonalWorker && d.lowSeasonRetainedBalance !== undefined) {
       const SEASONAL_FLOOR = 500; // KSh 500 minimum prevents zero-balance exploit
@@ -188,21 +255,16 @@ export function calculateProposedModel(d, adminParams = {}) {
       let seasonalBalance = Math.min(effectiveBalance, effectiveLow);
       if (d.lowSeasonRetainedBalance === 0) {
         requiresChpVerification = true;
-        factors.push({ name: "Zero Low-Season Balance", impact: "High", description: "Self-declared zero requires CHP verification within 30 days.", direction: "down", isFlaw: false });
+        factors.push({ name: "Zero Low-Season Balance", impact: "High", description: "Self-declared zero requires CHP verification within 30 days.", direction: "neutral", isFlaw: false });
       }
-      baseIncome += (seasonalBalance * 12);
-      factors.push({ name: 'Seasonal Worker Override', impact: 'Medium', direction: 'down', description: 'Used low-season baseline to prevent harvest/tourism peak extrapolation', isFlaw: false });
+      factors.push({ name: 'Seasonal Worker Override', impact: 'Medium', direction: 'neutral', description: `Used low-season baseline (KSh ${seasonalBalance.toLocaleString()}/mo) to prevent seasonal peak extrapolation`, isFlaw: false });
     } else {
-      baseIncome += (effectiveBalance * 12);
-      factors.push({ name: 'Retained Liquidity', impact: 'High', direction: 'up', description: 'Based on 12-month rolling avg balance, ignoring velocity', isFlaw: false });
+      factors.push({ name: 'Retained Liquidity Context', impact: 'Medium', direction: 'neutral', description: `12-month rolling avg balance: KSh ${effectiveBalance.toLocaleString()} (used as liquidity context, not direct earned income)`, isFlaw: false });
     }
 
-    // Diaspora Remittance Deduction
+    // Diaspora Remittance Context
     if (d.diasporaRemittances && d.diasporaRemittances > 0) {
-      let remittanceDeduction = d.diasporaRemittances * 12;
-      deductions.push({ name: 'Diaspora Remittances', amount: remittanceDeduction, reason: 'Exempt transfer payments (not domestic earnings)' });
-      baseIncome -= remittanceDeduction;
-      factors.push({ name: 'Diaspora Exclusion', impact: 'Medium', direction: 'down', description: 'Excluded international transfer payments from base income', isFlaw: false });
+      factors.push({ name: 'Diaspora Exclusion', impact: 'Medium', direction: 'neutral', description: `Excluded monthly diaspora remittance of KSh ${d.diasporaRemittances.toLocaleString()} from earned income`, isFlaw: false });
     }
   } else {
     let saccoBypass = d.hasSaccoAccount ? 'SACCO/Bank history active.' : '';
@@ -210,174 +272,109 @@ export function calculateProposedModel(d, adminParams = {}) {
   }
 
   if (d.hasSaccoAccount && d.saccoShareCapital && d.saccoShareCapital > 0) {
-    let saccoCapitalValue = d.saccoShareCapital * 0.5;
-    baseIncome += saccoCapitalValue;
-    deductions.push({ name: 'SACCO Capital Exemption', amount: saccoCapitalValue, reason: '50% of SACCO share capital exempted as illiquid savings' });
+    const totalSaccoCapital = Math.max(0, d.saccoShareCapital);
+    factors.push({ name: 'SACCO Capital Holding', impact: 'Medium', direction: 'neutral', description: `Declared SACCO share capital: KSh ${totalSaccoCapital.toLocaleString()} (illiquid savings / wealth asset, excluded from annual earned income base)`, isFlaw: false });
   }
 
-  // Informal Sub-landlord Income Addition
+  // Informal Sub-landlord Income Context (Contextual Verification)
+  // Subletting income is an earned income component already captured within declared monthly net earnings.
+  // It is recorded here as a contextual factor and NOT added a second time to the annual earned income base.
   if (d.subletIncome && d.subletIncome > 0) {
-    baseIncome += (d.subletIncome * 12);
-    factors.push({ name: 'Sublet Income Addition', impact: 'Medium', direction: 'up', description: 'Added declared informal rental income', isFlaw: false });
+    factors.push({
+      name: 'Sublet Income Context',
+      impact: 'Medium',
+      direction: 'neutral',
+      description: `Informal sublet income of KSh ${d.subletIncome.toLocaleString()}/mo recorded for contextual verification (already represented in declared net earnings; not added a second time to earned income base)`,
+      isFlaw: false
+    });
   }
 
-  // Flaw 3: Digital Credit Punishment
-  // Active Fuliza defaults/digital debt strictly deduct from liquidity
+  // Digital debt defaults strictly noted as financial obligation
   if (!isOffline && d.fulizaDefaults && d.fulizaDefaults > 0) {
     let cappedDefaults = Math.min(10, d.fulizaDefaults);
-    let fulizaPenalty = adminParams.fulizaPenalty ?? 5000;
-    let debtDeduction = cappedDefaults * fulizaPenalty;
-    deductions.push({ name: 'Active Digital Debt', amount: debtDeduction, reason: 'Fuliza/M-Shwari defaults' });
-    baseIncome -= debtDeduction;
+    factors.push({ name: 'Digital Debt Obligations', impact: 'Medium', direction: 'neutral', description: `${cappedDefaults} active digital debt default(s) noted as debt obligation / financial distress signal`, isFlaw: false });
   }
 
-  // --- ASSETS & DEPRECIATION ---
-  // Note: The AGI model treats car/motorcycle value as a proxy for cumulative earned income 
-  // saved into a capital asset, not as liquid income — therefore it flows into the same AGI 
-  // pool that all living costs are deducted from. This is consistent with World Bank PMT asset annualization methodology.
-  // Flaw 7 & 8: Asset Age and Dead Asset Fallacy
-  // We use standard depreciation if there are no high-wealth triangulated signals
+  // --- CAPITAL ASSETS (CONTEXTUAL VERIFICATION) ---
   let hasHighWealthSignal = (d.kraPinType && d.kraPinType !== 'NONE') || d.isNtsaVerified || effectiveBalance > 50000;
-
-  // ===========================================================================
-  // FEATURE (system design, post-audit-v2): MULTI-ITEM ASSET OWNERSHIP
-  // ---------------------------------------------------------------------------
-  // Previously, `d.assets.includes('CAR')` was a boolean and `d.vehicleType`
-  // was a single value for the whole household — two cars priced identically
-  // to one, and a household with one beater + one luxury SUV could report
-  // "Standard Old" and make the luxury vehicle disappear from the AGI
-  // entirely. Land and livestock were single scalars tied to one reported
-  // county, so a parcel in a wealthy peri-urban area and a parcel in a
-  // remote ASAL county got the same multiplier. Housing had no concept of a
-  // second property at all.
-  //
-  // New optional array fields — `d.vehicles`, `d.landParcels`,
-  // `d.rentalProperties` — support real multiplicity, per-item location, and
-  // (for rental properties specifically) a proper landlord-business
-  // treatment. All three are backward compatible: if omitted or empty, the
-  // code falls back to the legacy singular fields so every existing preset,
-  // and every existing caller that hasn't been updated, produces identical
-  // output to before this change (verified — see verify_logic.js).
-  // ===========================================================================
 
   // ---- Vehicles (cars) ----
   const vehicleList = deriveVehicleList(d);
-
-  let carBaseValue = adminParams.carValue ?? 350000; // Base reference
+  let carBaseValue = adminParams.carValue ?? 350000;
   const CAR_MULTIPLIERS = { STANDARD_OLD: 1.0, STANDARD_NEW: 3.0, LUXURY: 10.0, COMMERCIAL: 2.5 };
 
   let totalCarValue = 0;
-  vehicleList.forEach((v, idx) => {
+  vehicleList.forEach((v) => {
     const vType = v.type || 'STANDARD_OLD';
     const vMultiplier = CAR_MULTIPLIERS[vType] ?? 1.0;
     let vValue = carBaseValue * vMultiplier;
-    const label = vehicleList.length > 1 ? ` (vehicle ${idx + 1}/${vehicleList.length})` : '';
-
     if (vValue > 0 && !hasHighWealthSignal && vType === 'STANDARD_OLD') {
-      const depAmount = vValue * 0.4;
       vValue *= 0.6;
-      deductions.push({ name: `Old Asset Depreciation${label}`, amount: depAmount, reason: 'Dead Asset / Age Adjustment' });
     } else if (vValue > 0 && vType === 'COMMERCIAL') {
-      const exAmount = vValue * 0.5;
       vValue *= 0.5;
-      deductions.push({ name: `Commercial Tool Exemption${label}`, amount: exAmount, reason: 'Income-generating tool, not liquid savings' });
     }
     totalCarValue += vValue;
   });
-  if (vehicleList.length > 1) {
-    factors.push({ name: 'Multiple Vehicles', impact: 'High', direction: 'up', description: `${vehicleList.length} vehicles valued individually, not flattened to one`, isFlaw: false });
+  if (vehicleList.length > 0) {
+    factors.push({
+      name: vehicleList.length > 1 ? 'Multiple Vehicles' : 'Vehicle Ownership',
+      impact: 'Medium',
+      direction: 'neutral',
+      description: `${vehicleList.length} vehicle(s) valued at KSh ${Math.round(totalCarValue).toLocaleString()} (capital asset, not added to earned income)`,
+      isFlaw: false
+    });
   }
-  baseIncome += totalCarValue;
 
-  // ---- Commercial vehicle fleet income (matatu / boda / taxi / ride-hailing) ----
-  // NEW (system design, post-audit-v2): the "Commercial Tool Exemption" above
-  // discounts a commercial vehicle's ASSET value on the assumption it's a
-  // working tool — but that alone was silent on the actual INCOME such a
-  // vehicle generates when a HIRED driver operates it, not the owner. A
-  // single owner-operator's own earnings already show up in
-  // grossMpesaMonthly; a fleet owner's cut from each hired driver (Kenya's
-  // common "daily target" structure — the driver pays the owner a fixed
-  // daily amount and keeps the rest) usually does not, since it's a
-  // separate cash/M-Pesa line from the owner's personal earnings. This was
-  // the exact same invisible-income gap fixed for rental properties,
-  // applying here to vehicle fleets. Opt-in per vehicle via
-  // `v.isOwnerOperated` (default true, meaning: assume already captured via
-  // grossMpesaMonthly, add nothing extra) and `v.dailyTargetIncome` (only
-  // read when isOwnerOperated is explicitly false).
+  // Commercial fleet income context
   let fleetIncomeMonthly = 0;
   let fleetVehicleCount = 0;
   vehicleList.forEach(v => {
     if (v.type === 'COMMERCIAL' && v.isOwnerOperated === false) {
-      fleetIncomeMonthly += Math.max(0, v.dailyTargetIncome || 0) * 26; // ~26 working days/month
+      fleetIncomeMonthly += Math.max(0, v.dailyTargetIncome || 0) * 26;
       fleetVehicleCount++;
     }
   });
   if (fleetVehicleCount > 0) {
-    baseIncome += fleetIncomeMonthly * 12;
     factors.push({
       name: 'Commercial Fleet Income',
-      impact: 'High',
-      direction: 'up',
-      description: `${fleetVehicleCount} hired-driver commercial vehicle(s) generating ~KSh ${Math.round(fleetIncomeMonthly).toLocaleString()}/mo in owner remittances (daily-target model), on top of each vehicle's own asset value above`,
+      impact: 'Medium',
+      direction: 'neutral',
+      description: `${fleetVehicleCount} hired-driver commercial vehicle(s) generating daily target remittances (noted for verification)`,
       isFlaw: false,
     });
   }
 
   // ---- Motorcycles ----
-  // FIX (audit v2): motorcycle base value was a bare 150000 literal with no
-  // adminParams hook, unlike carBaseValue above. Bodaboda/PSV motorcycles are
-  // exactly the asset class this v2.1 pass says it's protecting, so it
-  // shouldn't be second-class in the admin-configurability story.
   let motoBaseValue = adminParams.motoValue ?? 150000;
   const motoList = (Array.isArray(d.motorcycles) && d.motorcycles.length > 0)
     ? d.motorcycles
     : (d.assets.includes('MOTORCYCLE') ? [{ isCommercial: !!d.motorcycleIsCommercial }] : []);
 
   let totalMotoValue = 0;
-  motoList.forEach((m, idx) => {
+  motoList.forEach((m) => {
     let mValue = motoBaseValue;
-    const label = motoList.length > 1 ? ` (motorcycle ${idx + 1}/${motoList.length})` : '';
     if (mValue > 0 && m.isCommercial) {
-      const exemptionAmount = mValue * 0.5;
       mValue *= 0.5;
-      deductions.push({ name: `Motorcycle Commercial Exemption${label}`, amount: exemptionAmount, reason: 'Bodaboda/PSV motorcycle — income-generating tool' });
     } else if (mValue > 0 && !hasHighWealthSignal) {
-      // FIX (audit v2): this depreciation used to reduce baseIncome silently,
-      // with no deductions.push() entry — the equivalent car-depreciation
-      // branch does record one. Since SHAP Deduction Receipts are built
-      // from the `deductions` array, a bodaboda owner's receipt was missing
-      // this line item even though it materially lowered their AGI.
-      const depreciationAmount = mValue * 0.4;
       mValue *= 0.6;
-      deductions.push({ name: `Motorcycle Age Depreciation${label}`, amount: depreciationAmount, reason: 'Dead Asset / Age Adjustment — same basis as Old Asset Depreciation for cars' });
     }
     totalMotoValue += mValue;
   });
-  baseIncome += totalMotoValue;
+  if (motoList.length > 0) {
+    factors.push({
+      name: 'Motorcycle Asset Context',
+      impact: 'Low',
+      direction: 'neutral',
+      description: `${motoList.length} motorcycle(s) valued at KSh ${Math.round(totalMotoValue).toLocaleString()} (tool of trade / capital asset)`,
+      isFlaw: false
+    });
+  }
 
   // --- HOUSING & INFRASTRUCTURE ---
-  // EXCLUDED BY DESIGN: Housing variables (wallMaterial, roofMaterial, floorMaterial)
-  // are NOT used in the proposed AGI model. These are the exact intrusive PMT proxies
-  // that the 'Error by Design' investigation proved are unreliable wealth indicators:
-  //   - Flaw 11 (Ancestral Home Trap): Stone walls/tile roofs on inherited homes
-  //     do not reflect current income or ability to pay.
-  //   - Flaw 18 (Electricity as Luxury): Basic infrastructure ≠ wealth signal.
-  // Using them here would contradict the core thesis of our reform proposal.
-  // Housing has ZERO impact on the AGI calculation.
-
   factors.push({ name: 'Housing Variables (Wall/Roof/Floor)', impact: 'None', direction: 'neutral', description: 'EXCLUDED — intrusive PMT proxies proven unreliable by Error by Design investigation (Flaws 11, 18)', isFlaw: true, isIgnored: true });
   factors.push({ name: 'Electricity Connectivity', impact: 'None', direction: 'neutral', description: 'Excluded as wealth proxy (Last Mile Connectivity)', isFlaw: true, isIgnored: true });
 
   // ---- Rental properties (landlord business) ----
-  // NEW: a landlord's rental houses are a business generating income, not a
-  // personal-wealth signal to be valued the same way as a primary residence.
-  // Design choice (avoiding double-counting): an OCCUPIED unit's rent is
-  // counted as income (like any other cash flow) — the asset's economic
-  // value already shows up there, so it is NOT also separately imputed as a
-  // wealth signal. A VACANT unit generates no cash flow but is still real,
-  // untaxed wealth that would otherwise be entirely invisible (this was the
-  // single biggest gap identified in the audit) — so vacant units get a
-  // conservative imputed monthly value instead of being ignored.
   const rentalProperties = Array.isArray(d.rentalProperties) ? d.rentalProperties : [];
   let rentalIncomeMonthly = 0;
   let vacantRentalImputedMonthly = 0;
@@ -390,45 +387,18 @@ export function calculateProposedModel(d, adminParams = {}) {
     }
   });
   if (rentalProperties.length > 0) {
-    const totalRentalAnnual = (rentalIncomeMonthly + vacantRentalImputedMonthly) * 12;
-    baseIncome += totalRentalAnnual;
     const occupiedCount = rentalProperties.filter(p => p.isOccupied).length;
     const vacantCount = rentalProperties.length - occupiedCount;
     factors.push({
       name: 'Rental Property Business',
       impact: 'High',
-      direction: 'up',
-      description: `${rentalProperties.length} rental unit(s): ${occupiedCount} occupied (KSh ${rentalIncomeMonthly.toLocaleString()}/mo actual rent) + ${vacantCount} vacant (imputed at KSh ${imputedVacantRate.toLocaleString()}/mo each, admin-configurable) — treated as business income, not double-counted as a separate asset value`,
+      direction: 'neutral',
+      description: `${rentalProperties.length} rental unit(s): ${occupiedCount} occupied + ${vacantCount} vacant — recorded for commercial activity verification`,
       isFlaw: false,
     });
   }
 
   // --- LIVELIHOOD (LAND & LIVESTOCK) ---
-  // Flaw 10: Arid Land Overcharge & Flaw 9: Livestock Capital
-  // NEW: land can be declared either as one flat total (legacy `landAcreage`,
-  // priced using the person's own `county`) or as a list of parcels, each
-  // with its OWN county — so someone with land split across an ASAL county
-  // and a non-ASAL county gets each parcel priced correctly instead of one
-  // multiplier applied to the whole total based on wherever they personally live.
-  //
-  // KNOWN LIMITATION, flagged not silently fixed: the KSh 80,000/acre base
-  // below IS a real, cited figure (ASSUMPTIONS.docx: "Ministry of Lands
-  // average smallholding valuations"), but it's a single NATIONAL average
-  // with only a 3-tier arid/semi-arid/other adjustment on top of it. Real
-  // 2026 Kenyan land prices vary roughly 200x by location — published
-  // market data (HassConsult Land Price Index; county valuation rolls under
-  // the Unimproved Site Value system used for land rates) shows rural
-  // non-ASAL farmland at KSh 400,000-2,000,000/acre, and land in Nairobi's
-  // satellite growth corridors (Kiambu, Ngong, Ruiru, Kitengela — appreciating
-  // 13-15%/year) at KSh 30,000,000+/acre. A flat 80,000 base drastically
-  // undervalues land wealth for anyone outside the ASAL/non-ASAL binary this
-  // model actually checks, which is exactly the kind of oversimplified,
-  // location-blind proxy the "Error by Design" investigation criticized the
-  // OLD system for using on housing materials. `marketValuePerAcre` below is
-  // an optional per-parcel override so real, sourced regional data (start
-  // with HassConsult's quarterly index or county valuation rolls, both
-  // public) can replace the flat default parcel-by-parcel as it's gathered,
-  // without needing another code change.
   const landParcelList = (Array.isArray(d.landParcels) && d.landParcels.length > 0)
     ? d.landParcels
     : (d.landAcreage > 0 ? [{ acres: d.landAcreage, county: d.county }] : []);
@@ -445,145 +415,268 @@ export function calculateProposedModel(d, adminParams = {}) {
     const perAcreRate = parcel.marketValuePerAcre ?? (adminParams.landValuePerAcre ?? 80000);
     totalLandValue += (parcel.acres || 0) * perAcreRate * parcelLandMultiplier;
   });
-  if (landParcelList.length > 1) {
-    factors.push({ name: 'Multiple Land Parcels', impact: 'Medium', direction: 'up', description: `${landParcelList.length} parcels valued individually by their own county, not flattened to one multiplier`, isFlaw: false });
+  if (landParcelList.length > 0) {
+    factors.push({
+      name: landParcelList.length > 1 ? 'Multiple Land Parcels' : 'Land Ownership',
+      impact: 'Medium',
+      direction: 'neutral',
+      description: `${landParcelList.length} parcel(s) total valuation KSh ${Math.round(totalLandValue).toLocaleString()} (immovable property, not added to earned income)`,
+      isFlaw: false
+    });
   }
-  baseIncome += totalLandValue;
 
-  // Livestock: kept as a single aggregate count (not split per-item) — the
-  // person's own reported county still governs the discount, matching how
-  // it worked before this change. Flagging as a smaller, known simplification
-  // rather than restructuring a field nobody asked to fix.
   const { livestock: livestockMultiplier } = landLivestockMultipliers(d.county);
-  if (ASAL_COUNTIES[d.county] === 'arid' || ASAL_COUNTIES[d.county] === 'semi-arid') {
-    factors.push({ name: 'Arid Land Adjustment', impact: 'Medium', direction: 'down', description: 'Discounted ASAL land/livestock valuation', isFlaw: false });
+  if (d.livestockCount && d.livestockCount > 0) {
+    const livestockVal = d.livestockCount * 3800 * livestockMultiplier;
+    factors.push({
+      name: 'Livestock Holdings',
+      impact: 'Medium',
+      direction: 'neutral',
+      description: `${d.livestockCount} head of livestock (valuation KSh ${Math.round(livestockVal).toLocaleString()}; livelihood asset, not earned income)`,
+      isFlaw: false
+    });
   }
-  if (d.livestockCount) baseIncome += (d.livestockCount * 3800 * livestockMultiplier);
 
-  // --- DEMOGRAPHIC OVERRIDES & DEDUCTIONS ---
-  let agi = baseIncome;
+  // --- ILLUSTRATIVE HOUSEHOLD ADJUSTMENTS & ADJUSTED GROSS INCOME (AGI) ---
+  const enableExperimentalPolicyAdjustments =
+    adminParams.enableExperimentalPolicyAdjustments === true;
 
-  // Flaw 16: Urban Cost-of-Living Penalty (Deduct rent, don't tax it)
+  let preFloorAdjustedGrossIncome = annualBaseTotal;
+
+  // 1. Cost of Living Allowance & Rent Deduction
   const urbanTier = URBAN_TIER_1.includes(d.county) ? 'TIER_1'
     : URBAN_TIER_2.includes(d.county) ? 'TIER_2' : 'RURAL';
-  
-  // Base CoL without rent
-  // FIX (audit v2): this override used to only ever apply when
-  // urbanTier === 'TIER_1' — Tier 2 and Rural COL were hardcoded regardless
-  // of adminParams, unlike the rent caps below which are fully configurable
-  // across all three tiers. `urbanCostOfLiving` is kept as a Tier-1 alias
-  // for backward compatibility with any existing caller.
+
   const colOverrides = {
     TIER_1: adminParams.tier1CostOfLiving ?? adminParams.urbanCostOfLiving,
     TIER_2: adminParams.tier2CostOfLiving,
     RURAL: adminParams.ruralCostOfLiving,
   };
-  const baseCol = colOverrides[urbanTier] !== undefined
-    ? colOverrides[urbanTier]
-    : COST_OF_LIVING[urbanTier];
 
-  let colDeduction;
-  if (d.ownershipStatus === 'RENTED' && d.monthlyRent > 0) {
-    // Dynamic admin override for ceilings, or fallback to defaults
-    const tier1Cap = adminParams.tier1RentCap ?? DEFAULT_MAX_RENT.TIER_1;
-    const tier2Cap = adminParams.tier2RentCap ?? DEFAULT_MAX_RENT.TIER_2;
-    const ruralCap = adminParams.ruralRentCap ?? DEFAULT_MAX_RENT.RURAL;
-    
-    const maxRent = urbanTier === 'TIER_1' ? tier1Cap : urbanTier === 'TIER_2' ? tier2Cap : ruralCap;
-    const cappedRent = Math.min(d.monthlyRent, maxRent);
-    
-    colDeduction = Math.max(baseCol, cappedRent) * 12;
-    deductions.push({ name: 'Rent-Adjusted Cost of Living', amount: colDeduction, reason: `Renter in ${urbanTier} — capped at KSh ${maxRent.toLocaleString()}` });
-  } else {
-    colDeduction = baseCol * 12;
-    deductions.push({ name: 'Cost of Living Allowance', amount: colDeduction, reason: `Basic survival threshold for ${urbanTier}` });
+  const baseCol = enableExperimentalPolicyAdjustments
+    ? (
+        colOverrides[urbanTier] !== undefined
+          ? colOverrides[urbanTier]
+          : COST_OF_LIVING[urbanTier]
+      )
+    : 0;
+
+  let colDeduction = 0;
+  if (enableExperimentalPolicyAdjustments) {
+    let colReason;
+    if (d.ownershipStatus === 'RENTED' && d.monthlyRent > 0) {
+      const tier1Cap = adminParams.tier1RentCap ?? DEFAULT_MAX_RENT.TIER_1;
+      const tier2Cap = adminParams.tier2RentCap ?? DEFAULT_MAX_RENT.TIER_2;
+      const ruralCap = adminParams.ruralRentCap ?? DEFAULT_MAX_RENT.RURAL;
+
+      const maxRent = urbanTier === 'TIER_1' ? tier1Cap : urbanTier === 'TIER_2' ? tier2Cap : ruralCap;
+      const cappedRent = Math.min(d.monthlyRent, maxRent);
+
+      colDeduction = Math.max(baseCol, cappedRent) * 12;
+      colReason = `Renter in ${urbanTier} — capped at KSh ${maxRent.toLocaleString()}/mo`;
+      postBaseDeductions.push({
+        name: 'Rent-Adjusted Cost of Living',
+        amount: colDeduction,
+        category: 'COST_OF_LIVING',
+        reason: colReason,
+        explanation: colReason
+      });
+    } else {
+      colDeduction = baseCol * 12;
+      colReason = `Basic survival threshold for ${urbanTier}`;
+      postBaseDeductions.push({
+        name: 'Cost of Living Allowance',
+        amount: colDeduction,
+        category: 'COST_OF_LIVING',
+        reason: colReason,
+        explanation: colReason
+      });
+    }
+    preFloorAdjustedGrossIncome -= colDeduction;
   }
-  agi -= colDeduction;
 
-  // Flaw 14: Non-linear Dependency Scaling
-  if (d.householdSize > 1) {
+  // 2. Dependency Allowance
+  let depDeduction = 0;
+  if (enableExperimentalPolicyAdjustments && d.householdSize > 1) {
     let dependencyRatio = (d.householdSize - 1) * 0.08; // 8% deduction per dependent
-    // Cap dependency deduction: ASAL counties get higher cap (pro-marginalized, Art.56)
     const cap = ASAL_COUNTIES[d.county] ? 0.40 : 0.35;
     dependencyRatio = Math.min(dependencyRatio, cap);
-    let depDeduction = agi * dependencyRatio;
-    deductions.push({ name: 'Dependency Allowance', amount: depDeduction, reason: `Dynamic per-capita scaling (capped at ${Math.round(cap*100)}%)` });
-    agi -= depDeduction;
+    depDeduction = Math.round(Math.max(0, preFloorAdjustedGrossIncome) * dependencyRatio);
+    const depReason = `Dynamic per-capita scaling for ${d.householdSize} members (${Math.round(dependencyRatio * 100)}% of remaining income)`;
+    postBaseDeductions.push({
+      name: 'Dependency Allowance',
+      amount: depDeduction,
+      category: 'DEPENDENCY',
+      reason: depReason,
+      explanation: depReason
+    });
+    preFloorAdjustedGrossIncome -= depDeduction;
   }
 
-  // Flaw 22: Catastrophic Health Expenditure
-  if (d.hasChronicIllness) {
-    let cheDeduction = agi * 0.4; // 40% deduction for net disposable capacity
-    deductions.push({ name: 'CHE Exemption', amount: cheDeduction, reason: 'Chronic Illness Burden' });
-    agi -= cheDeduction;
-    factors.push({ name: 'CHE Exemption', impact: 'High', direction: 'down', description: 'Disposable income protected', isFlaw: false });
+  // 3. Catastrophic Health Expenditure (CHE) / Chronic Illness Adjustment
+  let cheDeduction = 0;
+  if (enableExperimentalPolicyAdjustments && d.hasChronicIllness) {
+    cheDeduction = Math.round(Math.max(0, preFloorAdjustedGrossIncome) * 0.4);
+    const cheReason = 'Chronic Illness Burden (40% adjustment: illustrative prototype policy assumption — requires SHA validation)';
+    postBaseDeductions.push({
+      name: 'Chronic Illness Adjustment (CHE)',
+      amount: cheDeduction,
+      category: 'HEALTH',
+      reason: cheReason,
+      explanation: cheReason
+    });
+    preFloorAdjustedGrossIncome -= cheDeduction;
+    factors.push({ name: 'Chronic Illness Adjustment (CHE)', impact: 'High', direction: 'down', description: 'Chronic illness disposable income protection (40% adjustment: illustrative prototype policy assumption — requires SHA validation)', isFlaw: false });
   }
 
-  // PWD Exemption
-  if (d.hasRegisteredDisability) {
-    let disabilityDeduction = agi * 0.3; // 30% deduction for reduced earning capacity
-    deductions.push({ name: 'Disability Exemption (Art. 54)', amount: disabilityDeduction, reason: 'Registered Person with Disability' });
-    agi -= disabilityDeduction;
-    factors.push({ name: 'PWD Override', impact: 'High', direction: 'down', description: 'Art. 54 constitutional protection — reduced earning capacity adjustment', isFlaw: false });
+  // 4. Registered Disability Adjustment (Illustrative Assumption)
+  let disabilityDeduction = 0;
+  if (enableExperimentalPolicyAdjustments && d.hasRegisteredDisability) {
+    disabilityDeduction = Math.round(Math.max(0, preFloorAdjustedGrossIncome) * 0.3);
+    const disReason = 'Registered Person with Disability (30% adjustment: illustrative prototype policy assumption — requires SHA validation)';
+    postBaseDeductions.push({
+      name: 'Disability Adjustment (Illustrative Assumption)',
+      amount: disabilityDeduction,
+      category: 'DISABILITY',
+      reason: disReason,
+      explanation: disReason
+    });
+    preFloorAdjustedGrossIncome -= disabilityDeduction;
+    factors.push({ name: 'Disability Adjustment', impact: 'High', direction: 'down', description: 'Reduced earning capacity adjustment (30%: illustrative prototype policy assumption — requires SHA validation)', isFlaw: false });
   }
 
-  agi = Math.max(0, agi);
+  const annualBaseSum = annualBaseItems.reduce((sum, item) => sum + item.amount, 0);
+  const baseReconciliationDifference = annualBaseTotal - annualBaseSum;
 
-  // OVERRIDES (Flaw 19 & 24)
-  let isIndigent = false;
-  if (d.receivesAid || d.isRefugee) isIndigent = true;
-  if (d.headAge >= 65 && !d.assets.includes('CAR') && effectiveBalance < 5000) {
-    isIndigent = true;
-    factors.push({ name: 'Age Override', impact: 'High', direction: 'down', description: 'Pensioner Trap bypass', isFlaw: false });
+  const totalPostBaseDeductions = postBaseDeductions.reduce((sum, item) => sum + item.amount, 0);
+  const expectedPreFloorAGI = annualBaseTotal - totalPostBaseDeductions;
+  const preFloorReconciliationDifference = preFloorAdjustedGrossIncome - expectedPreFloorAGI;
+
+  const expectedAGI = Math.max(0, expectedPreFloorAGI);
+  const zeroFloorAdjustment = expectedAGI - expectedPreFloorAGI;
+  const adjustedGrossIncome = Math.max(0, preFloorAdjustedGrossIncome);
+
+  const isReconciled = (baseReconciliationDifference === 0) &&
+                       (preFloorReconciliationDifference === 0) &&
+                       (adjustedGrossIncome === expectedAGI);
+
+  const reconciliation = {
+    annualBaseTotal,
+    annualBaseSum,
+    baseReconciliationDifference,
+    totalPostBaseDeductions,
+    expectedPreFloorAGI,
+    preFloorAdjustedGrossIncome,
+    preFloorReconciliationDifference,
+    zeroFloorAdjustment,
+    expectedAGI,
+    adjustedGrossIncome,
+    isReconciled,
+  };
+
+  const calculationBreakdown = {
+    annualBaseTotal,
+    annualBaseItems,
+    postBaseDeductions,
+    totalPostBaseDeductions,
+    preFloorAdjustedGrossIncome,
+    zeroFloorAdjustment,
+    adjustedGrossIncome,
+    reconciliation,
+    notes: [
+      "Calculation integrity: Capital assets, transaction velocity, and debt are treated as contextual verification signals and are not added directly to annual earned income.",
+      "Adjusted Gross Income is derived strictly from annualised net declared earned household income minus illustrative household adjustments.",
+      "A zero floor ensures that Adjusted Gross Income cannot be negative in the prototype model."
+    ]
+  };
+
+  // --- STATUTORY CONTRIBUTION AND FINANCIAL ASSISTANCE ASSESSMENT ---
+  const contributionRate = 0.0275;
+  const minimumMonthlyContribution = 300;
+
+  const annualContributionAtRate = adjustedGrossIncome * contributionRate;
+  const monthlyEquivalentBeforeFloor = annualContributionAtRate / 12;
+  const roundedMonthlyEquivalentBeforeFloor = Math.round(monthlyEquivalentBeforeFloor);
+  const minimumContributionFloorApplied = monthlyEquivalentBeforeFloor < minimumMonthlyContribution;
+  const monthlyContribution = Math.max(minimumMonthlyContribution, roundedMonthlyEquivalentBeforeFloor);
+
+  const contributionCalculation = {
+    rate: contributionRate,
+    annualContributionAtRate,
+    monthlyEquivalentBeforeFloor,
+    roundedMonthlyEquivalentBeforeFloor,
+    minimumMonthlyFloor: minimumMonthlyContribution,
+    minimumContributionFloorApplied,
+    finalMonthlyEquivalent: monthlyContribution,
+    illustrativeAnnualEquivalent: monthlyContribution * 12
+  };
+
+  // These circumstances may warrant examination, but they do not
+  // automatically establish statutory indigence.
+  const financialAssistanceReviewReasons = [];
+
+  if (d.receivesAid) {
+    financialAssistanceReviewReasons.push(
+      "SOCIAL_ASSISTANCE_REPORTED"
+    );
   }
+
+  if (d.isRefugee) {
+    financialAssistanceReviewReasons.push(
+      "REFUGEE_OR_DISPLACED_STATUS_REQUIRES_REVIEW"
+    );
+  }
+
+  if (d.headAge >= 65 && effectiveBalance < 5000) {
+    financialAssistanceReviewReasons.push(
+      "OLDER_PERSON_FINANCIAL_CIRCUMSTANCES_REQUIRE_REVIEW"
+    );
+  }
+
   if (d.headAge < 21 && d.householdSize > 1) {
-    isIndigent = true;
-    factors.push({ name: 'Child-Headed Household', impact: 'High', direction: 'down', description: 'Minor override', isFlaw: false });
+    financialAssistanceReviewReasons.push(
+      "YOUNG_HOUSEHOLD_HEAD_REQUIRES_REVIEW"
+    );
   }
 
-  // Smooth Transition Constraint (Soft-Landing Smoothness)
-  // At exactly KSh 131,000, 2.75% of AGI yields KSh 300.20/month.
-  // This means the dreaded '131k hard cliff' mathematically vanishes when strictly applying
-  // 2.75% to an Adjusted Gross Income rather than a gross income proxy.
-  // As AGI crosses 131k, the contribution scales perfectly smoothly from 300 upwards,
-  // providing a natural soft-landing ramp for graduating citizens.
-  const INDIGENT_THRESHOLD = 131000;
-  if (!isIndigent && agi <= INDIGENT_THRESHOLD) {
-    isIndigent = true;
-    factors.push({ name: 'Pro-Poor Constraint', impact: 'Medium', direction: 'down', description: 'AGI below indigent threshold', isFlaw: false });
+  const financialAssistanceStatus =
+    financialAssistanceReviewReasons.length > 0
+      ? "REQUIRES_AUTHORISED_REVIEW"
+      : "NOT_ASSESSED";
+
+  if (minimumContributionFloorApplied) {
+    factors.push({
+      name: 'Minimum Contribution Rule',
+      impact: 'Medium',
+      direction: 'down',
+      description: 'Calculated contribution below statutory minimum (KSh 300/mo) under Regulation 17(2) — minimum contribution floor applied',
+      isFlaw: false
+    });
   }
 
-  // Meta-Flaw 30: Legal 2.75% Mandate
-  // Apply flat 2.75% strictly to the heavily adjusted AGI
-  let monthlyContribution = 0;
-  let tier = "LOW";
-  
-  if (isIndigent) {
-    monthlyContribution = 300; // Subsidized
-  } else {
-    monthlyContribution = Math.max(300, Math.round((agi * 0.0275) / 12));
-    if (agi > 450000) tier = "HIGH";
-    else tier = "MIDDLE";
+  if (d.headAge >= 65) {
+    if (deriveVehicleList(d).length > 0) {
+      requiresChpVerification = true;
+      factors.push({
+        name: 'Elderly Vehicle Review',
+        impact: 'Medium',
+        direction: 'neutral',
+        description: 'Vehicle declared by elderly head; flagged for CHP verification without inflating earned income',
+        isFlaw: false
+      });
+    }
   }
 
   // Fallback Protocol: Digital Ghost Detection
-  // If user operates purely in cash with zero digital footprint and zero physical assets
   let isDigitalGhost = false;
-  // requiresChpVerification is declared earlier in this function now (see FIX audit v2 note above) — this used to be a duplicate re-declaration
-  // FIX (audit v2): `d.assets` only ever holds items like CAR/MOTORCYCLE/TV
-  // — land and livestock are separate fields and were never checked here.
-  // A pastoralist with real land/livestock wealth but no phone-linked
-  // footprint could be mislabeled "digital ghost" even though their AGI
-  // above already correctly counted that wealth. Doesn't change what
-  // anyone owes, but it corrupted the isDigitalGhost statistic itself.
-  const hasNoPhysicalAssets = d.assets.length === 0 && !(d.landAcreage > 0) && !(d.livestockCount > 0);
+  const hasNoPhysicalAssets = (deriveVehicleList(d).length === 0) && (motoList.length === 0) && !(d.landAcreage > 0) && !(landParcelList.length > 0) && !(d.livestockCount > 0);
   if (!isOffline && (!d.kraPinType || d.kraPinType === 'NONE') && !d.isNtsaVerified && !d.hasSaccoAccount && (d.grossMpesaMonthly || 0) < 1000 && hasNoPhysicalAssets) {
     isDigitalGhost = true;
   }
   
-  if (isDigitalGhost && isIndigent) {
+  if (isDigitalGhost && minimumContributionFloorApplied) {
     requiresChpVerification = true;
-    factors.push({ name: 'Digital Ghost / CHP Protocol', impact: 'High', direction: 'neutral', description: 'Zero digital footprint. Provisional subsidy granted pending physical CHP verification within 90 days.', isFlaw: false });
+    factors.push({ name: 'Digital Ghost / CHP Protocol', impact: 'High', direction: 'neutral', description: 'Zero digital footprint. Provisional minimum contribution classification pending physical CHP verification within 90 days.', isFlaw: false });
   }
 
   // Consent Withheld Pathway (DPA 2019 compliance)
@@ -592,38 +685,75 @@ export function calculateProposedModel(d, adminParams = {}) {
     factors.push({ name: 'Consent Withheld — Manual Review', impact: 'High', direction: 'neutral', description: 'Citizen exercised DPA §32 right to withhold data consent. Routed to CHP manual verification. No algorithmic penalty applied.', isFlaw: false });
   }
 
-  const verifiedSources = [
-    (d.kraPinType && d.kraPinType !== 'NONE'),
-    d.isNtsaVerified,
-    (!isOffline && !isDigitalGhost)
-  ].filter(Boolean).length;
-  const confidenceTier = verifiedSources >= 2 ? "HIGH" : verifiedSources === 1 ? "MEDIUM" : "LOW";
-  const confidenceBand = { HIGH: 0.10, MEDIUM: 0.20, LOW: 0.35 }[confidenceTier];
+  let tier = "MIDDLE";
+  if (minimumContributionFloorApplied) {
+    tier = "LOW";
+  } else if (adjustedGrossIncome > 450000) {
+    tier = "HIGH";
+  }
+
+  const policyAssumptionMode = enableExperimentalPolicyAdjustments
+    ? "ILLUSTRATIVE_RESEARCH_ADJUSTMENTS_ENABLED"
+    : "UNAPPROVED_ADJUSTMENTS_DISABLED";
+
+  const evidenceCoverage = {
+    householdIncome:
+      "MEMBER_REPORTED",
+
+    liquidityInformation:
+      isOffline
+        ? "NOT_AVAILABLE"
+        : "MEMBER_REPORTED_NOT_VERIFIED",
+
+    kraInformation:
+      d.kraPinType && d.kraPinType !== "NONE"
+        ? "MEMBER_REPORTED_NOT_VERIFIED"
+        : "NOT_PROVIDED",
+
+    vehicleInformation:
+      d.isNtsaVerified
+        ? "MEMBER_REPORTED_NOT_VERIFIED"
+        : "NOT_PROVIDED",
+
+    externalVerification:
+      "NOT_CONNECTED",
+  };
 
   return {
-    estimatedAnnualIncome: baseIncome,
-    adjustedGrossIncome: agi,
+    estimatedAnnualIncome: annualBaseTotal,
+    adjustedGrossIncome: adjustedGrossIncome,
     monthlyContribution: monthlyContribution,
-    band: isIndigent ? 1 : 2,
+    band: minimumContributionFloorApplied ? 1 : 2,
     tier: tier,
-    isIndigent: isIndigent,
+
+    // Do not falsely declare indigence based on the contribution floor.
+    isIndigent: null,
+
+    minimumContributionFloorApplied,
+    contributionRate: 0.0275,
+    minimumMonthlyContribution: 300,
+    contributionCalculation,
+    contributionClassification: minimumContributionFloorApplied
+      ? "MINIMUM_CONTRIBUTION_FLOOR"
+      : "RATE_BASED_CONTRIBUTION",
+
+    financialAssistanceStatus,
+    financialAssistanceReviewReasons,
+
+    policyAssumptionMode,
+    isOperationalPolicyApproved: false,
+
     isDigitalGhost: isDigitalGhost,
     requiresChpVerification: requiresChpVerification,
     factors: factors,
-    modelName: 'SHA PMT v2.1 Optimization',
-    deductions: deductions,
-    // FIX (audit v2): this was `fairnessPass: true` — a literal, unconditional
-    // hardcode returned on every single assessment, feeding a per-case
-    // "Equalized Odds Constraint Active" badge in the UI. Equalized odds is
-    // a population-level statistic (see testCurrentModelDisparityByCounty
-    // above) — no single household's result can honestly claim it. Field
-    // removed; the UI badge that read it has been removed too (see App.jsx).
-    // If you want a per-case trust signal, testCurrentModelDisparityByCounty's
-    // most recent population-level `passed` result is the honest source —
-    // wire that through instead of a per-case flag.
-    confidenceTier: confidenceTier,
-    agiRangeLow: Math.max(0, Math.round(agi * (1 - confidenceBand))),
-    agiRangeHigh: Math.round(agi * (1 + confidenceBand))
+    modelName: 'SHA PMT v2.1 — proposed AGI rules engine',
+    deductions: postBaseDeductions,
+    calculationBreakdown: calculationBreakdown,
+    evidenceCoverage,
+    // No calibrated statistical confidence interval is available.
+    confidenceTier: null,
+    agiRangeLow: null,
+    agiRangeHigh: null
   };
 }
 
@@ -632,9 +762,10 @@ export const PRESETS = [
     name: 'Mama Wanjiku — Chama Treasurer',
     description: 'Rural shopkeeper who manages her chama\'s M-Pesa. High turnover, zero profit.',
     icon: '👩‍🌾',
-    badge: 'Fiduciary Exemption',
+    badge: 'Group Fund Context',
     badgeColor: '#059669',
     inputs: {
+      monthlyNetEarnedIncome: 18000,
       county: 'Kakamega',
       householdSize: 5,
       headGender: 'FEMALE',
@@ -680,6 +811,7 @@ export const PRESETS = [
     badge: 'Ancestral Home',
     badgeColor: '#d97706',
     inputs: {
+      monthlyNetEarnedIncome: 5000,
       county: 'Meru',
       householdSize: 6,
       headGender: 'MALE',
@@ -725,6 +857,7 @@ export const PRESETS = [
     badge: 'Digital Debt Penalty',
     badgeColor: '#dc2626',
     inputs: {
+      monthlyNetEarnedIncome: 7000,
       county: 'Nairobi',
       householdSize: 4,
       headGender: 'FEMALE',
@@ -770,6 +903,7 @@ export const PRESETS = [
     badge: 'Revenue Target',
     badgeColor: '#0284c7',
     inputs: {
+      monthlyNetEarnedIncome: 120000,
       county: 'Nairobi',
       householdSize: 3,
       headGender: 'MALE',
@@ -815,6 +949,7 @@ export const PRESETS = [
     badge: 'Age Override',
     badgeColor: '#7c3aed',
     inputs: {
+      monthlyNetEarnedIncome: 0,
       county: 'Nyeri',
       householdSize: 2,
       headGender: 'MALE',
@@ -860,6 +995,7 @@ export const PRESETS = [
     badge: 'Rent Gap Protected',
     badgeColor: '#7c3aed',
     inputs: {
+      monthlyNetEarnedIncome: 35000,
       county: 'Kiambu',
       householdSize: 4,
       headGender: 'FEMALE',
@@ -905,6 +1041,7 @@ export const PRESETS = [
     badge: 'New: Multi-Item',
     badgeColor: '#0369a1',
     inputs: {
+      monthlyNetEarnedIncome: 95000,
       county: 'Nakuru',
       householdSize: 3,
       headGender: 'MALE',
@@ -958,6 +1095,7 @@ export const PRESETS = [
     badge: 'Tools of Trade',
     badgeColor: '#16a34a',
     inputs: {
+      monthlyNetEarnedIncome: 15000,
       county: 'Nakuru',
       householdSize: 3,
       headGender: 'MALE',
@@ -995,20 +1133,87 @@ export const PRESETS = [
       vehicleType: 'STANDARD_OLD',
       consentWithheld: false
     },
+  },
+  {
+    name: 'Wanjiru — Retail Market Trader',
+    description: 'Retail market trader in Nakuru with 4 dependants, KSh 540k annual turnover, KSh 180k operating expenses.',
+    icon: '🛒',
+    badge: 'Retail Trade',
+    badgeColor: '#0284c7',
+    inputs: {
+      householdHead: 'Wanjiru',
+      monthlyNetEarnedIncome: 30000,
+      monthlyGrossIncome: 45000,
+      county: 'Nakuru',
+      householdSize: 5,
+      dependantCount: 4,
+      headGender: 'FEMALE',
+      headAge: 38,
+      dwellingType: 'BUNGALOW',
+      wallMaterial: 'STONE',
+      roofMaterial: 'IRON_SHEETS',
+      floorMaterial: 'CEMENT',
+      rooms: 3,
+      ownershipStatus: 'OWNED',
+      monthlyRent: 0,
+      subletIncome: 0,
+      waterSource: 'PUBLIC_TAP',
+      sanitationType: 'PIT_LATRINE',
+      cookingEnergy: 'CHARCOAL',
+      lightingEnergy: 'ELECTRICITY',
+      assets: ['RADIO', 'SMARTPHONE'],
+      motorcycleIsCommercial: false,
+      landAcreage: 0,
+      livestockCount: 0,
+      receivesAid: false,
+      isRefugee: false,
+      grossMpesaMonthly: 45000,
+      avgRetainedBalance: 8000,
+      isSeasonalWorker: false,
+      lowSeasonRetainedBalance: 0,
+      diasporaRemittances: 0,
+      fulizaDefaults: 0,
+      kraPinType: 'NONE',
+      isNtsaVerified: false,
+      hasSaccoAccount: false,
+      hasChronicIllness: false,
+      hasRegisteredDisability: false,
+      isGroupTreasurer: false,
+      vehicleType: 'NONE',
+      consentWithheld: false,
+      incomeSources: [
+        {
+          id: 'src-wanjiru-retail',
+          sourceType: 'SELF_EMPLOYMENT',
+          label: 'Retail Market Trader',
+          amountReceivedKsh: 540000,
+          directCostsKsh: 180000,
+          monthsObserved: 12,
+          observationStartDate: '2025-11-01',
+          observationEndDate: '2026-10-31',
+          expenses: [
+            { id: 'exp-stock', category: 'STOCK_PURCHASES', amountKsh: 120000 },
+            { id: 'exp-ops', category: 'OTHER_OPERATING', amountKsh: 60000 }
+          ],
+          openingStockKsh: 15000,
+          closingStockKsh: 15000
+        }
+      ]
+    }
   }
 ];
 
 /**
- * Calculates fraud risk score for a household assessment.
- * Returns risk flags that trigger automatic escalation to SHA fraud unit.
- * Each flag is documented with reason and confidence score.
+ * Applies hand-authored fraud-risk heuristics to the supplied household inputs/context.
+ * Returns review prompts with manually assigned rule weights; it does not contact or escalate to
+ * an SHA fraud unit, establish fraud, or produce calibrated statistical probabilities.
  * 
  * Fraud flags are designed to identify:
  * 1. Phantom Dependents (claiming >10x national average household size)
  * 2. Unregistered Vehicle Claim / Hidden High-Value Asset (NTSA cross-check)
  * 3. Income Under-Reporting (self-reported vs. KRA records)
  * 4. Fuliza Debt Accumulation (systematic borrowing to reduce AGI)
- * 5. Suspicious Chama Treasurer Profile (false fiduciary claim)
+ * 5. Suspicious Chama Treasurer Profile (false group fund claim)
  * 6. Age-Household Mismatch (biological implausibility)
  * 7. Asset-Liquidity Paradox (luxury assets with near-zero cashflow)
  * 8. Business Registration Without Income (KRA pin but no activity)
@@ -1257,14 +1462,14 @@ export function calculateFraudRisk(d, contextData = {}) {
   }
 
   // FLAG 14: Unverified Chama Treasurer Claim
-  // Claims fiduciary exemption but API shows no registered group
+  // Claims group fund discount but API shows no registered group
   if (d.isGroupTreasurer && contextData.safaricomChamaRegistered === false) {
     fraudFlags.push({
-      name: 'Unverified Fiduciary Claim',
-      reason: `Claims Chama treasurer role for 80% liquidity exemption, but Safaricom/SACCO API shows no registered group linked to this ID/Phone.`,
+      name: 'Unverified Group Fund Claim',
+      reason: `Claims Chama treasurer role for 80% group fund liquidity discount, but Safaricom/SACCO API shows no registered group linked to this ID/Phone.`,
       confidence: 0.95,
       severity: 'CRITICAL',
-      action: 'Deny fiduciary exemption until Chama registration certificate is provided'
+      action: 'Verify Chama registration certificate before applying group fund liquidity discount'
     });
     confidenceScores.push(0.95);
     overallRiskScore += 0.95;
@@ -1402,7 +1607,7 @@ export function calculateFraudRisk(d, contextData = {}) {
     overallRiskScore += 0.45;
   }
 
-  // Calculate overall fraud risk percentile (0-100)
+  // Calculate a combined heuristic rule score (0-100), not a statistical percentile.
   // FIX (audit v2): the fixed-last-time formula below (1 - Π(1-c)) is the
   // correct way to combine *independent* evidence, but several flags above
   // are tagged `cluster: 'household_size'` because they all key off the
@@ -1434,15 +1639,16 @@ export function calculateFraudRisk(d, contextData = {}) {
     fraudFlags: fraudFlags,
     householdConsolidationNote: householdConsolidationNote, // administrative, not a fraud signal — see Flag 18 fix
     overallRiskScore: overallRiskScore,
-    fraudRiskPercentile: fraudRiskPercentile,
+    heuristicRiskScore: fraudRiskPercentile,
+    fraudRiskPercentile: fraudRiskPercentile, // Legacy field name retained for existing callers; this is not a statistical percentile.
     flagCount: fraudFlags.length,
     requiresManualReview: fraudRiskPercentile > 50,
-    severityLevel: fraudRiskPercentile > 70 ? 'CRITICAL' : fraudRiskPercentile > 50 ? 'HIGH' : 'MEDIUM',
-    recommendation: fraudRiskPercentile > 70 
-      ? 'ESCALATE: Manual review by SHA Fraud Officer required (DPA §35 — no automated rejection)'
+    severityLevel: fraudRiskPercentile > 70 ? 'CRITICAL' : fraudRiskPercentile > 50 ? 'HIGH' : 'LOW',
+    recommendation: fraudRiskPercentile > 70
+      ? 'PROTOTYPE SUGGESTION: Refer for human review. No officer is notified and no assessment is automatically rejected.'
       : fraudRiskPercentile > 50
-        ? 'REVIEW: Manual verification by county SHA officer recommended'
-        : 'APPROVE: Proceed with standard assessment',
+        ? 'PROTOTYPE SUGGESTION: Arrange manual verification before relying on the assessment.'
+        : 'No high-risk rule threshold was reached. Continue normal verification; this is not a fraud clearance.',
     timestamp: new Date().toISOString()
   };
 }
@@ -1585,64 +1791,48 @@ export function analyzeSector(d) {
 }
 
 /**
- * Calculates fairness metrics for comparison
+ * Calculates model output differences between illustrative baseline and proposed models.
+ * Replaces unvalidated fairness/overcharge assertions with transparent comparative metrics.
  */
-export function calculateFairnessMetrics(current, proposed, fraudRisk) {
-  const currentCharge = current.monthly || current.monthlyContribution || 0;
-  const proposedCharge = proposed.monthly || proposed.monthlyContribution || 0;
-  
-  if (currentCharge === 0 || proposedCharge === 0) {
-    return {
-      overchargeAmount: 0,
-      overchargePercent: 0,
-      fairnessScore: 50,
-      equityImprovement: false,
-      fraudRiskLevel: fraudRisk?.severityLevel || 'MEDIUM',
-      recommendation: 'FAIR CHARGE: Assessment aligns with income',
-      equityGap: 0,
-      complianceLikelihood: 50
-    };
-  }
-  
-  const overchargeAmount = currentCharge - proposedCharge;
-  const overchargePercent = ((overchargeAmount / currentCharge) * 100);
-  
-  // P-38 FIX: Pro-poor asymmetric fairness weighting.
-  // Overcharging the poor is penalized heavily; undercharging is rewarded lightly.
-  // This replaces the old symmetric: 100 - (Math.abs(overchargePercent) / 2)
-  let fairnessScore;
-  if (overchargePercent > 0) {
-    // Overcharging: heavy penalty (1:1 deduction from 100)
-    fairnessScore = Math.max(0, 100 - overchargePercent);
-  } else {
-    // Undercharging: light reward (0.5:1 bonus toward 100)
-    fairnessScore = Math.min(100, 100 + (Math.abs(overchargePercent) * 0.5));
-  }
-
-  const equityImprovement = overchargePercent > 0 ? true : false;
-  const fraudRiskLevel = fraudRisk?.severityLevel || 'MEDIUM';
-
-  // P-40: Multi-factor compliance likelihood model
-  const costFactor = 1 - (overchargePercent / 100);
-  const trustFactor = 1 + (fairnessScore / 200);
-  const complianceLikelihood = Math.max(20, Math.min(95, Math.round(50 * costFactor * trustFactor)));
+export function calculateModelOutputDifference(current, proposed) {
+  const currentCharge = current?.monthly || current?.monthlyContribution || 0;
+  const proposedCharge = proposed?.monthly || proposed?.monthlyContribution || 0;
+  const differenceKsh = currentCharge - proposedCharge;
+  const percentageDifference = currentCharge > 0 ? ((differenceKsh / currentCharge) * 100) : 0;
+  const direction = differenceKsh > 0
+    ? 'BASELINE_HIGHER'
+    : differenceKsh < 0
+      ? 'PROPOSED_HIGHER'
+      : 'IDENTICAL';
 
   return {
-    overchargeAmount: overchargeAmount,
-    overchargePercent: overchargePercent,
-    fairnessScore: fairnessScore,
-    equityImprovement: equityImprovement,
-    fraudRiskLevel: fraudRiskLevel,
-    recommendation: overchargePercent > 50 
-      ? 'CRITICAL OVERCHARGE: This household is being substantially overcharged'
-      : overchargePercent > 20
-        ? 'MODERATE OVERCHARGE: This household is paying more than fair'
-        : overchargePercent < -10
-          ? 'POTENTIAL UNDER-CONTRIBUTION: Consider income verification'
-          : 'FAIR CHARGE: Assessment aligns with income',
-    equityGap: overchargePercent,
-    complianceLikelihood: complianceLikelihood
+    evalType: "PROTOTYPE_MODEL_COMPARISON",
+    currentMonthlyContributionKsh: Math.round(currentCharge),
+    proposedMonthlyContributionKsh: Math.round(proposedCharge),
+    differenceKsh: Math.round(differenceKsh),
+    absoluteDifferenceKsh: Math.round(Math.abs(differenceKsh)),
+    percentageDifference: Math.round(percentageDifference * 10) / 10,
+    direction,
+    breakdown: {
+      baselineAnnualAssessedKsh: Math.round(current?.annualIncome || (currentCharge * 12) / 0.0275),
+      proposedAnnualEstimatedKsh: Math.round(proposed?.estimatedAnnualIncome || proposed?.annualIncome || 0),
+      baselineMonthlyFloorApplied: current?.minimumContributionFloorApplied ?? (currentCharge === 300),
+      proposedMonthlyFloorApplied: proposed?.minimumContributionFloorApplied ?? (proposedCharge === 300),
+    },
+    summary: differenceKsh > 0
+      ? `Illustrative baseline calculates KSh ${Math.round(differenceKsh).toLocaleString()} more per month than the proposed model.`
+      : differenceKsh < 0
+        ? `Proposed model calculates KSh ${Math.round(Math.abs(differenceKsh)).toLocaleString()} more per month than the illustrative baseline.`
+        : "Both models calculate identical monthly contributions.",
+    caveat: "Synthetic model comparison only; not a measure of actual overcharge or empirical fairness"
   };
+}
+
+/**
+ * Backward compatibility alias for calculateModelOutputDifference
+ */
+export function calculateFairnessMetrics(current, proposed) {
+  return calculateModelOutputDifference(current, proposed);
 }
 
 /**
@@ -1710,76 +1900,113 @@ export function handleApiFailure(apiName, error, d) {
  * @param {number} minGroupSize - Groups smaller than this are excluded from disparity math (default 30)
  * @returns {Object} { passed: boolean, maxDisparity: number, groupResults: Object, excludedGroups: Array, report: string }
  */
+/**
+ * Descriptive diagnostic of model disagreement across demographic groupings in synthetic data.
+ * Does not assert empirical pass/fail, real-world fairness, or false-positive error rates.
+ */
 export function testCurrentModelDisparityByCounty(assessments, groupingKey = 'county', minGroupSize = 30) {
   if (!assessments || assessments.length === 0) {
-    return { passed: false, maxDisparity: 0, groupResults: {}, excludedGroups: [], report: 'No assessments provided' };
+    return {
+      evaluationType: "SYNTHETIC_ONLY_NOT_VALIDATED",
+      maxDisparity: 0,
+      groupResults: {},
+      excludedGroups: [],
+      report: 'No assessments provided',
+      caveat: 'Descriptive synthetic diagnostic only; ground truth does not exist to establish false positive rates or legal compliance.'
+    };
   }
 
   // Group assessments by the demographic key
   const groups = {};
   assessments.forEach(a => {
     const key = a.inputs[groupingKey] || 'UNKNOWN';
-    if (!groups[key]) groups[key] = { total: 0, falsePositives: 0 };
+    if (!groups[key]) groups[key] = { total: 0, disagreements: 0 };
     groups[key].total++;
-    // A "false positive" here means: proposed model says indigent, current
-    // (Lasso) model said non-indigent. See docstring — this is disparity in
-    // the old model's overcharging pattern, not a ground-truth FPR.
-    const shouldBeIndigent = a.proposedResult?.isIndigent === true;
-    const wasChargedAsNonIndigent = a.currentResult?.isIndigent === false;
-    if (shouldBeIndigent && wasChargedAsNonIndigent) {
-      groups[key].falsePositives++;
+    // Disagreement here means: proposed model applied floor while current model charged rate-based
+    const propFloor = a.proposedResult?.minimumContributionFloorApplied === true || a.proposedResult?.monthlyContribution === 300;
+    const curRateBased = a.currentResult?.minimumContributionFloorApplied === false || a.currentResult?.monthly > 300;
+    if (propFloor && curRateBased) {
+      groups[key].disagreements++;
     }
   });
 
-  // Calculate False Positive Rate (FPR) per group, gated on sample size
+  // Calculate disagreement rate per group, gated on sample size
   const groupResults = {};
   const excludedGroups = [];
-  let maxFPR = 0;
-  let minFPR = 1;
+  let maxRate = 0;
+  let minRate = 1;
   Object.entries(groups).forEach(([key, data]) => {
-    const fpr = data.total > 0 ? data.falsePositives / data.total : 0;
+    const rate = data.total > 0 ? data.disagreements / data.total : 0;
     const entry = {
       total: data.total,
-      falsePositives: data.falsePositives,
-      falsePositiveRate: Math.round(fpr * 10000) / 100 // percentage with 2 decimals
+      disagreements: data.disagreements,
+      disagreementRate: Math.round(rate * 10000) / 100
     };
     if (data.total < minGroupSize) {
       excludedGroups.push({ key, ...entry, reason: `Below minGroupSize (${minGroupSize}) — excluded to avoid noise-driven disparity` });
       return;
     }
     groupResults[key] = entry;
-    if (fpr > maxFPR) maxFPR = fpr;
-    if (fpr < minFPR) minFPR = fpr;
+    if (rate > maxRate) maxRate = rate;
+    if (rate < minRate) minRate = rate;
   });
 
   const groupCount = Object.keys(groupResults).length;
   if (groupCount === 0) {
-    return { passed: false, maxDisparity: 0, threshold: 3.0, groupResults, excludedGroups, groupCount: 0, report: `No ${groupingKey} group reached minGroupSize (${minGroupSize}); disparity cannot be assessed yet.` };
+    return {
+      evaluationType: "SYNTHETIC_ONLY_NOT_VALIDATED",
+      maxDisparity: 0,
+      groupResults,
+      excludedGroups,
+      groupCount: 0,
+      report: `No ${groupingKey} group reached minGroupSize (${minGroupSize}); disparity cannot be assessed.`,
+      caveat: 'Descriptive synthetic diagnostic only; ground truth does not exist to establish false positive rates or legal compliance.'
+    };
   }
 
-  const maxDisparity = Math.round((maxFPR - minFPR) * 10000) / 100;
-  const passed = maxDisparity <= 3.0; // 3% threshold — matches docstring now
+  const maxDisparity = Math.round((maxRate - minRate) * 10000) / 100;
 
   return {
-    passed,
+    evaluationType: "SYNTHETIC_ONLY_NOT_VALIDATED",
     maxDisparity,
-    threshold: 3.0,
     groupResults,
     excludedGroups,
     groupCount,
-    report: passed
-      ? `PASS: Maximum current-model-overcharge disparity across ${groupingKey} groups (N≥${minGroupSize}) is ${maxDisparity}% (≤3% threshold)`
-      : `FAIL: Maximum current-model-overcharge disparity across ${groupingKey} groups (N≥${minGroupSize}) is ${maxDisparity}% (>3% threshold). Algorithm must be recalibrated before deployment.`
+    report: `Descriptive Diagnostic: Maximum model disagreement disparity across ${groupingKey} groups (N≥${minGroupSize}) is ${maxDisparity}%. (Synthetic diagnostic only; no empirical ground truth or pass/fail verdict).`,
+    caveat: 'Synthetic demonstration only. Real administrative ground truth and representative sampling are required to measure demographic disparity or equalized odds.'
   };
 }
 
 /**
- * P-47 (CAJ BLOCKER): Generates revenue sensitivity analysis across compliance scenarios.
- * Shows projected monthly national revenue at varying compliance rates.
- * Data sources cited: NHIF, ILO, Rwanda CBHI, Ethiopia CBHI.
- * @param {number} totalPopulation - Total eligible informal population (default: ~15.5M informal earners)
- * @param {number} avgContribution - Average monthly contribution in KSh (default: 520)
- * @returns {Object} { scenarios: Array, breakeven: Object, summary: string }
+ * Calculates transparent scenario arithmetic for revenue projections.
+ * Illustrative arithmetic only; does not predict real-world fiscal outcomes or assert unverified subsidy deductions.
+ */
+export function calculateIllustrativeRevenueScenario({
+  eligibleMembers = 15500000,
+  participationRate = 0.60,
+  averageMonthlyContribution = 520
+} = {}) {
+  const activeMembers = Math.round(eligibleMembers * participationRate);
+  const monthlyRevenueKsh = activeMembers * averageMonthlyContribution;
+  const annualRevenueKsh = monthlyRevenueKsh * 12;
+
+  return {
+    scenarioType: "ILLUSTRATIVE_ARITHMETIC_ONLY",
+    eligibleMembers,
+    participationRate,
+    activeMembers,
+    averageMonthlyContribution,
+    monthlyRevenueKsh,
+    annualRevenueKsh,
+    monthlyRevenueBillions: Math.round((monthlyRevenueKsh / 1e9) * 100) / 100,
+    annualRevenueBillions: Math.round((annualRevenueKsh / 1e9) * 100) / 100,
+    citationNotice: "Arithmetic projection only based on stated assumptions. Does not predict real-world fiscal outcomes or incorporate unverified subsidy deductions.",
+  };
+}
+
+/**
+ * Generates illustrative revenue sensitivity analysis across participation scenarios.
+ * Transparent scenario arithmetic without unverified fixed subsidy deductions.
  */
 export function generateRevenueStressTest(totalPopulation = 15500000, avgContribution = 520) {
   const scenarios = [
@@ -1791,52 +2018,36 @@ export function generateRevenueStressTest(totalPopulation = 15500000, avgContrib
   ];
 
   const results = scenarios.map(s => {
-    const enrolledPop = Math.round(totalPopulation * s.rate);
-    const monthlyRevenue = enrolledPop * avgContribution;
-    const annualRevenue = monthlyRevenue * 12;
+    const sc = calculateIllustrativeRevenueScenario({
+      eligibleMembers: totalPopulation,
+      participationRate: s.rate,
+      averageMonthlyContribution: avgContribution
+    });
     return {
       ...s,
-      enrolledPopulation: enrolledPop,
-      monthlyRevenueBillions: Math.round(monthlyRevenue / 1e9 * 100) / 100,
-      annualRevenueBillions: Math.round(annualRevenue / 1e9 * 100) / 100,
+      enrolledPopulation: sc.activeMembers,
+      monthlyRevenueBillions: sc.monthlyRevenueBillions,
+      annualRevenueBillions: sc.annualRevenueBillions,
     };
   });
 
-  // Breakeven analysis: need ~45% to sustain subsidy program
-  // NOTE (audit v2, unresolved — flagging rather than silently fixing):
-  // this is still a static constant, independent of how many people the
-  // AGI model actually reclassifies as indigent vs the current system.
-  // This was Gap D5 in the June 28 audit ("subsidy fiscal tradeoff not
-  // addressed") — a real fix needs a population-reclassification pass
-  // (run both models over a real/synthetic population, count net new
-  // indigent classifications, cost those out) rather than a bigger magic
-  // number. Left as-is; don't cite this figure as dynamically derived.
-  const subsidyCostPerMonth = 3200000000; // ~3.2B KSh/month for indigent subsidies
-  const breakevenRate = Math.ceil((subsidyCostPerMonth / (totalPopulation * avgContribution)) * 100);
-  const breakevenEnrolled = Math.round(totalPopulation * (breakevenRate / 100));
-
   return {
+    scenarioType: "ILLUSTRATIVE_ARITHMETIC_ONLY",
     scenarios: results,
-    breakeven: {
-      requiredComplianceRate: breakevenRate + '%',
-      requiredEnrollment: breakevenEnrolled,
-      monthlyCostToSubsidize: subsidyCostPerMonth,
-      note: `Need ≥${breakevenRate}% compliance to sustain the indigent subsidy program`
-    },
     assumptions: {
       totalEligiblePopulation: totalPopulation,
       averageMonthlyContribution: avgContribution,
       contributionRate: '2.75% of AGI',
-      source: 'KNBS 2024 population estimates + SHA Act 2023 rate'
+      source: 'KNBS 2024 informal population estimates + SHA Act 2023 rate'
     },
-    summary: `At target compliance (60%), projected annual revenue is KSh ${results[2].annualRevenueBillions}B. Breakeven requires ≥${breakevenRate}% compliance.`
+    summary: `At target participation (60%), illustrative annual collection is KSh ${results[2].annualRevenueBillions}B based on transparent arithmetic projection.`
   };
 }
 
 /**
- * P-77/P-31 (CAJ BLOCKER): Creates an audit trail record for every assessment.
- * Each assessment is logged with full inputs, outputs, fraud flags, algorithm version,
- * and a modification history for appeals tracking.
+ * Creates a demo assessment-record object for the current browser application.
+ * The object contains selected inputs/outputs and retention schedule metadata, but the app does
+ * not persist it to a backend. This is not an immutable or durable statutory audit record.
  * @param {Object} inputs - The household data (d)
  * @param {Object} currentResult - Result from calculateCurrentModel
  * @param {Object} proposedResult - Result from calculateProposedModel
@@ -1844,7 +2055,7 @@ export function generateRevenueStressTest(totalPopulation = 15500000, avgContrib
  * @param {string} officerId - ID of the officer conducting the assessment (default: 'SYSTEM')
  * @returns {Object} Immutable audit record
  */
-export function createAuditRecord(inputs, currentResult, proposedResult, fraudRisk, officerId = 'SYSTEM') {
+export function createAuditRecord(inputs, currentResult, proposedResult, fraudRisk, officerId = 'SYSTEM', modelVersions = null, adminParams = {}) {
   const now = new Date();
   // FIX (audit v2): Math.random() is not appropriate for an "immutable audit
   // record" ID (not cryptographically secure, theoretically guessable).
@@ -1852,10 +2063,15 @@ export function createAuditRecord(inputs, currentResult, proposedResult, fraudRi
   const uid = (typeof crypto !== 'undefined' && crypto.randomUUID)
     ? crypto.randomUUID().split('-')[0].toUpperCase()
     : Math.random().toString(36).substring(2, 10).toUpperCase(); // last-resort fallback only
-  const assessmentId = `SHA-${now.getFullYear()}${String(now.getMonth()+1).padStart(2,'0')}${String(now.getDate()).padStart(2,'0')}-${uid}`;
+  const datePart = `${now.getFullYear()}${String(now.getMonth()+1).padStart(2,'0')}${String(now.getDate()).padStart(2,'0')}`;
+  const localAssessmentId = `LOCAL-ASSESSMENT-${datePart}-${uid}`;
+
+  // This browser-only prototype has not submitted or registered an SHA case.
+  const reproducibleInputSnapshot = JSON.parse(JSON.stringify(inputs || {}));
+  delete reproducibleInputSnapshot.msisdn;
 
   return {
-    assessmentId,
+    localAssessmentId,
     // FIX (audit v2): this used to be the literal string "SHA256(1234****)"
     // — the first 4 real digits of the phone number wrapped in a label that
     // implied hashing had occurred. It hadn't. This now runs a real,
@@ -1863,10 +2079,18 @@ export function createAuditRecord(inputs, currentResult, proposedResult, fraudRi
     // docstring for the remaining server-side-pepper caveat.
     citizenIdHash: hashMsisdn(inputs.msisdn),
     createdAt: now.toISOString(),
-    algorithmVersion: 'PMT-v2.1-AGI',
-    status: 'SUBMITTED',
+    algorithmVersion: modelVersions?.declaredIncome?.id || proposedResult?.modelVersion || 'declared-income-agi-v1',
+    status: 'LOCAL_DEMONSTRATION',
+    isOfficialSubmission: false,
     appealStatus: null,
+    // Full calculation inputs (excluding direct phone identifier) and the
+    // administrative parameters used by both engines make this result reproducible.
+    assessmentInputSnapshot: reproducibleInputSnapshot,
+    incomeAssessmentSnapshot: inputs.incomeAssessmentSnapshot ? JSON.parse(JSON.stringify(inputs.incomeAssessmentSnapshot)) : null,
+    modelParametersSnapshot: JSON.parse(JSON.stringify(adminParams || {})),
     inputs: {
+      monthlyNetEarnedIncome: inputs.monthlyNetEarnedIncome,
+      incomeSources: Array.isArray(inputs.incomeSources) ? JSON.parse(JSON.stringify(inputs.incomeSources)) : [],
       county: inputs.county,
       householdSize: inputs.householdSize,
       headAge: inputs.headAge,
@@ -1883,24 +2107,50 @@ export function createAuditRecord(inputs, currentResult, proposedResult, fraudRi
       currentModel: {
         annualIncome: currentResult.annualIncome || currentResult,
         monthlyContribution: currentResult.monthly || currentResult.monthlyContribution,
-        isIndigent: currentResult.isIndigent,
+        minimumContributionFloorApplied: currentResult.minimumContributionFloorApplied ?? null,
+        contributionClassification: currentResult.contributionClassification ?? null,
+        isIndigent: null,
         tier: currentResult.tier
       },
       proposedModel: {
+        version: modelVersions?.declaredIncome?.id || proposedResult?.modelVersion || 'declared-income-agi-v1.1',
         adjustedGrossIncome: proposedResult.adjustedGrossIncome,
         monthlyContribution: proposedResult.monthly || proposedResult.monthlyContribution,
-        isIndigent: proposedResult.isIndigent,
+        minimumContributionFloorApplied: proposedResult.minimumContributionFloorApplied ?? null,
+        contributionClassification: proposedResult.contributionClassification ?? null,
+        isIndigent: null,
         tier: proposedResult.tier
-      }
+      },
+      proposedModelVersions: modelVersions ? {
+        originalAgi: {
+          id: modelVersions.originalAgi.id,
+          version: modelVersions.originalAgi.version,
+          sourceCommit: modelVersions.originalAgi.sourceCommit,
+          estimatedAnnualIncome: modelVersions.originalAgi.result.estimatedAnnualIncome,
+          adjustedGrossIncome: modelVersions.originalAgi.result.adjustedGrossIncome,
+          monthlyContribution: modelVersions.originalAgi.result.monthlyContribution,
+          isIndigent: modelVersions.originalAgi.result.isIndigent
+        },
+        declaredIncome: {
+          id: modelVersions.declaredIncome.id,
+          version: modelVersions.declaredIncome.version,
+          sourceCommit: modelVersions.declaredIncome.sourceCommit,
+          estimatedAnnualIncome: modelVersions.declaredIncome.result.estimatedAnnualIncome,
+          adjustedGrossIncome: modelVersions.declaredIncome.result.adjustedGrossIncome,
+          monthlyContribution: modelVersions.declaredIncome.result.monthlyContribution,
+          minimumContributionFloorApplied: modelVersions.declaredIncome.result.minimumContributionFloorApplied,
+          isIndigent: null
+        }
+      } : null
     },
     fraudFlags: fraudRisk?.fraudFlags?.map(f => f.name) || [],
     fraudRiskPercentile: fraudRisk?.fraudRiskPercentile || 0,
     createdBy: officerId,
     modifiedHistory: [],
     retentionPolicy: {
-      rawInputsPurgeDate: new Date(now.getTime() + 2 * 365.25 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
-      finalOutcomeRetainUntil: new Date(now.getTime() + 7 * 365.25 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
-      policy: 'Tiered Retention per DPA §39'
+      policy: 'No statutory retention policy is implemented. This record exists in browser memory only and is cleared when the session is reloaded unless manually exported.',
+      backendRetentionImplemented: false,
+      deletionEnforced: false
     }
   };
 }
@@ -1946,6 +2196,7 @@ export function generateSyntheticHousehold() {
     ...(randBool(0.7) ? ['FEATURE_PHONE'] : []),
   ];
   const grossMpesaMonthly = Math.round(Math.exp(6 + Math.random() * 4)); // roughly log-spread ~400 to ~90,000
+  const monthlyNetEarnedIncome = Math.max(0, Math.round(grossMpesaMonthly * (0.2 + Math.random() * 0.6)));
   const ownershipStatus = isUrban && randBool(0.5) ? 'RENTED' : 'OWNED';
 
   // NEW (system design, post-audit-v2): occasionally generate multi-item
@@ -1996,6 +2247,7 @@ export function generateSyntheticHousehold() {
     avgRetainedBalance: Math.round(grossMpesaMonthly * (0.02 + Math.random() * 0.15)),
     isSeasonalWorker: randBool(0.15),
     lowSeasonRetainedBalance: 0,
+    monthlyNetEarnedIncome,
     diasporaRemittances: randBool(0.04) ? randInt(5000, 40000) : 0,
     fulizaDefaults: randBool(0.05) ? randInt(1, 3) : 0,
     kraPinType: randBool(0.2) ? randChoice(['PAYE', 'BUSINESS']) : 'NONE',
@@ -2026,46 +2278,56 @@ export function generateSyntheticPopulation(n = 300, adminParams = {}) {
 
 /**
  * Runs both models over a synthetic population and computes population-level
- * error rates — the numbers that belong in the Bias & Compliance / Metrics
- * tabs. Uses the proposed model as the "truth" reference (it's this project's
- * own best estimate of correct classification) and counts where the current
- * model disagrees.
+ * model disagreement metrics for simulation and scenario demonstration.
  *
- * Exclusion error: household that the proposed model marks as indigent
- *   (should receive subsidy) but the current model does not → wrongly denied.
- * Inclusion error: household that the current model marks as indigent but
- *   the proposed model does not → wrongly subsidised.
- * Monthly payout ratio: total current-model contributions collected vs total
- *   benefits paid out at the indigent flat rate (KSh 300/mo × indigent count).
+ * IMPORTANT METHODOLOGICAL NOTICE:
+ * This function compares two algorithmic candidate models on synthetic data.
+ * It does NOT measure true classification error, targeting accuracy, or real-world
+ * exclusion/inclusion error against verified ground truth. The proposed model
+ * cannot serve as ground truth for evaluating itself or another model.
+ *
+ * Output is strictly labelled SYNTHETIC_DEMO_ONLY.
  *
  * @param {number} n  Population size (default 500 for stable percentages)
- * @returns {{ exclusionRate: number, inclusionRate: number, payoutRatio: number,
- *             n: number, excludedCount: number, includedCount: number }}
+ * @returns {Object} Synthetic disagreement metrics
  */
 export function calculatePopulationErrorRates(n = 500) {
   const pop = generateSyntheticPopulation(n);
-  let excluded = 0; // proposed=indigent, current=not
-  let included = 0; // proposed=not-indigent, current=indigent
-  let totalContributions = 0;
-  let totalPayouts = 0;
+  let floorDisagreement = 0; // proposed on floor, current above floor
+  let rateDisagreement = 0;  // proposed above floor, current on floor
+  let totalDisagreements = 0;
+  let totalCurrentContributions = 0;
+  let totalProposedContributions = 0;
 
   for (const { currentResult, proposedResult } of pop) {
-    const curIndigent = currentResult.isIndigent;
-    const propIndigent = proposedResult.isIndigent;
-    if (propIndigent && !curIndigent) excluded++;
-    if (!propIndigent && curIndigent) included++;
-    totalContributions += currentResult.monthly;
-    totalPayouts += propIndigent ? 300 : 0; // cost of covering those who should be covered
+    const curFloor = currentResult.minimumContributionFloorApplied === true || currentResult.monthly === 300;
+    const propFloor = proposedResult.minimumContributionFloorApplied === true || proposedResult.monthlyContribution === 300;
+    if (propFloor && !curFloor) floorDisagreement++;
+    if (!propFloor && curFloor) rateDisagreement++;
+    if (currentResult.monthly !== proposedResult.monthlyContribution) totalDisagreements++;
+    totalCurrentContributions += currentResult.monthly;
+    totalProposedContributions += proposedResult.monthlyContribution;
   }
 
+  const disagreementRate = Math.round((totalDisagreements / n) * 1000) / 10;
+  const floorDisagreementRate = Math.round((floorDisagreement / n) * 1000) / 10;
+  const rateDisagreementRate = Math.round((rateDisagreement / n) * 1000) / 10;
+
   return {
+    evaluationType: "SYNTHETIC_DEMO_ONLY",
     n,
-    excludedCount: excluded,
-    includedCount: included,
-    exclusionRate: Math.round((excluded / n) * 1000) / 10, // 1 decimal place
-    inclusionRate: Math.round((included / n) * 1000) / 10,
-    payoutRatio: totalContributions > 0
-      ? Math.round((totalPayouts / totalContributions) * 1000) / 10
+    totalDisagreements,
+    disagreementRate,
+    floorDisagreementCount: floorDisagreement,
+    floorDisagreementRate,
+    rateDisagreementCount: rateDisagreement,
+    rateDisagreementRate,
+    // Scenario comparison aliases
+    exclusionRate: floorDisagreementRate,
+    inclusionRate: rateDisagreementRate,
+    payoutRatio: totalCurrentContributions > 0
+      ? Math.round((totalProposedContributions / totalCurrentContributions) * 1000) / 10
       : 0,
+    disclaimer: "SYNTHETIC_DEMO_ONLY: Model comparisons on synthetic personas reflect algorithmic differences between candidate formulations, NOT verified real-world targeting error or statutory indigence classification."
   };
 }
