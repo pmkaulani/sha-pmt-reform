@@ -40,6 +40,13 @@ import {
   SCENARIO_LEDGER_SEEDS,
   getPresentationScenarioMeta
 } from "./scenario-ledgers.js";
+import DeclarationVerificationPanel from "./DeclarationVerificationPanel.jsx";
+import {
+  createInitialDeclarationVerificationState,
+  createDeclarationSnapshot,
+  createVerificationAuditEvent,
+  getVerificationReadiness
+} from "../lib/declaration-verification.js";
 
 const ALL_ASSET_OPTIONS = [
   ["RADIO", "Radio"],
@@ -177,6 +184,7 @@ export default function PresentationV3({
   const [complaintEvidenceRef, setComplaintEvidenceRef] = useState("");
   const [complaintError, setComplaintError] = useState("");
   const [complaintSubmission, setComplaintSubmission] = useState(null);
+  const [verificationState, setVerificationState] = useState(() => createInitialDeclarationVerificationState());
 
   const resetComplaintForm = () => {
     setComplaintCategory("");
@@ -311,6 +319,62 @@ export default function PresentationV3({
       : inputs.hasNoEarnedIncome
         ? 0
         : Number(inputs.monthlyNetEarnedIncome || 0) * 12;
+
+  // The current editable form is fingerprinted against the submitted declaration version.
+  // Any subsequent edit invalidates the prior verification run and requires a new version.
+  const currentDeclarationSnapshot = useMemo(() => createDeclarationSnapshot({
+    inputs,
+    annualGrossReceiptsKsh: liveGrossAnnual,
+    activeScenario,
+    version: 1
+  }), [inputs, liveGrossAnnual, activeScenario]);
+
+  const verificationReadiness = useMemo(() => getVerificationReadiness({
+    state: verificationState,
+    currentFingerprint: currentDeclarationSnapshot.fingerprint
+  }), [verificationState, currentDeclarationSnapshot]);
+
+  const handleSubmitDeclarationVersion = () => {
+    setVerificationState((previous) => {
+      const nextSnapshot = createDeclarationSnapshot({
+        inputs,
+        annualGrossReceiptsKsh: liveGrossAnnual,
+        activeScenario,
+        version: (previous.submittedDeclaration?.version || 0) + 1
+      });
+      const fresh = createInitialDeclarationVerificationState();
+      const event = createVerificationAuditEvent({
+        type: "DECLARATION_VERSION_SUBMITTED",
+        actor: "Household / Presenter",
+        detail: "Submitted declaration version " + nextSnapshot.version + " with fingerprint " + nextSnapshot.fingerprint + ". Previous versions remain in history."
+      });
+      return {
+        ...fresh,
+        noticeAcknowledged: previous.noticeAcknowledged,
+        submittedDeclaration: nextSnapshot,
+        declarationVersions: [...(previous.declarationVersions || []), nextSnapshot],
+        events: [...(previous.events || []), event]
+      };
+    });
+  };
+
+  const handleRunDeclarationChecks = (checks) => {
+    setVerificationState((previous) => {
+      const event = createVerificationAuditEvent({
+        type: "SIMULATED_SOURCE_CHECKS_RUN",
+        actor: "Demonstration verification engine",
+        detail: "Synthetic identity, transaction and vehicle checks were run against declaration version " + (previous.submittedDeclaration?.version || "unknown") + ". No external database was queried."
+      });
+      return {
+        ...previous,
+        checks,
+        verificationRunAt: new Date().toISOString(),
+        mpesa: { ...previous.mpesa, responseSubmitted: false, reviewerDecision: "PENDING" },
+        vehicle: { ...previous.vehicle, responseSubmitted: false, reviewerDecision: "PENDING" },
+        events: [...(previous.events || []), event]
+      };
+    });
+  };
 
   // Immutable receipt view model once results exist
   const receipt = useMemo(() => {
@@ -449,10 +513,11 @@ export default function PresentationV3({
     liveIncomeSnapshot.canPopulatePrototypeEarnedIncomeBase === false ||
     liveIncomeSnapshot.calculationStatus?.startsWith("BLOCKED_") ||
     isCustomWithoutDirect ||
-    !inputValidation.isValid;
+    !inputValidation.isValid ||
+    !verificationReadiness.isReady;
 
   const handleConfirmAndCalculate = () => {
-    if (isBlockedReview || classifying) return;
+    if (isBlockedReview || !verificationReadiness.isReady || classifying) return;
     setHasAcknowledgedDemo(true);
     onRunCalculation(() => {
       navigate("logic");
@@ -626,7 +691,7 @@ export default function PresentationV3({
     <div className="v3-gate-card">
       <div className="v3-slide-eyebrow">Confirmation required before computation</div>
       <h2 className="v3-slide-subtitle">
-        Confirm the household declaration on Slide 08 before viewing {screenTitle.toLowerCase()}.
+        Confirm the household declaration on Slide 09 after completing verification on Slide 08 before viewing {screenTitle.toLowerCase()}.
       </h2>
       <p className="v3-slide-copy" style={{ fontSize: 16 }}>
         Nothing is computed until the room reviews the entered household profile, living context,
@@ -635,7 +700,7 @@ export default function PresentationV3({
       </p>
       <div className="v3-slide-actions">
         <button type="button" className="v3-btn" onClick={() => navigate("review")}>
-          Go to Review declaration (08)
+          Go to Review declaration (09)
         </button>
         {!isBlockedReview && (
           <button
@@ -2200,21 +2265,46 @@ export default function PresentationV3({
               <button type="button" className="v3-btn" onClick={() => navigate("income")}>
                 ← Earned income
               </button>
-              <button type="button" className="v3-btn primary" onClick={() => navigate("review")}>
-                Review declaration →
+              <button type="button" className="v3-btn primary" onClick={() => navigate("verification")}>
+                Verify declaration →
               </button>
             </div>
           </div>
         )}
 
         {/* ════════════════════════════════════════════════════════════════
-            SLIDE 08 · REVIEW DECLARATION
+            SLIDE 08 · DECLARATION VERIFICATION
+           ════════════════════════════════════════════════════════════════ */}
+        {screen === "verification" && (
+          <div className="v3-slide-body">
+            <div className="v3-slide-header">
+              <div>
+                <div className="v3-slide-eyebrow">08 / Declaration verification &amp; reconciliation</div>
+                <h1 className="v3-slide-title">Verify the declaration before assessment.</h1>
+              </div>
+            </div>
+            <DeclarationVerificationPanel
+              inputs={inputs}
+              activeScenario={activeScenario}
+              currentSnapshot={currentDeclarationSnapshot}
+              verificationState={verificationState}
+              onVerificationStateChange={setVerificationState}
+              onSubmitDeclaration={handleSubmitDeclarationVersion}
+              onRunChecks={handleRunDeclarationChecks}
+              onBack={() => navigate("other")}
+              onContinue={() => navigate("review")}
+            />
+          </div>
+        )}
+
+        {/* ════════════════════════════════════════════════════════════════
+            SLIDE 09 · REVIEW DECLARATION
            ════════════════════════════════════════════════════════════════ */}
         {screen === "review" && (
           <div className="v3-slide-body">
             <div className="v3-slide-header">
               <div>
-                <div className="v3-slide-eyebrow">08 / Declaration review &amp; confirmation</div>
+                <div className="v3-slide-eyebrow">09 / Declaration review &amp; confirmation</div>
                 <h1 className="v3-slide-title">Confirm the declaration before calculating.</h1>
               </div>
               <span
@@ -2228,6 +2318,12 @@ export default function PresentationV3({
                     : "Review required — calculation blocked"
                   : "Ready for confirmation"}
               </span>
+            </div>
+
+            <div className="v3-alert-box" style={{ marginBottom: 18 }}>
+              <strong>Declaration verification: {verificationReadiness.status.replaceAll("_", " ")}</strong>
+              <p>{verificationReadiness.reason}</p>
+              <button type="button" className="v3-text-link" onClick={() => navigate("verification")}>Open declaration verification (08) ↗</button>
             </div>
 
             <div className="v3-review-board">
@@ -2365,16 +2461,16 @@ export default function PresentationV3({
             </div>
 
             <div className="v3-slide-actions">
-              <button type="button" className="v3-btn" onClick={() => navigate("other")}>
-                ← Other money
+              <button type="button" className="v3-btn" onClick={() => navigate("verification")}>
+                ← Declaration verification
               </button>
               <button
                 type="button"
                 className="v3-btn primary"
-                disabled={classifying || isBlockedReview}
+                disabled={classifying || isBlockedReview || !verificationReadiness.isReady}
                 onClick={handleConfirmAndCalculate}
               >
-                {classifying ? "Running calculation engine..." : "Confirm & calculate contribution →"}
+                {classifying ? "Running calculation engine..." : !verificationReadiness.isReady ? "Verification required before calculation" : "Confirm & calculate contribution →"}
               </button>
             </div>
           </div>
