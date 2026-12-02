@@ -16,6 +16,7 @@ export function createInitialDeclarationVerificationState() {
   return {
     noticeAcknowledged: false,
     submittedDeclaration: null,
+    declarationVersions: [],
     verificationRunAt: null,
     checks: null,
     mpesa: {
