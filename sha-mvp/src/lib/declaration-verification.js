@@ -97,12 +97,30 @@ export function createDeclarationSnapshot({
       label: String(source?.label || ""),
       sourceType: String(source?.sourceType || ""),
       amountReceivedKsh: cleanNumber(source?.amountReceivedKsh),
-      monthsObserved: cleanNumber(source?.monthsObserved)
+      monthsObserved: cleanNumber(source?.monthsObserved),
+      observationStartDate: String(source?.observationStartDate || ""),
+      observationEndDate: String(source?.observationEndDate || ""),
+      openingStockKsh: source?.openingStockKsh == null ? null : cleanNumber(source.openingStockKsh),
+      closingStockKsh: source?.closingStockKsh == null ? null : cleanNumber(source.closingStockKsh),
+      expenses: Array.isArray(source?.expenses) ? source.expenses.map((expense) => ({
+        category: String(expense?.category || ""),
+        amountKsh: cleanNumber(expense?.amountKsh),
+        description: String(expense?.description || "")
+      })) : []
     })) : [],
     declaredAssetCodes: assetCodes,
     landAcreage: cleanNumber(input.landAcreage),
+    landParcels: Array.isArray(input.landParcels) ? input.landParcels.map((parcel) => safeCopy(parcel)) : [],
+    rentalProperties: Array.isArray(input.rentalProperties) ? input.rentalProperties.map((property) => safeCopy(property)) : [],
+    livestockCount: cleanNumber(input.livestockCount),
+    saccoShareCapitalKsh: cleanNumber(input.saccoShareCapital),
     monthlyMpesaActivityKsh: cleanNumber(input.grossMpesaMonthly),
-    retainedBalanceKsh: cleanNumber(input.avgRetainedBalance)
+    retainedBalanceKsh: cleanNumber(input.avgRetainedBalance),
+    diasporaRemittancesKsh: cleanNumber(input.diasporaRemittances),
+    fulizaDefaultsKsh: cleanNumber(input.fulizaDefaults),
+    hasSaccoAccount: Boolean(input.hasSaccoAccount),
+    isGroupTreasurer: Boolean(input.isGroupTreasurer),
+    isSeasonalWorker: Boolean(input.isSeasonalWorker)
   };
 
   return {
