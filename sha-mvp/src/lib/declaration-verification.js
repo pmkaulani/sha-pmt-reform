@@ -193,7 +193,10 @@ export function buildDemoVerificationChecks(declarationSnapshot) {
       status: "MATCHED",
       token: "DEMO-ID-0421",
       source: "National identity register (simulated)",
-      detail: "The synthetic identity token matches the submitted household-head record. No real national ID number or biometric is used."
+      declaredHouseholdMembers: cleanNumber(data.householdSize),
+      linkedHouseholdMembers: cleanNumber(data.householdSize),
+      householdLinkageStatus: "SIMULATED_MATCH",
+      detail: "The synthetic identity token matches the demo household-head record. The fixture also illustrates member-count linkage only; it does not independently verify each dependant or relationship. No real national ID number or biometric is used."
     },
     mpesa: {
       status: "RECONCILIATION_REQUIRED",
