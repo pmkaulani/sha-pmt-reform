@@ -53,6 +53,40 @@ function runWanjiruAssessment(adminParams = { enableExperimentalPolicyAdjustment
   };
 }
 
+test("Presentation v3: Slide 06 separates reported inputs from its calculated income report, Slide 07 is a declaration form, and the statement uses readable system fonts", () => {
+  const presentationSource = fs.readFileSync(
+    path.resolve(__dirname, "../src/presentation/PresentationV3.jsx"),
+    "utf8"
+  );
+  const presentationCss = fs.readFileSync(
+    path.resolve(__dirname, "../src/presentation/presentation-v3.css"),
+    "utf8"
+  );
+
+  assert.match(presentationSource, /v3-income-report/);
+  assert.match(presentationSource, /Average net earned income per month/);
+  assert.match(presentationSource, /Opening and closing stock are inventory balances/);
+  assert.match(presentationSource, /Report the household's actual figures/);
+  assert.match(presentationSource, /v3-income-field/);
+  assert.match(presentationSource, /v3-income-expense-row/);
+  assert.doesNotMatch(presentationSource, /className="v3-ledger"/);
+  assert.match(presentationCss, /\.v3-income-field input,/);
+  assert.match(presentationSource, /v3-other-form/);
+  assert.match(presentationSource, /aria-label="Household registration and assessment form"/);
+  assert.ok(presentationSource.includes('className="v3-form-sheet v3-household-form"'));
+  assert.match(presentationSource, /screen === "complaint"/);
+  assert.match(presentationSource, /handleComplaintSubmit/);
+  assert.match(presentationSource, /setComplaintSubmission/);
+  assert.match(presentationSource, /DEMO-CR-/);
+  assert.ok(presentationCss.includes(".v3-citizen-complaint-cta"));
+  assert.ok(presentationCss.includes(".v3-complaint-field textarea"));
+  assert.match(presentationSource, /M-PESA transaction activity/);
+  assert.match(presentationSource, /Total received in period/);
+  assert.match(presentationCss, /--font-body:\s*Arial, Helvetica, sans-serif/);
+  assert.match(presentationCss, /--font-display:\s*"Times New Roman", Times, serif/);
+  assert.match(presentationCss, /\.v3-statement-table\s*\{[\s\S]*?font:\s*15px\/1\.4 "Times New Roman"/);
+});
+
 test("Presentation v3: App initializes experimental policy adjustments as false", () => {
   const appSource = fs.readFileSync(path.resolve(__dirname, "../src/App.jsx"), "utf8");
   assert.match(appSource, /enableExperimentalPolicyAdjustments:\s*false/);

@@ -137,11 +137,6 @@ function centred(v) {
   return " ".repeat(left) + s;
 }
 
-function formatTodayLabel(dateStr) {
-  if (dateStr && dateStr !== "23 Nov 2026") return dateStr;
-  return "28 November 2026";
-}
-
 /**
  * Generates the exact 100-column monospaced statement bound to the live
  * calculation snapshot and receipt view model.
@@ -181,8 +176,9 @@ export function formatV3TextStatement(results, receipt) {
       : `${obsStart} – ${obsEnd}`;
 
   const ref = receipt.reference || "DEMO-WANJIRU-RETAIL-001";
-  const dateLabel = formatTodayLabel(receipt.date);
+  const dateLabel = receipt.date || "Not recorded";
   const modelVersion = receipt.model?.version || "declared-income-agi-v1.1";
+  const ledgerVersion = receipt.model?.ledgerVersion || null;
 
   const monthlyContrib = receipt.contribution.finalMonthlyEquivalent;
   const annualContrib = receipt.contribution.illustrativeAnnualEquivalent;
@@ -201,12 +197,13 @@ export function formatV3TextStatement(results, receipt) {
     RULE,
     centred("INDEPENDENT SHA RESEARCH EVALUATION — SYNTHETIC DEMONSTRATION"),
     centred("TAARIFA YA MICHANGO YA MWANACHAMA"),
-    centred("ITEMISED MEMBER CONTRIBUTION STATEMENT · DECLARED-INCOME AGI v1.1"),
+    centred(`ITEMISED MEMBER CONTRIBUTION STATEMENT · ${String(modelVersion).toUpperCase()}`),
     RULE,
     padRight(`Session Reference: ${ref}`, 63) + `Assessment Date: ${dateLabel}`,
     padRight(`Member Profile:    ${profileDesc}`, 63) + `County: ${county}`,
     padRight(`Household Size:    ${size}`, 63) + `Household Head: ${headText}`,
-    padRight(`Observation Period: ${obsPeriodText}`, 63) + `Model: ${modelVersion}`,
+    padRight(`Observation Period: ${obsPeriodText}`, 63) +
+      `Model: ${modelVersion}${ledgerVersion ? ` (${ledgerVersion})` : ""}`,
     `Policy Configuration: ${
       experimentalEnabled
         ? "Experimental household deductions ENABLED (illustrative research scenario)"
@@ -246,10 +243,7 @@ export function formatV3TextStatement(results, receipt) {
         line.closingStockKsh !== null ||
         (line.stockPurchasesKsh || 0) > 0 ||
         (line.costOfGoodsSoldKsh || 0) > 0;
-      const descTitle =
-        receipt.incomeLines.length === 1 && line.sourceType === "SELF_EMPLOYMENT"
-          ? "Retail market business receipts"
-          : `${line.label || "Earned income source"} (${months} mo)`;
+      const descTitle = `${line.label || "Earned income source"} — gross receipts (${months} mo)`;
 
       lines.push(tableRow(descTitle, formatKsh(gross / months), formatKsh(gross)));
 
@@ -298,7 +292,7 @@ export function formatV3TextStatement(results, receipt) {
   } else {
     lines.push(
       tableRow(
-        "Direct monthly baseline (DEMO ONLY)",
+        "Direct monthly baseline (profile-only demo; no itemised ledger)",
         formatKsh(receipt.monthlyNetIncomeKsh),
         formatKsh(receipt.annualIncomeBaseKsh)
       )
@@ -503,12 +497,24 @@ export function formatV3TextStatement(results, receipt) {
   lines.push("Income declaration: Member-reported synthetic data");
   lines.push(
     `Observation window: ${
-      receipt.status === "BLOCKED_EXTENDED_OBSERVATION_PERIOD" || receipt.status === "BLOCKED_SHORT_WINDOW_REVIEW"
-        ? `${receipt.status} · REVIEW REQUIRED`
-        : "12 completed months · PASSED"
+      d.hasNoEarnedIncome
+        ? "Explicit zero earned income · PASSED"
+        : receipt.incomeLines.length === 0
+          ? "Profile-only demonstration baseline (no itemised ledger window)"
+          : receipt.status === "BLOCKED_EXTENDED_OBSERVATION_PERIOD" || receipt.status === "BLOCKED_SHORT_WINDOW_REVIEW"
+            ? `${receipt.status} · REVIEW REQUIRED`
+            : "12 completed months · PASSED"
     }`
   );
-  lines.push(`Inventory accounting: ${receipt.hasInventoryReview ? "REVIEW REQUIRED" : "Resolved · PASSED"}`);
+  lines.push(
+    `Inventory accounting: ${
+      receipt.hasInventoryReview
+        ? "REVIEW REQUIRED"
+        : firstStockLine
+          ? "Resolved · PASSED"
+          : "Not applicable (no inventory/resale stock reported)"
+    }`
+  );
   lines.push(
     `Duplicate / overlap checks: ${
       receipt.duplicateRelationships?.length > 0
@@ -533,9 +539,10 @@ export function formatV3TextStatement(results, receipt) {
   lines.push(DASH);
   lines.push(kvLine("Calculated monthly contribution:", formatKsh(c.finalMonthlyEquivalent)));
   lines.push("Payment initiated: NO");
-  lines.push(kvLine("Actual amount paid:", "KSh 0.00"));
+  lines.push(kvLine("Payment remitted in this prototype:", "KSh 0.00"));
   lines.push("M-PESA confirmation: Not available");
   lines.push("Transaction reference: Not generated");
+  lines.push("Payment status: NOT INITIATED");
 
   // Legal Notice
   lines.push("");

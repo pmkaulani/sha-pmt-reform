@@ -195,15 +195,15 @@ export function recalculateCorrectedSource({
   if (monthlyDifference === 0) {
     if (floorStillApplied) {
       explanationText =
-        "Even after correcting the source amount, the calculated 2.75% contribution remains below the statutory minimum floor of KSh 300/month (Regulation 17(2)). The payable amount therefore remains KSh 300/month.";
+        "Even after correcting the source amount, the calculated 2.75% contribution remains below the statutory minimum floor of KSh 300/month (Regulation 18(2)). The payable amount therefore remains KSh 300/month.";
     } else {
       explanationText =
         "The corrected amount produced identical net monthly earnings after accounting for expenses and observation periods.";
     }
   } else if (monthlyDifference < 0) {
-    explanationText = `Reducing the reported source amount lowered the household's annual Adjusted Gross Income from KSh ${originalAGI.toLocaleString()} to KSh ${revisedAGI.toLocaleString()}, reducing the calculated monthly contribution by KSh ${Math.abs(monthlyDifference).toLocaleString()} (from KSh ${originalMonthly.toLocaleString()} to KSh ${revisedMonthly.toLocaleString()}).${floorStillApplied ? " The Regulation 17(2) statutory minimum floor of KSh 300/month was applied." : ""}`;
+    explanationText = `Reducing the reported source amount lowered the household's annual Adjusted Gross Income from KSh ${originalAGI.toLocaleString()} to KSh ${revisedAGI.toLocaleString()}, reducing the calculated monthly contribution by KSh ${Math.abs(monthlyDifference).toLocaleString()} (from KSh ${originalMonthly.toLocaleString()} to KSh ${revisedMonthly.toLocaleString()}).${floorStillApplied ? " The Regulation 18(2) statutory minimum floor of KSh 300/month was applied." : ""}`;
   } else {
-    explanationText = `Increasing the reported source amount increased the household's annual Adjusted Gross Income from KSh ${originalAGI.toLocaleString()} to KSh ${revisedAGI.toLocaleString()}, increasing the calculated monthly contribution by KSh ${monthlyDifference.toLocaleString()} (from KSh ${originalMonthly.toLocaleString()} to KSh ${revisedMonthly.toLocaleString()}).${floorStillApplied ? " The Regulation 17(2) statutory minimum floor of KSh 300/month still applies." : ""}`;
+    explanationText = `Increasing the reported source amount increased the household's annual Adjusted Gross Income from KSh ${originalAGI.toLocaleString()} to KSh ${revisedAGI.toLocaleString()}, increasing the calculated monthly contribution by KSh ${monthlyDifference.toLocaleString()} (from KSh ${originalMonthly.toLocaleString()} to KSh ${revisedMonthly.toLocaleString()}).${floorStillApplied ? " The Regulation 18(2) statutory minimum floor of KSh 300/month still applies." : ""}`;
   }
 
   // Construct a full results object for the revised state

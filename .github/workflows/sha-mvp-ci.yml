@@ -5,6 +5,7 @@ on:
     branches:
       - feat/sha-meeting-readiness-challenge-draft
       - recovery/restore-original-agi-v2.1
+      - fix/final-demo-and-integrity
   push:
     branches:
       - recovery/restore-original-agi-v2.1

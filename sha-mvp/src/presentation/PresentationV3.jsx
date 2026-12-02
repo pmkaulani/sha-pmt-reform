@@ -1,18 +1,24 @@
+/**
+ * PresentationV3.jsx
+ * 11-Slide Interactive Research Presentation Deck + Appendix A1
+ * Layered directly over shared App state and the live calculation engine.
+ */
 import React, { useMemo, useState, useEffect, useRef } from "react";
 import "./presentation-v3.css";
+import ContributionStatementDocument from "./ContributionStatementDocument.jsx";
 import {
   calculateHouseholdIncome,
+  calculateMonthsFromDates,
   createZeroEarnedIncomeAssessment,
   INCOME_SOURCE_RULES,
-  calculateMonthsFromDates,
+  OPERATING_EXPENSE_CATEGORIES,
   resolveEffectiveIncomeSources,
   DEFAULT_COMMON_ASSESSMENT_PERIOD
 } from "../lib/household-income.js";
 import {
   EARNED_SOURCE_TYPES,
   OTHER_MONEY_SOURCE_TYPES,
-  getIncomeSourceUiRules,
-  buildAssessmentReview
+  getIncomeSourceUiRules
 } from "../lib/assessment-flow.js";
 import { validateAssessmentInputs } from "../lib/AlgorithmSimulation.js";
 import { buildReceiptViewModel } from "./receipt-view-model.js";
@@ -27,20 +33,17 @@ import {
   formatKsh,
   formatV3TextStatement
 } from "./v3-statement-formatter.js";
+import DeckShell from "./DeckShell.jsx";
+import SlideOverview from "./SlideOverview.jsx";
+import PresenterNotes from "./PresenterNotes.jsx";
+import {
+  SCENARIO_LEDGER_SEEDS,
+  getPresentationScenarioMeta
+} from "./scenario-ledgers.js";
 
-const SCREENS = [
-  { id: "intro", num: "00", label: "Overview", group: "journey" },
-  { id: "household", num: "01", label: "Household profile", group: "journey" },
-  { id: "income", num: "02", label: "Earned income", group: "journey" },
-  { id: "other", num: "03", label: "Other money", group: "journey" },
-  { id: "review", num: "04", label: "Review declaration", group: "journey" },
-  { id: "logic", num: "05", label: "Calculation path", group: "explain" },
-  { id: "methods", num: "06", label: "Method comparison", group: "explain" },
-  { id: "receipt", num: "07", label: "Itemised statement", group: "explain" },
-  { id: "correction", num: "08", label: "Correction history", group: "explain" }
-];
-
-const EXTRA_ASSETS = [
+const ALL_ASSET_OPTIONS = [
+  ["RADIO", "Radio"],
+  ["SMARTPHONE", "Smartphone"],
   ["TV", "TV"],
   ["FRIDGE", "Fridge"],
   ["COMPUTER", "Computer"],
@@ -48,6 +51,27 @@ const EXTRA_ASSETS = [
   ["MOTORCYCLE", "Motorcycle"],
   ["CAR", "Car"],
   ["BICYCLE", "Bicycle"]
+];
+
+const OPERATING_EXPENSE_OPTIONS = Object.entries(OPERATING_EXPENSE_CATEGORIES)
+  .filter(([category]) => category !== "STOCK_PURCHASES")
+  .reduce((options, [value, item]) => {
+    if (!options.some((option) => option.label === item.label)) {
+      options.push({ value, label: item.label });
+    }
+    return options;
+  }, []);
+
+const COMPLAINT_ISSUE_OPTIONS = [
+  { value: "HOUSEHOLD_DETAILS", label: "Household particulars are incorrect" },
+  { value: "HOUSEHOLD_SIZE", label: "Household size or dependants are incorrect" },
+  { value: "GROSS_INCOME", label: "Income, sales or receipts are incorrect" },
+  { value: "BUSINESS_COSTS", label: "Business costs or stock figures are incorrect" },
+  { value: "OTHER_MONEY", label: "Other money was classified incorrectly" },
+  { value: "AGI_ADJUSTMENT", label: "An income adjustment or AGI item is incorrect" },
+  { value: "CONTRIBUTION", label: "The contribution amount or minimum is incorrect" },
+  { value: "PAYMENT_STATUS", label: "The payment status is incorrect" },
+  { value: "OTHER", label: "Another item on the statement is incorrect" }
 ];
 
 function moneyNum(val) {
@@ -62,13 +86,42 @@ function getStockPurchases(src) {
     .reduce((s, e) => s + (Number(e.amountKsh) || 0), 0);
 }
 
-function getOtherOperatingCosts(src) {
-  if (Array.isArray(src?.expenses) && src.expenses.length > 0) {
-    return src.expenses
-      .filter((e) => e.category !== "STOCK_PURCHASES")
-      .reduce((s, e) => s + (Number(e.amountKsh) || 0), 0);
-  }
-  return Number(src?.directCostsKsh) || 0;
+function getIncomeObservationPeriod(src) {
+  const months = Math.max(1, Math.min(12, Number(src?.monthsObserved) || 12));
+  const endDate = src?.observationEndDate || DEFAULT_COMMON_ASSESSMENT_PERIOD.endDate;
+  const [year, month] = String(endDate).split("-").map(Number);
+  const start = new Date(Date.UTC(year, month - 1 - (months - 1), 1));
+  const fallbackStartDate = [
+    start.getUTCFullYear(),
+    String(start.getUTCMonth() + 1).padStart(2, "0"),
+    "01"
+  ].join("-");
+  const startDate = src?.observationStartDate || fallbackStartDate;
+
+  return {
+    startDate,
+    endDate,
+    months: calculateMonthsFromDates(startDate, endDate) || months
+  };
+}
+
+function hasInventoryLedger(src) {
+  if (!src) return false;
+  const hasStockPurchase =
+    Array.isArray(src.expenses) && src.expenses.some((e) => e.category === "STOCK_PURCHASES");
+  const hasStockField =
+    (src.openingStockKsh !== undefined && src.openingStockKsh !== null) ||
+    (src.closingStockKsh !== undefined && src.closingStockKsh !== null);
+  return hasStockPurchase || hasStockField;
+}
+
+function demoTypeBadgeLabel(meta) {
+  if (!meta) return "Synthetic";
+  if (meta.isSalariedControl) return "Salaried control";
+  if (meta.demoType === "structured-ledger") return "Structured ledger";
+  if (meta.demoType === "explicit-zero") return "Explicit zero income";
+  if (meta.demoType === "profile-only") return "Profile-only example";
+  return "Manual entry";
 }
 
 export default function PresentationV3({
@@ -78,7 +131,6 @@ export default function PresentationV3({
   addListItem,
   updListItem,
   removeListItem,
-  setInputs,
   activeScenario,
   scenarios,
   loadScenario,
@@ -89,30 +141,62 @@ export default function PresentationV3({
   onRunCalculation,
   classifying,
   formError,
-  setFormError,
   setHasAcknowledgedDemo,
   onSwitchToWorkspace,
   counties = []
 }) {
   const [screen, setScreen] = useState("intro");
-  const [statementTableView, setStatementTableView] = useState(false);
+  const [statementTableView, setStatementTableView] = useState(true);
   const [copiedStatement, setCopiedStatement] = useState(false);
+  const [showFullStatement, setShowFullStatement] = useState(false);
+  const [showAssetsEditor, setShowAssetsEditor] = useState(false);
 
-  // Correction screen state (Screen 08)
+  // Presenter overlay state
+  const [showDeckNotes, setShowDeckNotes] = useState(false);
+  const [showDeckOverview, setShowDeckOverview] = useState(false);
+
+  // Appendix A1 correction state
   const [selectedCorrectionSourceId, setSelectedCorrectionSourceId] = useState("");
   const [correctedGrossInput, setCorrectedGrossInput] = useState("");
   const [correctedCostsInput, setCorrectedCostsInput] = useState("");
-  const [correctionReason, setCorrectionReason] = useState("A duplicated entry was found in the sales notebook.");
-  const [correctionEvidenceRef, setCorrectionEvidenceRef] = useState("Sales ledger / notebook reference");
+  const [correctionReason, setCorrectionReason] = useState(
+    "A duplicated entry was found in the sales notebook."
+  );
+  const [correctionEvidenceRef, setCorrectionEvidenceRef] = useState(
+    "Sales ledger / notebook reference"
+  );
   const [showCorrectedStatement, setShowCorrectedStatement] = useState(false);
   const correctedStatementRef = useRef(null);
 
+  // Citizen complaint / correction request demonstration (local to this presentation session).
+  const [complaintCategory, setComplaintCategory] = useState("");
+  const [complaintEntry, setComplaintEntry] = useState("");
+  const [complaintCurrentValue, setComplaintCurrentValue] = useState("");
+  const [complaintCorrectValue, setComplaintCorrectValue] = useState("");
+  const [complaintComment, setComplaintComment] = useState("");
+  const [complaintEvidenceRef, setComplaintEvidenceRef] = useState("");
+  const [complaintError, setComplaintError] = useState("");
+  const [complaintSubmission, setComplaintSubmission] = useState(null);
+
+  const resetComplaintForm = () => {
+    setComplaintCategory("");
+    setComplaintEntry("");
+    setComplaintCurrentValue("");
+    setComplaintCorrectValue("");
+    setComplaintComment("");
+    setComplaintEvidenceRef("");
+    setComplaintError("");
+    setComplaintSubmission(null);
+  };
+
   const navigate = (id) => {
     setScreen(id);
-    if (typeof window !== "undefined") {
-      window.scrollTo({ top: 0, behavior: "smooth" });
-    }
   };
+
+  const scenarioMeta = useMemo(
+    () => getPresentationScenarioMeta(activeScenario),
+    [activeScenario]
+  );
 
   const allSources = Array.isArray(inputs.incomeSources) ? inputs.incomeSources : [];
   const effectiveSources = useMemo(
@@ -144,7 +228,7 @@ export default function PresentationV3({
 
   const hasStructuredSources = effectiveSources.length > 0;
 
-  // Live household income ledger calculation (does not trigger full assessment until confirmed)
+  // Live household income ledger preview (calculation engine runs only after Review confirmation)
   const liveIncomeSnapshot = useMemo(() => {
     if (hasStructuredSources) {
       return calculateHouseholdIncome(effectiveSources, DEFAULT_COMMON_ASSESSMENT_PERIOD);
@@ -155,7 +239,7 @@ export default function PresentationV3({
     const monthly = Number(inputs.monthlyNetEarnedIncome || 0);
     return {
       isValid: true,
-      calculationStatus: "CALCULATED_STANDARD",
+      calculationStatus: "PROFILE_ONLY_BASELINE",
       canPopulatePrototypeEarnedIncomeBase: true,
       monthlyEarnedNetKsh: monthly,
       reviewOnlyMonthlyEarnedNetKsh: monthly,
@@ -165,7 +249,8 @@ export default function PresentationV3({
       reviewFlags: [
         {
           code: "DIRECT_ENTRY_DEMO_BASELINE",
-          message: "Direct monthly net income baseline entered without structured ledger decomposition (DEMO ONLY)."
+          message:
+            "Profile-only synthetic baseline: monthly net figure without an authored trade or expense ledger."
         }
       ],
       duplicateRelationships: [],
@@ -174,20 +259,10 @@ export default function PresentationV3({
       monthlyFiduciaryFlowsKsh: 0,
       requiresManualReview: false,
       requiresPolicyDecision: false,
-      assessmentInputMode: "DIRECT_ENTRY_DEMO_ONLY",
-      calculationVersion: "direct-entry-baseline-v1.1"
+      assessmentInputMode: "PROFILE_ONLY_DEMO",
+      calculationVersion: "household-income-ledger-v1.2"
     };
   }, [hasStructuredSources, effectiveSources, inputs.hasNoEarnedIncome, inputs.monthlyNetEarnedIncome]);
-
-  const reviewData = useMemo(
-    () =>
-      buildAssessmentReview({
-        inputs,
-        incomeAssessmentSnapshot: liveIncomeSnapshot,
-        incomeSources: effectiveSources
-      }),
-    [inputs, liveIncomeSnapshot, effectiveSources]
-  );
 
   const inputValidation = useMemo(() => {
     const previewInputs = {
@@ -201,23 +276,43 @@ export default function PresentationV3({
     return validateAssessmentInputs(previewInputs);
   }, [inputs, hasStructuredSources, liveIncomeSnapshot]);
 
-  // Live preview figures for Screen 00 & Screen 02 even when review flags exist
-  const earnedLinesLive = (liveIncomeSnapshot.lines || []).filter((l) => l.bucket === "EARNED" && l.isActive !== false);
-  const liveGrossAnnual = earnedLinesLive.length > 0
-    ? earnedLinesLive.reduce((s, l) => s + (l.totalReceivedKsh || 0), 0)
-    : inputs.hasNoEarnedIncome
-      ? 0
-      : (Number(inputs.monthlyGrossIncome || inputs.monthlyNetEarnedIncome || 0) * 12);
-  const liveCostsAnnual = earnedLinesLive.length > 0
-    ? earnedLinesLive.reduce((s, l) => s + (l.totalReportedCostsKsh || 0), 0)
-    : 0;
-  const liveNetAnnual = earnedLinesLive.length > 0
-    ? earnedLinesLive.reduce((s, l) => s + (l.reportedNetKsh || 0), 0)
-    : inputs.hasNoEarnedIncome
-      ? 0
-      : (Number(inputs.monthlyNetEarnedIncome || 0) * 12);
+  const earnedLinesLive = (liveIncomeSnapshot.lines || []).filter(
+    (l) => l.bucket === "EARNED" && l.isActive !== false
+  );
+  const isProfileOnlyScenario =
+    !inputs.hasNoEarnedIncome &&
+    earnedEntries.length === 0 &&
+    activeScenario !== "Custom" &&
+    scenarioMeta.demoType === "profile-only";
 
-  // Build live receipt view model when confirmed results exist
+  const liveGrossAnnual =
+    earnedLinesLive.length > 0
+      ? earnedLinesLive.reduce((s, l) => s + (l.totalReceivedKsh || 0), 0)
+      : inputs.hasNoEarnedIncome
+        ? 0
+        : isProfileOnlyScenario
+          ? null
+          : Number(inputs.monthlyNetEarnedIncome || 0) * 12;
+
+  const liveCostsAnnual =
+    earnedLinesLive.length > 0
+      ? earnedLinesLive.reduce((s, l) => s + (l.totalReportedCostsKsh || 0), 0)
+      : inputs.hasNoEarnedIncome
+        ? 0
+        : null;
+
+  const hasInventoryReview = (liveIncomeSnapshot.reviewFlags || []).some(
+    (flag) => flag.code === "INVENTORY_RECONCILIATION_REQUIRED"
+  );
+
+  const liveNetAnnual =
+    earnedLinesLive.length > 0
+      ? earnedLinesLive.reduce((s, l) => s + (l.reportedNetKsh || 0), 0)
+      : inputs.hasNoEarnedIncome
+        ? 0
+        : Number(inputs.monthlyNetEarnedIncome || 0) * 12;
+
+  // Immutable receipt view model once results exist
   const receipt = useMemo(() => {
     if (!results?.next) return null;
     try {
@@ -232,7 +327,17 @@ export default function PresentationV3({
     return formatV3TextStatement(results, receipt);
   }, [results, receipt]);
 
-  // Initialize correction inputs whenever confirmed results update
+  useEffect(() => {
+    setShowFullStatement(false);
+    setShowAssetsEditor(false);
+    resetComplaintForm();
+  }, [activeScenario]);
+
+  useEffect(() => {
+    resetComplaintForm();
+  }, [results]);
+
+  // Reset Appendix A1 correction defaults when results update
   useEffect(() => {
     if (!receipt) {
       setSelectedCorrectionSourceId("");
@@ -244,9 +349,10 @@ export default function PresentationV3({
     const primary = receipt.incomeLines?.[0];
     if (primary) {
       setSelectedCorrectionSourceId(String(primary.sourceId));
-      const suggestedGross = primary.grossReceivedKsh >= 540000
-        ? primary.grossReceivedKsh - 20000
-        : primary.grossReceivedKsh;
+      const suggestedGross =
+        primary.grossReceivedKsh >= 540000
+          ? primary.grossReceivedKsh - 20000
+          : primary.grossReceivedKsh;
       setCorrectedGrossInput(String(suggestedGross));
       setCorrectedCostsInput(String(primary.costsKsh ?? 0));
     } else {
@@ -257,12 +363,14 @@ export default function PresentationV3({
     setShowCorrectedStatement(false);
   }, [results, receipt]);
 
-  // Live correction calculation via real recalculateCorrectedSource engine
+  // Live Appendix A1 correction via immutable cloned snapshot
   const correctionPreview = useMemo(() => {
     if (!results?.next || !receipt || !selectedCorrectionSourceId) {
       return { error: null, output: null };
     }
-    const selectedLine = receipt.incomeLines.find((l) => String(l.sourceId) === String(selectedCorrectionSourceId));
+    const selectedLine = receipt.incomeLines.find(
+      (l) => String(l.sourceId) === String(selectedCorrectionSourceId)
+    );
     if (!selectedLine) return { error: null, output: null };
 
     const grossTrimmed = String(correctedGrossInput ?? "").trim();
@@ -271,7 +379,10 @@ export default function PresentationV3({
     const costsModified = costsTrimmed !== "" && Number(costsTrimmed) !== origCostsNum;
 
     if (grossTrimmed === "" && !costsModified) {
-      return { error: "Enter a corrected gross receipts or operating costs figure.", output: null };
+      return {
+        error: "Enter a corrected gross receipts or operating costs figure.",
+        output: null
+      };
     }
 
     try {
@@ -288,7 +399,15 @@ export default function PresentationV3({
     } catch (err) {
       return { error: err.message, output: null };
     }
-  }, [results, receipt, selectedCorrectionSourceId, correctedGrossInput, correctedCostsInput, correctionReason, adminParams]);
+  }, [
+    results,
+    receipt,
+    selectedCorrectionSourceId,
+    correctedGrossInput,
+    correctedCostsInput,
+    correctionReason,
+    adminParams
+  ]);
 
   const correctedReceipt = useMemo(() => {
     if (!correctionPreview.output?.revisedResults) return null;
@@ -304,17 +423,19 @@ export default function PresentationV3({
     return formatV3TextStatement(correctionPreview.output.revisedResults, correctedReceipt);
   }, [correctionPreview, correctedReceipt]);
 
-  // Helper labels
+  // Display labels
   const headName =
     inputs.householdHead?.trim() ||
-    (activeScenario && activeScenario !== "Custom" ? activeScenario.split("—")[0].trim() : "Household");
-  const countyDisplay = inputs.county || "Nakuru";
+    (activeScenario && activeScenario !== "Custom"
+      ? scenarioMeta.displayLabel.split("—")[0].trim()
+      : "Household");
+  const countyDisplay = inputs.county || "Not recorded";
   const genderDisplay =
     inputs.headGender === "FEMALE" || inputs.headGender === "F"
-      ? "female"
+      ? "Female"
       : inputs.headGender === "MALE" || inputs.headGender === "M"
-        ? "male"
-        : "not stated";
+        ? "Male"
+        : "Not stated";
 
   const isCustomWithoutDirect =
     activeScenario === "Custom" &&
@@ -330,35 +451,19 @@ export default function PresentationV3({
     isCustomWithoutDirect ||
     !inputValidation.isValid;
 
-  const currentScreenMeta = SCREENS.find((s) => s.id === screen) || SCREENS[0];
-  const currentIdx = SCREENS.findIndex((s) => s.id === screen);
-
   const handleConfirmAndCalculate = () => {
+    if (isBlockedReview || classifying) return;
     setHasAcknowledgedDemo(true);
     onRunCalculation(() => {
       navigate("logic");
     });
   };
 
-  const handleTopPrint = () => {
-    if (results?.next) {
-      navigate("receipt");
-      setTimeout(() => window.print(), 200);
-      return;
-    }
-    if (!isBlockedReview) {
-      setHasAcknowledgedDemo(true);
-      onRunCalculation(() => {
-        navigate("receipt");
-        setTimeout(() => window.print(), 220);
-      });
-    } else {
-      navigate("review");
-    }
-  };
-
   const handleCopyStatement = async () => {
-    const textToCopy = showCorrectedStatement && correctedStatementText ? correctedStatementText : monospacedStatementText;
+    const textToCopy =
+      screen === "correction" && correctedStatementText
+        ? correctedStatementText
+        : monospacedStatementText;
     if (!textToCopy) return;
     try {
       await navigator.clipboard.writeText(textToCopy);
@@ -369,96 +474,175 @@ export default function PresentationV3({
     }
   };
 
-  // Ledger helper: update stock purchases or other operating costs cleanly on an expense-eligible source
-  const updateLedgerCategoryAmount = (originalIndex, category, newValue) => {
+  const handleComplaintSubmit = (event) => {
+    event.preventDefault();
+    const requiredFields = [
+      complaintCategory,
+      complaintEntry,
+      complaintCurrentValue,
+      complaintCorrectValue,
+      complaintComment
+    ];
+    if (requiredFields.some((value) => !String(value || "").trim())) {
+      setComplaintError("Complete the issue type, statement entry, current value, correct information and explanation before submitting.");
+      return;
+    }
+
+    const issue = COMPLAINT_ISSUE_OPTIONS.find((option) => option.value === complaintCategory);
+    const submittedAt = new Intl.DateTimeFormat("en-KE", {
+      dateStyle: "medium",
+      timeStyle: "short",
+      timeZone: "Africa/Nairobi"
+    }).format(new Date());
+
+    setComplaintSubmission({
+      reference: `DEMO-CR-${Date.now().toString(36).toUpperCase()}`,
+      receiptReference: receipt?.reference || "No statement reference",
+      memberName: receipt?.household?.headName || headName || "Household",
+      issueLabel: issue?.label || "Other statement issue",
+      entry: complaintEntry.trim(),
+      currentValue: complaintCurrentValue.trim(),
+      correctValue: complaintCorrectValue.trim(),
+      comment: complaintComment.trim(),
+      evidenceRef: complaintEvidenceRef.trim(),
+      submittedAt
+    });
+    setComplaintError("");
+  };
+
+  // Ledger helper: update stock purchases OR individual expense rows cleanly
+  const updateStockPurchases = (originalIndex, rawValue) => {
     const src = allSources[originalIndex];
     if (!src) return;
-    const numericVal = newValue === "" ? 0 : Math.max(0, Number(newValue) || 0);
+    const numericVal = rawValue === "" ? "" : Math.max(0, Number(rawValue) || 0);
     const existing = Array.isArray(src.expenses) ? [...src.expenses] : [];
+    const stockIdx = existing.findIndex((e) => e.category === "STOCK_PURCHASES");
 
-    let updatedExpenses;
-    if (category === "STOCK_PURCHASES") {
-      const idx = existing.findIndex((e) => e.category === "STOCK_PURCHASES");
-      if (idx >= 0) {
-        updatedExpenses = existing.map((e, i) => (i === idx ? { ...e, amountKsh: numericVal } : e));
-      } else {
-        updatedExpenses = [
-          { id: `exp-stock-${Date.now()}`, category: "STOCK_PURCHASES", amountKsh: numericVal, description: "Stock purchases" },
-          ...existing
-        ];
-      }
-    } else {
-      // Update single consolidated OTHER_OPERATING entry or replace non-stock entries
-      const stockOnly = existing.filter((e) => e.category === "STOCK_PURCHASES");
-      const nonStock = existing.filter((e) => e.category !== "STOCK_PURCHASES");
-      if (nonStock.length <= 1) {
-        const prev = nonStock[0];
-        updatedExpenses = [
-          ...stockOnly,
-          {
-            id: prev?.id || `exp-ops-${Date.now()}`,
-            category: prev?.category || "OTHER_OPERATING",
-            amountKsh: numericVal,
-            description: prev?.description || "Other operating costs"
-          }
-        ];
-      } else {
-        updatedExpenses = [
-          ...stockOnly,
-          { id: `exp-ops-${Date.now()}`, category: "OTHER_OPERATING", amountKsh: numericVal, description: "Other operating costs" }
-        ];
-      }
-    }
+    const updatedExpenses =
+      stockIdx >= 0
+        ? existing.map((e, i) => (i === stockIdx ? { ...e, amountKsh: numericVal } : e))
+        : [
+            {
+              id: `exp-stock-${src.id || originalIndex}`,
+              category: "STOCK_PURCHASES",
+              amountKsh: numericVal,
+              description: "Stock purchases"
+            },
+            ...existing
+          ];
 
     const totalDirect = updatedExpenses.reduce((sum, e) => sum + (Number(e.amountKsh) || 0), 0);
     updListItem("incomeSources", originalIndex, "expenses", updatedExpenses);
     updListItem("incomeSources", originalIndex, "directCostsKsh", totalDirect);
   };
 
-  const convertDirectPresetToLedger = () => {
-    const monthly = Number(inputs.monthlyNetEarnedIncome || 0);
-    const newSource = {
-      id: `src-converted-${Date.now()}`,
-      sourceType: "SELF_EMPLOYMENT",
-      label: "Declared household earnings",
-      amountReceivedKsh: monthly * 12,
-      directCostsKsh: 0,
-      monthsObserved: 12,
-      observationStartDate: DEFAULT_COMMON_ASSESSMENT_PERIOD.startDate,
-      observationEndDate: DEFAULT_COMMON_ASSESSMENT_PERIOD.endDate,
-      expenses: [],
-      openingStockKsh: 0,
-      closingStockKsh: 0
-    };
-    setInputs((prev) => ({
-      ...prev,
-      incomeSources: [...(prev.incomeSources || []), newSource]
-    }));
-    setFormError(null);
+  const updateExpenseItemAmount = (originalIndex, expenseIndex, rawValue) => {
+    const src = allSources[originalIndex];
+    if (!src) return;
+    const numericVal = rawValue === "" ? "" : Math.max(0, Number(rawValue) || 0);
+    const existing = Array.isArray(src.expenses) ? [...src.expenses] : [];
+    const updatedExpenses = existing.map((e, i) =>
+      i === expenseIndex ? { ...e, amountKsh: numericVal } : e
+    );
+    const totalDirect = updatedExpenses.reduce((sum, e) => sum + (Number(e.amountKsh) || 0), 0);
+    updListItem("incomeSources", originalIndex, "expenses", updatedExpenses);
+    updListItem("incomeSources", originalIndex, "directCostsKsh", totalDirect);
+  };
+
+  const updateExpenseItemCategory = (originalIndex, expenseIndex, category) => {
+    const src = allSources[originalIndex];
+    if (!src) return;
+    const updatedExpenses = (Array.isArray(src.expenses) ? src.expenses : []).map((expense, i) =>
+      i === expenseIndex ? { ...expense, category } : expense
+    );
+    updListItem("incomeSources", originalIndex, "expenses", updatedExpenses);
+  };
+
+  const addOperatingExpense = (originalIndex) => {
+    const src = allSources[originalIndex];
+    if (!src) return;
+    const existingExpenses = Array.isArray(src.expenses) ? [...src.expenses] : [];
+    if (existingExpenses.length === 0 && Number(src.directCostsKsh) > 0) {
+      existingExpenses.push({
+        id: `exp-operating-legacy-${src.id || originalIndex}-${Date.now()}`,
+        category: "OTHER_OPERATING",
+        amountKsh: Number(src.directCostsKsh),
+        description: "Previously reported business costs"
+      });
+    }
+    const updatedExpenses = [
+      ...existingExpenses,
+      {
+        id: `exp-operating-${src.id || originalIndex}-${Date.now()}`,
+        category: "OTHER_OPERATING",
+        amountKsh: 0,
+        description: "Reported business expense"
+      }
+    ];
+    const totalDirect = updatedExpenses.reduce((sum, expense) => sum + (Number(expense.amountKsh) || 0), 0);
+    updListItem("incomeSources", originalIndex, "expenses", updatedExpenses);
+    updListItem("incomeSources", originalIndex, "directCostsKsh", totalDirect);
+  };
+
+  const removeOperatingExpense = (originalIndex, expenseIndex) => {
+    const src = allSources[originalIndex];
+    if (!src) return;
+    const updatedExpenses = (Array.isArray(src.expenses) ? src.expenses : []).filter((_, i) => i !== expenseIndex);
+    const totalDirect = updatedExpenses.reduce((sum, expense) => sum + (Number(expense.amountKsh) || 0), 0);
+    updListItem("incomeSources", originalIndex, "expenses", updatedExpenses);
+    updListItem("incomeSources", originalIndex, "directCostsKsh", totalDirect);
+  };
+
+  const enableInventoryReporting = (originalIndex) => {
+    const src = allSources[originalIndex];
+    if (!src) return;
+    const existingExpenses = Array.isArray(src.expenses) ? [...src.expenses] : [];
+    const hadExpenses = existingExpenses.length > 0;
+    const hasStockPurchases = existingExpenses.some((expense) => expense.category === "STOCK_PURCHASES");
+    if (!hasStockPurchases) {
+      existingExpenses.unshift({
+        id: `exp-stock-${src.id || originalIndex}-${Date.now()}`,
+        category: "STOCK_PURCHASES",
+        amountKsh: 0,
+        description: "Stock purchases"
+      });
+    }
+    if (!hadExpenses && Number(src.directCostsKsh) > 0) {
+      existingExpenses.push({
+        id: `exp-operating-${src.id || originalIndex}-${Date.now()}`,
+        category: "OTHER_OPERATING",
+        amountKsh: Number(src.directCostsKsh),
+        description: "Previously reported operating costs"
+      });
+    }
+    const totalDirect = existingExpenses.reduce((sum, expense) => sum + (Number(expense.amountKsh) || 0), 0);
+    updListItem("incomeSources", originalIndex, "openingStockKsh", src.openingStockKsh ?? 0);
+    updListItem("incomeSources", originalIndex, "closingStockKsh", src.closingStockKsh ?? 0);
+    updListItem("incomeSources", originalIndex, "expenses", existingExpenses);
+    updListItem("incomeSources", originalIndex, "directCostsKsh", totalDirect);
   };
 
   const renderCalculationGate = (screenTitle) => (
     <div className="v3-gate-card">
-      <div className="v3-kicker">Calculation confirmation required</div>
-      <h3>Confirm the household declaration before inspecting {screenTitle.toLowerCase()}.</h3>
-      <p>
-        In this presentation flow, nothing is computed until the presenter reviews the entered household details,
-        earned income ledger, and separated financial context on Step 04. This ensures every trace, statement, and
-        audit snapshot reflects confirmed inputs.
+      <div className="v3-slide-eyebrow">Confirmation required before computation</div>
+      <h2 className="v3-slide-subtitle">
+        Confirm the household declaration on Slide 08 before viewing {screenTitle.toLowerCase()}.
+      </h2>
+      <p className="v3-slide-copy" style={{ fontSize: 16 }}>
+        Nothing is computed until the room reviews the entered household profile, living context,
+        earned-income ledger, and separated cash flows. That guarantees every trace and statement
+        matches a confirmed snapshot.
       </p>
-      <div className="v3-actions" style={{ marginTop: 10 }}>
+      <div className="v3-slide-actions">
         <button type="button" className="v3-btn" onClick={() => navigate("review")}>
-          Go to Review declaration (04)
+          Go to Review declaration (08)
         </button>
         {!isBlockedReview && (
           <button
             type="button"
             className="v3-btn primary"
             disabled={classifying}
-            onClick={() => {
-              setHasAcknowledgedDemo(true);
-              onRunCalculation(() => {});
-            }}
+            onClick={handleConfirmAndCalculate}
           >
             {classifying ? "Calculating..." : "Confirm & run calculation now →"}
           </button>
@@ -467,1200 +651,1465 @@ export default function PresentationV3({
     </div>
   );
 
+  const orderedScenarioKeys = Object.keys(SCENARIO_LEDGER_SEEDS).filter(
+    (name) => scenarios && scenarios[name]
+  );
+  const scenarioGroups = {
+    earningCases: orderedScenarioKeys.filter((name) => {
+      const seed = SCENARIO_LEDGER_SEEDS[name];
+      return seed.demoType === "structured-ledger" && !seed.isSalariedControl;
+    }),
+    referenceCases: orderedScenarioKeys.filter((name) => {
+      const seed = SCENARIO_LEDGER_SEEDS[name];
+      return seed.isSalariedControl || seed.demoType === "explicit-zero";
+    }),
+    profileOnly: orderedScenarioKeys.filter(
+      (name) => SCENARIO_LEDGER_SEEDS[name].demoType === "profile-only"
+    )
+  };
+  const scenarioSelectionSummary =
+    scenarioMeta.demoType === "structured-ledger"
+      ? "A preloaded earned-income record is available to inspect and edit on the next screens."
+      : scenarioMeta.demoType === "explicit-zero"
+        ? "This example begins with an explicit declaration of no earned income. You can inspect the household information before review."
+        : scenarioMeta.demoType === "profile-only"
+          ? "This profile has no source-level business ledger. The prototype will not invent gross receipts or itemised costs."
+          : "A blank household form is ready for manual entry. No sample household information has been loaded.";
+
   return (
-    <div className="v3-root">
-      {/* ── Topbar ── */}
-      <header className="v3-topbar">
-        <div className="v3-brand">
-          <div className="v3-brandmark">SHA</div>
-          <div>
-            <div className="v3-brand-name">Household assessment</div>
-            <div className="v3-brand-sub">Research demonstration · Kenya</div>
-          </div>
-        </div>
-        <div className="v3-top-actions">
-          <div className="v3-mode-switch" role="group" aria-label="Application view mode">
-            <button type="button" className="v3-mode-btn active" aria-current="true">
-              Guided Presentation
-            </button>
-            <button type="button" className="v3-mode-btn" onClick={onSwitchToWorkspace}>
-              Full Workspace
-            </button>
-          </div>
-          <span className="v3-prototype-pill">Independent research prototype</span>
-          <button type="button" className="v3-top-link" onClick={handleTopPrint}>
-            Print statement
-          </button>
-        </div>
-      </header>
+    <>
+      <DeckShell
+        activeSlideId={screen}
+        setActiveSlideId={navigate}
+        results={results}
+        activeScenario={activeScenario}
+        scenarios={scenarios}
+        onSelectScenario={loadScenario}
+        onSelectCustom={onSelectCustom}
+        onExitToWorkspace={onSwitchToWorkspace}
+        showNotes={showDeckNotes}
+        setShowNotes={setShowDeckNotes}
+        showOverview={showDeckOverview}
+        setShowOverview={setShowDeckOverview}
+      >
+        {/* ════════════════════════════════════════════════════════════════
+            SLIDE 01 · OPENING (DARK)
+           ════════════════════════════════════════════════════════════════ */}
+        {screen === "intro" && (
+          <div className="v3-slide-body v3-slide-intro">
+            <div className="v3-cover-grid">
+              <div className="v3-cover-main">
+                <div className="v3-slide-eyebrow v3-eyebrow--gold">
+                  INDEPENDENT RESEARCH · KENYA
+                </div>
+                <h1 className="v3-cover-title">
+                  A clearer way to assess household contributions.
+                </h1>
+                <p className="v3-slide-copy v3-copy--light">
+                  A practical research prototype for evaluating what non-salaried households can
+                  contribute — distinguishing business turnover from net earnings and keeping
+                  transfers separate from income.
+                </p>
 
-      <main className="v3-app-frame">
-        {/* ── Sticky Left Rail ── */}
-        <aside className="v3-rail">
-          <div className="v3-case-meta">
-            <div className="v3-kicker">Demonstration case</div>
-            <strong>{activeScenario === "Custom" && !inputs.householdHead ? "Custom household" : `${headName}’s household`}</strong>
-            <span>{countyDisplay} County · Synthetic profile</span>
-            <div className="v3-case-select-wrap">
-              <select
-                className="v3-case-select"
-                aria-label="Select demonstration scenario"
-                value={activeScenario}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  if (val === "Custom") {
-                    onSelectCustom();
-                  } else {
-                    loadScenario(val);
-                  }
-                }}
-              >
-                <option value="Custom">Custom Household (Manual entry)</option>
-                <optgroup label="Synthetic demonstration cases">
-                  {Object.entries(scenarios).map(([name]) => (
-                    <option key={name} value={name}>
-                      {name}
-                    </option>
-                  ))}
-                </optgroup>
-              </select>
-            </div>
-          </div>
-
-          <div className="v3-rail-label">Assessment journey</div>
-          <nav className="v3-rail-nav" aria-label="Assessment pages">
-            {SCREENS.filter((s) => s.group === "journey").map((s, idx) => {
-              const isActive = screen === s.id;
-              const isDone = idx < currentIdx;
-              return (
-                <button
-                  key={s.id}
-                  type="button"
-                  className={`${isActive ? "active" : ""} ${isDone ? "done" : ""}`.trim()}
-                  aria-current={isActive ? "page" : undefined}
-                  onClick={() => navigate(s.id)}
-                >
-                  <span className="v3-step-no">{s.num}</span>
-                  {s.label}
-                </button>
-              );
-            })}
-          </nav>
-
-          <div className="v3-rail-label">Explain the result</div>
-          <nav className="v3-rail-nav" aria-label="Explanation pages">
-            {SCREENS.filter((s) => s.group === "explain").map((s) => {
-              const sIdx = SCREENS.findIndex((item) => item.id === s.id);
-              const isActive = screen === s.id;
-              const isDone = sIdx < currentIdx;
-              return (
-                <button
-                  key={s.id}
-                  type="button"
-                  className={`${isActive ? "active" : ""} ${isDone ? "done" : ""}`.trim()}
-                  aria-current={isActive ? "page" : undefined}
-                  onClick={() => navigate(s.id)}
-                >
-                  <span className="v3-step-no">{s.num}</span>
-                  {s.label}
-                </button>
-              );
-            })}
-          </nav>
-
-          <div className="v3-rail-bottom">
-            <strong>
-              Presentation case · {results?.auditRecord?.localAssessmentId || "DEMO-WANJIRU-001"}
-            </strong>
-            All figures shown are synthetic. No live SHA, KRA, NTSA, bank or mobile-network service is connected.
-          </div>
-        </aside>
-
-        {/* ── Main Content ── */}
-        <section className="v3-content">
-          <div className="v3-content-head">
-            <div className="v3-crumb">
-              Research prototype <span style={{ padding: "0 6px", color: "#b5beb6" }}>/</span>{" "}
-              <b>{currentScreenMeta.label}</b>
-            </div>
-            <span className="v3-demo-badge">Synthetic scenario · Not an official SHA assessment</span>
-          </div>
-
-          {/* ── 00 / OVERVIEW ── */}
-          {screen === "intro" && (
-            <div className="v3-screen">
-              <div className="v3-hero-layout">
-                <div>
-                  <div className="v3-kicker">A member-centred assessment journey</div>
-                  <h1 className="v3-hero-title">
-                    Make every figure explainable — from the first answer to the final amount.
-                  </h1>
-                  <p className="v3-hero-copy">
-                    This demonstration follows one non-salaried household through a simple sequence: record the
-                    household, reconcile what it earns, keep other money separate, review the declaration, then examine
-                    the calculation. The goal is not to hide complexity. It is to make each step visible and
-                    understandable.
-                  </p>
-                  <div className="v3-hero-actions">
-                    <button type="button" className="v3-btn primary" onClick={() => navigate("household")}>
-                      Start with the household <span aria-hidden="true">→</span>
-                    </button>
-                    <button type="button" className="v3-text-link" onClick={() => navigate("methods")}>
-                      Understand the two methods
-                    </button>
-                  </div>
+                <div className="v3-cover-disclosure">
+                  SYNTHETIC DEMONSTRATION · NO LIVE SHA, KRA, NTSA, BANK OR M-PESA CONNECTION
                 </div>
 
-                <div className="v3-hero-sheet">
-                  <div className="v3-sheet-head">
-                    <b>Household case file</b>
-                    <span>CASE · {activeScenario === "Custom" ? "CUSTOM" : "DEMO-001"}</span>
-                  </div>
-                  <div className="v3-persona-name">{headName}</div>
-                  <div className="v3-persona-sub">
-                    {scenarios[activeScenario]?.badge || "Non-salaried household"} · {countyDisplay} County
-                  </div>
-                  <div className="v3-persona-stats">
-                    <div>
-                      <strong>{inputs.householdSize || 1}</strong>
-                      <span>Household members</span>
-                    </div>
-                    <div>
-                      <strong>{earnedLinesLive[0]?.observationMonths || 12}</strong>
-                      <span>Months observed</span>
-                    </div>
-                    <div>
-                      <strong>{inputs.headAge || "—"}</strong>
-                      <span>Years old</span>
-                    </div>
-                  </div>
-                  <div className="v3-sheet-detail">
-                    <span>Income source</span>
-                    <b>
-                      {inputs.hasNoEarnedIncome
-                        ? "Zero earned income declared"
-                        : earnedLinesLive.length > 0
-                          ? earnedLinesLive.map((l) => l.label).join(", ")
-                          : "Direct demonstration baseline"}
-                    </b>
-                  </div>
-                  <div className="v3-sheet-detail">
-                    <span>Gross receipts</span>
-                    <b>{formatKsh(liveGrossAnnual)} / year</b>
-                  </div>
-                  <div className="v3-sheet-detail">
-                    <span>Operating costs</span>
-                    <b>{formatKsh(liveCostsAnnual)} / year</b>
-                  </div>
-                  <div className="v3-sheet-detail">
-                    <span>Net earned income</span>
-                    <b>{formatKsh(liveNetAnnual)} / year</b>
-                  </div>
-                  <div className="v3-sheet-foot">
-                    Illustrative profile supplied by the prototype’s synthetic test persona. It is not a real member
-                    record.
-                  </div>
-                </div>
-              </div>
-
-              <div className="v3-story-steps">
-                <div>
-                  <b>01 · Record</b>
-                  <span>Household and living context</span>
-                </div>
-                <div>
-                  <b>02 · Reconcile</b>
-                  <span>Turnover, stock and operating costs</span>
-                </div>
-                <div>
-                  <b>03 · Review</b>
-                  <span>Confirm every declared value</span>
-                </div>
-                <div>
-                  <b>04 · Explain</b>
-                  <span>Trace the result line by line</span>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* ── 01 / HOUSEHOLD PROFILE ── */}
-          {screen === "household" && (
-            <div className="v3-screen">
-              <div className="v3-kicker">01 / Household profile</div>
-              <h1 className="v3-screen-title">Who are we assessing?</h1>
-              <p className="v3-screen-intro">
-                Start with the household, not a contribution figure. Capture the people and living circumstances that
-                describe the test persona. The details remain editable before the assessment is run.
-              </p>
-
-              <div className="v3-form-layout">
-                <div className="v3-form-sheet">
-                  <div className="v3-form-section">
-                    <div className="v3-form-section-title">
-                      <strong>Household identity</strong>
-                      <span>Basic particulars</span>
-                    </div>
-                    <div className="v3-form-grid">
-                      <div className="v3-field">
-                        <label htmlFor="v3-head-name">Household head</label>
-                        <input
-                          id="v3-head-name"
-                          value={inputs.householdHead || (activeScenario !== "Custom" ? headName : "")}
-                          placeholder="e.g. Wanjiru"
-                          onChange={(e) => upd("householdHead", e.target.value)}
-                        />
-                      </div>
-                      <div className="v3-field">
-                        <label htmlFor="v3-county">County</label>
-                        <select
-                          id="v3-county"
-                          value={inputs.county || "Nakuru"}
-                          onChange={(e) => upd("county", e.target.value)}
-                        >
-                          {counties.map((c) => (
-                            <option key={c} value={c}>
-                              {c}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                      <div className="v3-field">
-                        <label htmlFor="v3-hh-size">Household size</label>
-                        <input
-                          id="v3-hh-size"
-                          type="number"
-                          min={1}
-                          max={20}
-                          value={inputs.householdSize ?? 1}
-                          onChange={(e) => upd("householdSize", Math.max(1, Math.round(Number(e.target.value) || 1)))}
-                        />
-                      </div>
-                      <div className="v3-field">
-                        <label htmlFor="v3-head-age">Age of household head</label>
-                        <input
-                          id="v3-head-age"
-                          type="number"
-                          min={15}
-                          max={110}
-                          value={inputs.headAge ?? 38}
-                          onChange={(e) => upd("headAge", Math.max(15, Math.min(110, Math.round(Number(e.target.value) || 15))))}
-                        />
-                      </div>
-                      <div className="v3-field">
-                        <label htmlFor="v3-head-gender">Gender of household head</label>
-                        <select
-                          id="v3-head-gender"
-                          value={inputs.headGender || "FEMALE"}
-                          onChange={(e) => upd("headGender", e.target.value)}
-                        >
-                          <option value="FEMALE">Female</option>
-                          <option value="MALE">Male</option>
-                        </select>
-                      </div>
-                      <div className="v3-field">
-                        <label htmlFor="v3-dependants">Dependants</label>
-                        <input
-                          id="v3-dependants"
-                          type="number"
-                          min={0}
-                          max={20}
-                          value={inputs.dependantCount ?? ""}
-                          placeholder="Not recorded"
-                          onChange={(e) => {
-                            const raw = e.target.value;
-                            upd("dependantCount", raw === "" ? null : Math.max(0, Math.round(Number(raw) || 0)));
-                          }}
-                        />
-                        <small>Recorded from the synthetic household profile</small>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="v3-form-section">
-                    <div className="v3-form-section-title">
-                      <strong>Housing and basic services</strong>
-                      <span>Living conditions</span>
-                    </div>
-                    <div className="v3-form-grid">
-                      <div className="v3-field">
-                        <label htmlFor="v3-dwelling">Dwelling type</label>
-                        <select
-                          id="v3-dwelling"
-                          value={inputs.dwellingType || "BUNGALOW"}
-                          onChange={(e) => upd("dwellingType", e.target.value)}
-                        >
-                          <option value="BUNGALOW">Bungalow</option>
-                          <option value="APARTMENT">Flat / Apartment</option>
-                          <option value="TRADITIONAL">Traditional</option>
-                          <option value="SHANTY">Informal / Shanty</option>
-                          <option value="ROOM">Single room</option>
-                          <option value="OTHER">Other</option>
-                        </select>
-                      </div>
-                      <div className="v3-field">
-                        <label htmlFor="v3-ownership">Ownership status</label>
-                        <select
-                          id="v3-ownership"
-                          value={inputs.ownershipStatus || "OWNED"}
-                          onChange={(e) => upd("ownershipStatus", e.target.value)}
-                        >
-                          <option value="OWNED">Owner-occupied</option>
-                          <option value="RENTED">Rented</option>
-                          <option value="FAMILY">Family-owned</option>
-                        </select>
-                      </div>
-                      {inputs.ownershipStatus === "RENTED" && (
-                        <div className="v3-field">
-                          <label htmlFor="v3-rent">Monthly rent paid (KSh)</label>
-                          <input
-                            id="v3-rent"
-                            type="number"
-                            min={0}
-                            value={inputs.monthlyRent ?? 0}
-                            onChange={(e) => upd("monthlyRent", Math.max(0, Number(e.target.value) || 0))}
-                          />
-                        </div>
-                      )}
-                      <div className="v3-field">
-                        <label htmlFor="v3-wall">Main wall material</label>
-                        <select
-                          id="v3-wall"
-                          value={inputs.wallMaterial || "STONE"}
-                          onChange={(e) => upd("wallMaterial", e.target.value)}
-                        >
-                          <option value="STONE">Stone</option>
-                          <option value="BRICK">Brick</option>
-                          <option value="WOOD">Wood</option>
-                          <option value="IRON_SHEETS">Iron sheets</option>
-                          <option value="MUD">Mud</option>
-                          <option value="OTHER">Other</option>
-                        </select>
-                      </div>
-                      <div className="v3-field">
-                        <label htmlFor="v3-roof">Main roof material</label>
-                        <select
-                          id="v3-roof"
-                          value={inputs.roofMaterial || "IRON_SHEETS"}
-                          onChange={(e) => upd("roofMaterial", e.target.value)}
-                        >
-                          <option value="IRON_SHEETS">Iron sheets</option>
-                          <option value="TILES">Tiles</option>
-                          <option value="CONCRETE">Concrete</option>
-                          <option value="GRASS">Grass / thatch</option>
-                          <option value="OTHER">Other</option>
-                        </select>
-                      </div>
-                      <div className="v3-field">
-                        <label htmlFor="v3-water">Water source</label>
-                        <select
-                          id="v3-water"
-                          value={inputs.waterSource || "PUBLIC_TAP"}
-                          onChange={(e) => upd("waterSource", e.target.value)}
-                        >
-                          <option value="PUBLIC_TAP">Public tap</option>
-                          <option value="PIPED_DWELLING">Piped into dwelling</option>
-                          <option value="PIPED_YARD">Piped into yard</option>
-                          <option value="BOREHOLE">Borehole</option>
-                          <option value="WELL">Protected well</option>
-                          <option value="RIVER">River / stream</option>
-                        </select>
-                      </div>
-                      <div className="v3-field">
-                        <label htmlFor="v3-lighting">Lighting</label>
-                        <select
-                          id="v3-lighting"
-                          value={inputs.lightingEnergy || "ELECTRICITY"}
-                          onChange={(e) => upd("lightingEnergy", e.target.value)}
-                        >
-                          <option value="ELECTRICITY">Electricity</option>
-                          <option value="SOLAR">Solar</option>
-                          <option value="KEROSENE">Kerosene</option>
-                          <option value="OTHER">Other</option>
-                        </select>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="v3-form-section">
-                    <div className="v3-form-section-title">
-                      <strong>Household assets</strong>
-                      <span>Reported items</span>
-                    </div>
-                    <div className="v3-form-grid">
-                      <div className="v3-field">
-                        <label htmlFor="v3-radio">Radio</label>
-                        <select
-                          id="v3-radio"
-                          value={inputs.assets.includes("RADIO") ? "Yes" : "No"}
-                          onChange={(e) => {
-                            const want = e.target.value === "Yes";
-                            if (want !== inputs.assets.includes("RADIO")) toggleAsset("RADIO");
-                          }}
-                        >
-                          <option value="Yes">Yes</option>
-                          <option value="No">No</option>
-                        </select>
-                      </div>
-                      <div className="v3-field">
-                        <label htmlFor="v3-smartphone">Smartphone</label>
-                        <select
-                          id="v3-smartphone"
-                          value={inputs.assets.includes("SMARTPHONE") ? "Yes" : "No"}
-                          onChange={(e) => {
-                            const want = e.target.value === "Yes";
-                            if (want !== inputs.assets.includes("SMARTPHONE")) toggleAsset("SMARTPHONE");
-                          }}
-                        >
-                          <option value="Yes">Yes</option>
-                          <option value="No">No</option>
-                        </select>
-                      </div>
-                      <div className="v3-field">
-                        <label htmlFor="v3-land">Land owned (acres)</label>
-                        <input
-                          id="v3-land"
-                          type="number"
-                          min={0}
-                          step={0.5}
-                          value={inputs.landAcreage ?? 0}
-                          onChange={(e) => upd("landAcreage", Math.max(0, Number(e.target.value) || 0))}
-                        />
-                      </div>
-                      <div className="v3-field">
-                        <label htmlFor="v3-cooking">Cooking fuel</label>
-                        <select
-                          id="v3-cooking"
-                          value={inputs.cookingEnergy || "CHARCOAL"}
-                          onChange={(e) => upd("cookingEnergy", e.target.value)}
-                        >
-                          <option value="CHARCOAL">Charcoal</option>
-                          <option value="LPG">LPG / gas</option>
-                          <option value="ELECTRICITY">Electricity</option>
-                          <option value="FIREWOOD">Firewood</option>
-                          <option value="KEROSENE">Kerosene</option>
-                        </select>
-                      </div>
-                    </div>
-
-                    <details className="v3-extra-details">
-                      <summary>Additional assets, livestock &amp; vulnerability flags (optional)</summary>
-                      <div style={{ marginTop: 12, display: "grid", gap: 14 }}>
-                        <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-                          {EXTRA_ASSETS.map(([key, label]) => {
-                            const on = inputs.assets.includes(key);
-                            return (
-                              <button
-                                key={key}
-                                type="button"
-                                onClick={() => toggleAsset(key)}
-                                style={{
-                                  padding: "5px 10px",
-                                  borderRadius: 2,
-                                  border: `1px solid ${on ? "#2c5b4b" : "#d8dfd8"}`,
-                                  background: on ? "#e8eee8" : "#fcfcfa",
-                                  color: on ? "#244d3e" : "#5e6e66",
-                                  fontSize: 10,
-                                  fontWeight: on ? 700 : 500
-                                }}
-                              >
-                                {on ? "✓ " : ""}{label}
-                              </button>
-                            );
-                          })}
-                        </div>
-                        <div className="v3-form-grid">
-                          <div className="v3-field">
-                            <label htmlFor="v3-livestock">Livestock count</label>
-                            <input
-                              id="v3-livestock"
-                              type="number"
-                              min={0}
-                              value={inputs.livestockCount ?? 0}
-                              onChange={(e) => upd("livestockCount", Math.max(0, Math.round(Number(e.target.value) || 0)))}
-                            />
-                          </div>
-                          <div className="v3-field">
-                            <label htmlFor="v3-chronic">Chronic illness / disability reported</label>
-                            <select
-                              id="v3-chronic"
-                              value={
-                                inputs.hasChronicIllness && inputs.hasRegisteredDisability
-                                  ? "BOTH"
-                                  : inputs.hasChronicIllness
-                                    ? "CHRONIC"
-                                    : inputs.hasRegisteredDisability
-                                      ? "DISABILITY"
-                                      : "NONE"
-                              }
-                              onChange={(e) => {
-                                const val = e.target.value;
-                                upd("hasChronicIllness", val === "CHRONIC" || val === "BOTH");
-                                upd("hasRegisteredDisability", val === "DISABILITY" || val === "BOTH");
-                              }}
-                            >
-                              <option value="NONE">None reported</option>
-                              <option value="CHRONIC">Chronic illness (CHE context)</option>
-                              <option value="DISABILITY">Registered disability (NCPWD)</option>
-                              <option value="BOTH">Both reported</option>
-                            </select>
-                          </div>
-                        </div>
-                      </div>
-                    </details>
-                  </div>
-
-                  <div className="v3-actions">
-                    <div className="v3-actions-left">
-                      <button type="button" className="v3-btn" onClick={() => navigate("intro")}>
-                        ← Overview
-                      </button>
-                      <span className="v3-tiny-status">Synthetic test profile · editable</span>
-                    </div>
-                    <button type="button" className="v3-btn primary" onClick={() => navigate("income")}>
-                      Continue to earned income →
-                    </button>
-                  </div>
-                </div>
-
-                <aside className="v3-side-note">
-                  <div className="v3-note-label">Why this screen comes first</div>
-                  <h4>Context before calculation.</h4>
-                  <p>
-                    Household composition and living conditions are part of the current PMTI context. In this proposed
-                    declared-income flow, they are recorded transparently but are not silently converted into income.
-                  </p>
-                  <div className="v3-mini-rule" />
-                  <div className="v3-note-label">In this case</div>
-                  <ul>
-                    <li>
-                      {inputs.householdSize} {inputs.householdSize === 1 ? "person" : "people"} in the household
-                    </li>
-                    <li>
-                      {inputs.dependantCount !== null && inputs.dependantCount !== undefined
-                        ? `${inputs.dependantCount} dependants recorded`
-                        : "Dependants not separately specified"}
-                    </li>
-                    <li>{formatEnumLabel(inputs.ownershipStatus, OWNERSHIP_LABELS)} home</li>
-                    <li>Assets: {formatAssetsSummary(inputs.assets)}</li>
-                  </ul>
-                </aside>
-              </div>
-            </div>
-          )}
-
-          {/* ── 02 / EARNED INCOME ── */}
-          {screen === "income" && (
-            <div className="v3-screen">
-              <div className="v3-kicker">02 / Earned income</div>
-              <h1 className="v3-screen-title">What does the household actually earn?</h1>
-              <p className="v3-screen-intro">
-                For a trader, sales are not the same as earnings. The ledger separates business receipts, inventory
-                consumed and other operating costs before arriving at net earned income.
-              </p>
-
-              <div className="v3-ledger-wrap">
-                <div className="v3-ledger-top">
-                  <div>
-                    <h3>
-                      {earnedEntries.length === 1 && earnedEntries[0].src.sourceType === "SELF_EMPLOYMENT"
-                        ? `${earnedEntries[0].src.label || "Retail market trading"} · Income ledger`
-                        : "Household earned income · Source-by-source ledger"}
-                    </h3>
-                    <p>
-                      Amounts evaluated through the household-income ledger engine (12-month synthetic observation
-                      window)
-                    </p>
-                  </div>
-                  <span className="v3-period-chip">01 Nov 2025 — 31 Oct 2026</span>
-                </div>
-
-                {/* Zero Earned Income Pathway */}
-                <label className="v3-zero-toggle">
-                  <input
-                    type="checkbox"
-                    checked={Boolean(inputs.hasNoEarnedIncome)}
-                    onChange={(e) => {
-                      const checked = e.target.checked;
-                      upd("hasNoEarnedIncome", checked);
-                      if (checked) upd("monthlyNetEarnedIncome", 0);
-                    }}
-                  />
-                  <span>
-                    <strong>Our household currently has no earned income.</strong>{" "}
-                    Select this if household members do not earn wages, trading profit, farming receipts, or rental
-                    income. Any existing draft entries are preserved as inactive.
-                  </span>
-                </label>
-
-                {inputs.hasNoEarnedIncome ? (
-                  <div className="v3-formula-note" style={{ marginTop: 0 }}>
-                    <b>Zero earned income</b>
-                    <p>
-                      The earned-income base is explicitly set to KSh 0 / month. Under Regulation 18(2), non-salaried
-                      households default to the KSh 300/month minimum contribution unless approved for financial
-                      assistance under Regulation 19.
-                    </p>
-                  </div>
-                ) : earnedEntries.length > 0 ? (
-                  <>
-                    {earnedEntries.map(({ src, originalIndex }, idx) => {
-                      const rule = INCOME_SOURCE_RULES[src.sourceType] || INCOME_SOURCE_RULES.OTHER_EARNED;
-                      const uiRules = getIncomeSourceUiRules(src);
-                      const months = Number(src.monthsObserved) || 12;
-                      const gross = Number(src.amountReceivedKsh || 0);
-                      const opening = Number(src.openingStockKsh ?? 0);
-                      const purchases = getStockPurchases(src);
-                      const closing = Number(src.closingStockKsh ?? 0);
-                      const otherOps = getOtherOperatingCosts(src);
-                      const matchedLine = (liveIncomeSnapshot.lines || []).find((l) => l.sourceId === src.id);
-                      const cogs = matchedLine?.costOfGoodsSoldKsh ?? Math.max(0, opening + purchases - closing);
-                      const totalCosts = matchedLine?.totalReportedCostsKsh ?? (uiRules.showOperatingExpenses ? cogs + otherOps : 0);
-                      const net = matchedLine?.reportedNetKsh ?? (gross - totalCosts);
-
-                      return (
-                        <div key={src.id || originalIndex} style={{ marginBottom: idx < earnedEntries.length - 1 ? 24 : 0 }}>
-                          {(earnedEntries.length > 1 || src.sourceType !== "SELF_EMPLOYMENT") && (
-                            <div
-                              style={{
-                                display: "flex",
-                                justifyContent: "space-between",
-                                alignItems: "center",
-                                gap: 12,
-                                padding: "8px 0",
-                                marginBottom: 8,
-                                borderBottom: "1px solid #edf0eb",
-                                flexWrap: "wrap"
-                              }}
-                            >
-                              <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                                <strong style={{ fontSize: 11, color: "#2d4c3e" }}>
-                                  Source {idx + 1}: {src.label || rule.label}
-                                </strong>
-                                <select
-                                  aria-label={`Source ${idx + 1} type`}
-                                  value={src.sourceType}
-                                  onChange={(e) => {
-                                    const nextType = e.target.value;
-                                    updListItem("incomeSources", originalIndex, "sourceType", nextType);
-                                    if (!INCOME_SOURCE_RULES[nextType]?.costsAllowed) {
-                                      updListItem("incomeSources", originalIndex, "directCostsKsh", 0);
-                                      updListItem("incomeSources", originalIndex, "expenses", []);
-                                    }
-                                  }}
-                                  style={{
-                                    height: 26,
-                                    border: "1px solid #d8dfd8",
-                                    background: "#fcfcfa",
-                                    fontSize: 10,
-                                    padding: "0 6px"
-                                  }}
-                                >
-                                  {EARNED_SOURCE_TYPES.map((k) => (
-                                    <option key={k} value={k}>
-                                      {INCOME_SOURCE_RULES[k]?.label || k}
-                                    </option>
-                                  ))}
-                                </select>
-                              </div>
-                              <button
-                                type="button"
-                                className="v3-text-link"
-                                style={{ color: "#a34b42", padding: 0 }}
-                                onClick={() => removeListItem("incomeSources", originalIndex)}
-                              >
-                                Remove source
-                              </button>
-                            </div>
-                          )}
-
-                          <table className="v3-ledger">
-                            <thead>
-                              <tr>
-                                <th>Ledger entry</th>
-                                <th className="numeric">Monthly average</th>
-                                <th className="numeric">{months}-month total</th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              <tr>
-                                <td>
-                                  {src.sourceType === "SELF_EMPLOYMENT"
-                                    ? "Gross business receipts"
-                                    : `Gross receipts (${rule.label})`}
-                                </td>
-                                <td className="numeric">{formatKsh(gross / months)}</td>
-                                <td className="numeric">
-                                  <input
-                                    id={idx === 0 ? "gross-total" : `gross-total-${idx}`}
-                                    type="number"
-                                    min={0}
-                                    value={src.amountReceivedKsh ?? 0}
-                                    aria-label="Gross business receipts for the period"
-                                    onChange={(e) =>
-                                      updListItem(
-                                        "incomeSources",
-                                        originalIndex,
-                                        "amountReceivedKsh",
-                                        e.target.value === "" ? 0 : Math.max(0, Number(e.target.value) || 0)
-                                      )
-                                    }
-                                  />
-                                </td>
-                              </tr>
-
-                              {uiRules.showOperatingExpenses && (
-                                <>
-                                  <tr className="indent">
-                                    <td>Opening stock · inventory at period start</td>
-                                    <td className="numeric">—</td>
-                                    <td className="numeric">
-                                      <input
-                                        id={idx === 0 ? "opening-stock" : `opening-stock-${idx}`}
-                                        type="number"
-                                        min={0}
-                                        value={src.openingStockKsh ?? 0}
-                                        aria-label="Opening stock"
-                                        onChange={(e) =>
-                                          updListItem(
-                                            "incomeSources",
-                                            originalIndex,
-                                            "openingStockKsh",
-                                            e.target.value === "" ? 0 : Math.max(0, Number(e.target.value) || 0)
-                                          )
-                                        }
-                                      />
-                                    </td>
-                                  </tr>
-                                  <tr className="indent">
-                                    <td>Stock purchases during the period</td>
-                                    <td className="numeric">{formatKsh(purchases / months)}</td>
-                                    <td className="numeric">
-                                      <input
-                                        id={idx === 0 ? "purchases" : `purchases-${idx}`}
-                                        type="number"
-                                        min={0}
-                                        value={purchases}
-                                        aria-label="Stock purchases"
-                                        onChange={(e) =>
-                                          updateLedgerCategoryAmount(originalIndex, "STOCK_PURCHASES", e.target.value)
-                                        }
-                                      />
-                                    </td>
-                                  </tr>
-                                  <tr className="indent">
-                                    <td>Less: closing stock · inventory at period end</td>
-                                    <td className="numeric">—</td>
-                                    <td className="numeric">
-                                      <input
-                                        id={idx === 0 ? "closing-stock" : `closing-stock-${idx}`}
-                                        type="number"
-                                        min={0}
-                                        value={src.closingStockKsh ?? 0}
-                                        aria-label="Closing stock"
-                                        onChange={(e) =>
-                                          updListItem(
-                                            "incomeSources",
-                                            originalIndex,
-                                            "closingStockKsh",
-                                            e.target.value === "" ? 0 : Math.max(0, Number(e.target.value) || 0)
-                                          )
-                                        }
-                                      />
-                                    </td>
-                                  </tr>
-                                  <tr className="total">
-                                    <td>Cost of goods sold · opening stock + purchases − closing stock</td>
-                                    <td className="numeric">{formatKsh(cogs / months)}</td>
-                                    <td className="numeric">{formatKsh(cogs)}</td>
-                                  </tr>
-                                  <tr>
-                                    <td>Other operating costs</td>
-                                    <td className="numeric">{formatKsh(otherOps / months)}</td>
-                                    <td className="numeric">
-                                      <input
-                                        id={idx === 0 ? "other-costs" : `other-costs-${idx}`}
-                                        type="number"
-                                        min={0}
-                                        value={otherOps}
-                                        aria-label="Other operating costs"
-                                        onChange={(e) =>
-                                          updateLedgerCategoryAmount(originalIndex, "OTHER_OPERATING", e.target.value)
-                                        }
-                                      />
-                                    </td>
-                                  </tr>
-                                  <tr className="total">
-                                    <td>Total operating costs</td>
-                                    <td className="numeric">{formatKsh(totalCosts / months)}</td>
-                                    <td className="numeric">{formatKsh(totalCosts)}</td>
-                                  </tr>
-                                </>
-                              )}
-
-                              <tr className="net">
-                                <td>
-                                  {uiRules.showOperatingExpenses
-                                    ? "Net earned business income"
-                                    : `Net earned income (${rule.label})`}
-                                </td>
-                                <td className="numeric">{formatKsh(net / months)}</td>
-                                <td className="numeric">{formatKsh(net)}</td>
-                              </tr>
-                            </tbody>
-                          </table>
-
-                          <details className="v3-extra-details" style={{ marginTop: 10 }}>
-                            <summary>Observation window, seasonality &amp; overlap settings</summary>
-                            <div className="v3-form-grid" style={{ marginTop: 10 }}>
-                              <div className="v3-field">
-                                <label>Source category</label>
-                                <select
-                                  value={src.sourceType}
-                                  onChange={(e) => {
-                                    const nextType = e.target.value;
-                                    updListItem("incomeSources", originalIndex, "sourceType", nextType);
-                                    if (!INCOME_SOURCE_RULES[nextType]?.costsAllowed) {
-                                      updListItem("incomeSources", originalIndex, "directCostsKsh", 0);
-                                      updListItem("incomeSources", originalIndex, "expenses", []);
-                                    }
-                                  }}
-                                >
-                                  {EARNED_SOURCE_TYPES.map((k) => (
-                                    <option key={k} value={k}>
-                                      {INCOME_SOURCE_RULES[k]?.label || k}
-                                    </option>
-                                  ))}
-                                </select>
-                              </div>
-                              <div className="v3-field">
-                                <label>Observed duration (months)</label>
-                                <input
-                                  type="number"
-                                  min={1}
-                                  max={60}
-                                  value={src.monthsObserved || 12}
-                                  onChange={(e) => {
-                                    const m = Math.max(1, Math.round(Number(e.target.value) || 12));
-                                    updListItem("incomeSources", originalIndex, "monthsObserved", m);
-                                    if (src.observationStartDate && src.observationEndDate) {
-                                      const calcM = calculateMonthsFromDates(
-                                        src.observationStartDate,
-                                        src.observationEndDate
-                                      );
-                                      updListItem("incomeSources", originalIndex, "manuallyEditedDuration", calcM !== m);
-                                    }
-                                  }}
-                                />
-                              </div>
-                            </div>
-                          </details>
-                        </div>
-                      );
-                    })}
-                  </>
-                ) : (
-                  <div style={{ padding: 16, background: "#f7f8f4", border: "1px dashed #cdd5cd" }}>
-                    <div style={{ fontSize: 11, fontWeight: 750, color: "#2d4c3e", marginBottom: 6 }}>
-                      {activeScenario === "Custom"
-                        ? "No itemised earned income sources recorded yet"
-                        : `Preset direct monthly baseline: ${formatKsh(inputs.monthlyNetEarnedIncome || 0)} / month`}
-                    </div>
-                    <p style={{ fontSize: 10, color: "#6e7b76", margin: "0 0 12px" }}>
-                      {activeScenario === "Custom"
-                        ? "Add a structured earned-income source to reconcile receipts and costs, or declare zero earned income above."
-                        : "This preset stores a direct monthly net figure. You can convert it into an editable accounting ledger or add additional sources."}
-                    </p>
-                    <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-                      {activeScenario !== "Custom" && (
-                        <button type="button" className="v3-btn primary" onClick={convertDirectPresetToLedger}>
-                          Convert to editable ledger
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        className="v3-btn"
-                        onClick={() =>
-                          addListItem("incomeSources", {
-                            id: `src-${Date.now()}`,
-                            sourceType: "SELF_EMPLOYMENT",
-                            label: "Retail trading",
-                            monthsObserved: 12,
-                            observationStartDate: DEFAULT_COMMON_ASSESSMENT_PERIOD.startDate,
-                            observationEndDate: DEFAULT_COMMON_ASSESSMENT_PERIOD.endDate,
-                            amountReceivedKsh: 0,
-                            directCostsKsh: 0,
-                            openingStockKsh: 0,
-                            closingStockKsh: 0,
-                            expenses: []
-                          })
-                        }
-                      >
-                        + Add earned income source
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                {!inputs.hasNoEarnedIncome && earnedEntries.length > 0 && (
-                  <div style={{ marginTop: 12 }}>
-                    <button
-                      type="button"
-                      className="v3-text-link"
-                      onClick={() =>
-                        addListItem("incomeSources", {
-                          id: `src-${Date.now()}`,
-                          sourceType: "CASUAL_LABOUR",
-                          label: "Additional earned income",
-                          monthsObserved: 12,
-                          observationStartDate: DEFAULT_COMMON_ASSESSMENT_PERIOD.startDate,
-                          observationEndDate: DEFAULT_COMMON_ASSESSMENT_PERIOD.endDate,
-                          amountReceivedKsh: 0,
-                          directCostsKsh: 0,
-                          expenses: []
-                        })
-                      }
-                    >
-                      + Add another earned income source
-                    </button>
-                  </div>
-                )}
-
-                {/* Validation / Engine Alerts */}
-                {(!liveIncomeSnapshot.isValid || (liveIncomeSnapshot.reviewFlags || []).some((f) => f.code !== "DIRECT_ENTRY_DEMO_BASELINE")) && (
-                  <div className="v3-alert-box">
-                    {!liveIncomeSnapshot.isValid
-                      ? (liveIncomeSnapshot.errors || []).join(" ")
-                      : liveIncomeSnapshot.reviewFlags
-                          .filter((f) => f.code !== "DIRECT_ENTRY_DEMO_BASELINE")
-                          .map((f) => f.message)
-                          .join(" ")}
-                  </div>
-                )}
-
-                <div className="v3-ledger-summary">
-                  <div>
-                    <span>Gross receipts</span>
-                    <strong>{formatKsh(liveGrossAnnual)}</strong>
-                    <small>Cash received from trading / earnings</small>
-                  </div>
-                  <div>
-                    <span>Less · total costs</span>
-                    <strong>{formatKsh(liveCostsAnnual)}</strong>
-                    <small>COGS plus other operating costs</small>
-                  </div>
-                  <div>
-                    <span>Net earned income</span>
-                    <strong>{formatKsh(liveNetAnnual)}</strong>
-                    <small>Amount remaining after recorded costs</small>
-                  </div>
-                </div>
-
-                <div className="v3-formula-note">
-                  <b>Why stock matters</b>
-                  <p>
-                    Goods bought for resale should not be mistaken for household earnings. Cost of goods sold is
-                    calculated as opening stock + purchases − closing stock. The calculation is only valid when the
-                    inventory period is aligned and the expense records are resolved.
-                  </p>
-                </div>
-
-                <div className="v3-actions">
-                  <div className="v3-actions-left">
-                    <button type="button" className="v3-btn" onClick={() => navigate("household")}>
-                      ← Household
-                    </button>
-                    <span className="v3-tiny-status">
-                      {!liveIncomeSnapshot.isValid || !liveIncomeSnapshot.canPopulatePrototypeEarnedIncomeBase
-                        ? "Review required · check the entered ledger values"
-                        : "12-month ledger · live rules engine"}
-                    </span>
-                  </div>
-                  <button type="button" className="v3-btn primary" onClick={() => navigate("other")}>
-                    Continue to other money →
+                <div className="v3-slide-actions">
+                  <button
+                    type="button"
+                    className="v3-btn v3-btn--gold"
+                    onClick={() => navigate("question")}
+                  >
+                    Begin the briefing →
+                  </button>
+                  <button
+                    type="button"
+                    className="v3-btn v3-btn--ghost-light"
+                    onClick={() => navigate("scenario")}
+                  >
+                    Choose a household (03)
                   </button>
                 </div>
               </div>
+
+
             </div>
-          )}
 
-          {/* ── 03 / OTHER MONEY ── */}
-          {screen === "other" && (
-            <div className="v3-screen">
-              <div className="v3-kicker">03 / Other money and financial context</div>
-              <h1 className="v3-screen-title">Not every movement of money is income.</h1>
-              <p className="v3-screen-intro">
-                Keep earned income separate from remittances, loans, assistance and digital activity. Each item should
-                have a visible classification instead of being added to the earnings total without explanation.
-              </p>
+            <div className="v3-cover-footer-strip">
+              <div>
+                <strong>01 · Question</strong>
+                <span>Why turnover ≠ earnings</span>
+              </div>
+              <div>
+                <strong>02 · Record</strong>
+                <span>Editable profile &amp; ledger</span>
+              </div>
+              <div>
+                <strong>03 · Confirm</strong>
+                <span>Mandatory presenter gate</span>
+              </div>
+              <div>
+                <strong>04 · Explain</strong>
+                <span>Trace &amp; itemised statement</span>
+              </div>
+            </div>
+          </div>
+        )}
 
-              <div className="v3-ledger-wrap">
-                <div className="v3-ledger-top">
-                  <div>
-                    <h3>Household financial activity register</h3>
-                    <p>What the synthetic persona records — and how the prototype treats it</p>
+        {/* ════════════════════════════════════════════════════════════════
+            SLIDE 02 · THE ASSESSMENT QUESTION
+           ════════════════════════════════════════════════════════════════ */}
+        {screen === "question" && (
+          <div className="v3-slide-body v3-problem-slide">
+            <div className="v3-slide-header">
+              <div>
+                <div className="v3-slide-eyebrow">02 / The problem we are addressing</div>
+                <h1 className="v3-slide-title">A statement should explain the assessment — not just show a figure.</h1>
+              </div>
+              <span className="v3-case-chip">Explainability · itemisation · review</span>
+            </div>
+
+            <p className="v3-slide-copy v3-problem-intro">
+              A household should be able to understand how its assessment was reached. The statement
+              should make the information, treatment and reasoning visible so that a member or
+              reviewer can follow the decision and identify an error.
+            </p>
+
+            <div className="v3-problem-list" aria-label="Problems the research prototype is designed to address">
+              <div className="v3-problem-point">
+                <span className="v3-problem-index">01</span>
+                <div>
+                  <h2>What information was recorded?</h2>
+                  <p>The household profile, declared income sources, business costs and other cash flows should be visible in one coherent record.</p>
+                </div>
+              </div>
+              <div className="v3-problem-point">
+                <span className="v3-problem-index">02</span>
+                <div>
+                  <h2>How was each item treated?</h2>
+                  <p>The statement should distinguish what was included, excluded or held for review — and explain the reason for that treatment.</p>
+                </div>
+              </div>
+              <div className="v3-problem-point">
+                <span className="v3-problem-index">03</span>
+                <div>
+                  <h2>How was the assessment reached?</h2>
+                  <p>The calculation path, assumptions and adjustments should be presented in order, rather than hidden behind one unexplained result.</p>
+                </div>
+              </div>
+              <div className="v3-problem-point">
+                <span className="v3-problem-index">04</span>
+                <div>
+                  <h2>What happens when something is wrong?</h2>
+                  <p>A member and reviewer should be able to inspect the source information, record a correction and see what changed.</p>
+                </div>
+              </div>
+            </div>
+
+            <div className="v3-problem-outcome">
+              <span>THE RESEARCH OBJECTIVE</span>
+              <strong>An understandable, itemised and reviewable assessment statement — from declared information to final outcome.</strong>
+            </div>
+
+            <div className="v3-slide-actions">
+              <button type="button" className="v3-btn" onClick={() => navigate("intro")}>
+                ← Opening
+              </button>
+              <button type="button" className="v3-btn primary" onClick={() => navigate("scenario")}>
+                Choose a test household →
+              </button>
+            </div>
+          </div>
+        )}
+        {/* ════════════════════════════════════════════════════════════════
+            SLIDE 03 · CHOOSE A HOUSEHOLD
+           ════════════════════════════════════════════════════════════════ */}
+        {screen === "scenario" && (
+          <div className="v3-slide-body v3-scenario-slide">
+            <div className="v3-slide-header">
+              <div>
+                <div className="v3-slide-eyebrow">03 / Select a demonstration household</div>
+                <h1 className="v3-slide-title">Choose a household to walk through the process.</h1>
+                <p className="v3-slide-copy v3-scenario-intro">
+                  Select a synthetic example to prefill the assessment. You will inspect and can edit
+                  its information before the prototype calculates anything.
+                </p>
+              </div>
+              <button
+                type="button"
+                className={`v3-btn${activeScenario === "Custom" ? " primary" : ""}`}
+                onClick={onSelectCustom}
+              >
+                {activeScenario === "Custom" ? "✓ Blank manual entry selected" : "Start with a blank form"}
+              </button>
+            </div>
+
+            <div className="v3-scenario-groups" aria-label="Demonstration household categories">
+              <section className="v3-scenario-group v3-scenario-group--primary">
+                <div className="v3-scenario-group-heading">
+                  <span>GROUP 01</span>
+                  <h2>Declared-earnings households</h2>
+                  <p>Examples with an income source record to inspect and edit.</p>
+                </div>
+                <div className="v3-scenario-options" role="list" aria-label="Declared-earnings households">
+                  {scenarioGroups.earningCases.map((name, index) => {
+                    const seed = SCENARIO_LEDGER_SEEDS[name];
+                    const isSelected = activeScenario === name;
+                    return (
+                      <button
+                        key={name}
+                        type="button"
+                        role="listitem"
+                        className={`v3-scenario-option${isSelected ? " is-selected" : ""}`}
+                        onClick={() => loadScenario(name)}
+                        aria-pressed={isSelected}
+                      >
+                        <span className="v3-scenario-option-index">{String(index + 1).padStart(2, "0")}</span>
+                        <span className="v3-scenario-option-content">
+                          <span className="v3-scenario-option-kind">{demoTypeBadgeLabel(seed)}</span>
+                          <strong>{seed.displayLabel}</strong>
+                          <small>{seed.shortRole}</small>
+                        </span>
+                        <span className="v3-scenario-option-state" aria-hidden="true">{isSelected ? "✓" : "＋"}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+
+              <div className="v3-scenario-groups-secondary">
+                <section className="v3-scenario-group">
+                  <div className="v3-scenario-group-heading">
+                    <span>GROUP 02</span>
+                    <h2>Reference cases</h2>
+                    <p>Different assessment conditions for comparison.</p>
                   </div>
-                  <span className="v3-period-chip">Context and classification</span>
+                  <div className="v3-scenario-options" role="list" aria-label="Reference households">
+                    {scenarioGroups.referenceCases.map((name, index) => {
+                      const seed = SCENARIO_LEDGER_SEEDS[name];
+                      const isSelected = activeScenario === name;
+                      return (
+                        <button
+                          key={name}
+                          type="button"
+                          role="listitem"
+                          className={`v3-scenario-option${isSelected ? " is-selected" : ""}`}
+                          onClick={() => loadScenario(name)}
+                          aria-pressed={isSelected}
+                        >
+                          <span className="v3-scenario-option-index">{String(index + 1).padStart(2, "0")}</span>
+                          <span className="v3-scenario-option-content">
+                            <span className="v3-scenario-option-kind">{demoTypeBadgeLabel(seed)}</span>
+                            <strong>{seed.displayLabel}</strong>
+                            <small>{seed.shortRole}</small>
+                          </span>
+                          <span className="v3-scenario-option-state" aria-hidden="true">{isSelected ? "✓" : "＋"}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
+
+                <section className="v3-scenario-group v3-scenario-group--profile">
+                  <div className="v3-scenario-group-heading">
+                    <span>GROUP 03</span>
+                    <h2>Profile-only examples</h2>
+                    <p>Household details without an invented source-level business ledger.</p>
+                  </div>
+                  <div className="v3-scenario-options" role="list" aria-label="Profile-only examples">
+                    {scenarioGroups.profileOnly.map((name, index) => {
+                      const seed = SCENARIO_LEDGER_SEEDS[name];
+                      const isSelected = activeScenario === name;
+                      return (
+                        <button
+                          key={name}
+                          type="button"
+                          role="listitem"
+                          className={`v3-scenario-option${isSelected ? " is-selected" : ""}`}
+                          onClick={() => loadScenario(name)}
+                          aria-pressed={isSelected}
+                        >
+                          <span className="v3-scenario-option-index">{String(index + 1).padStart(2, "0")}</span>
+                          <span className="v3-scenario-option-content">
+                            <span className="v3-scenario-option-kind">{demoTypeBadgeLabel(seed)}</span>
+                            <strong>{seed.displayLabel}</strong>
+                            <small>{seed.shortRole}</small>
+                          </span>
+                          <span className="v3-scenario-option-state" aria-hidden="true">{isSelected ? "✓" : "＋"}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
+              </div>
+            </div>
+
+            <div className="v3-scenario-selection">
+              <div>
+                <span className="v3-scenario-selection-label">CURRENT SELECTION</span>
+                <strong>{scenarioMeta.displayLabel}</strong>
+                <p>{scenarioSelectionSummary}</p>
+              </div>
+              <button type="button" className="v3-btn primary" onClick={() => navigate("household")}>
+                Continue to household form →
+              </button>
+            </div>
+          </div>
+        )}
+        {/* ════════════════════════════════════════════════════════════════
+            SLIDE 04 · HOUSEHOLD PROFILE
+           ════════════════════════════════════════════════════════════════ */}
+        {screen === "household" && (
+          <div className="v3-slide-body">
+            <div className="v3-slide-header">
+              <div>
+                <div className="v3-slide-eyebrow">04 / Household profile</div>
+                <h1 className="v3-slide-title">Enter the household details.</h1>
+              </div>
+              <span className="v3-case-chip">Synthetic profile · Editable</span>
+            </div>
+
+            <form
+              className="v3-form-sheet v3-household-form"
+              aria-label="Household registration and assessment form"
+              onSubmit={(event) => event.preventDefault()}
+            >
+                <div className="v3-household-form-banner">
+                  <div>
+                    <span>SOCIAL HEALTH CONTRIBUTION RESEARCH · DATA CAPTURE</span>
+                    <strong>Household registration and assessment form</strong>
+                    <p>Enter each detail in the labelled field. Use information declared by the household; leave unknown details unrecorded rather than estimating them.</p>
+                  </div>
+                  <b>FORM 01 · PROFILE</b>
+                </div>
+                <div className="v3-form-section">
+                  <div className="v3-form-section-title">
+                    <strong>1. Household identification and composition</strong>
+                    <span>Enter the member and household details below</span>
+                  </div>
+                  <div className="v3-form-grid">
+                    <div className="v3-field">
+                      <label htmlFor="v3-head-name">Full name of household head</label>
+                      <input
+                        id="v3-head-name"
+                        value={inputs.householdHead ?? ""}
+                        placeholder="e.g. Wanjiru"
+                        onChange={(e) => upd("householdHead", e.target.value)}
+                      />
+                    </div>
+                    <div className="v3-field">
+                      <label htmlFor="v3-county">County</label>
+                      <select
+                        id="v3-county"
+                        value={inputs.county || "Nakuru"}
+                        onChange={(e) => upd("county", e.target.value)}
+                      >
+                        {counties.map((c) => (
+                          <option key={c} value={c}>
+                            {c}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="v3-field">
+                      <label htmlFor="v3-hh-size">Total number of people in household</label>
+                      <input
+                        id="v3-hh-size"
+                        type="number"
+                        min={1}
+                        max={20}
+                        value={inputs.householdSize === "" ? "" : (inputs.householdSize ?? "")}
+                        onChange={(e) => {
+                          const raw = e.target.value;
+                          upd("householdSize", raw === "" ? "" : Math.max(1, Math.round(Number(raw) || 1)));
+                        }}
+                        onBlur={() => {
+                          if (!inputs.householdSize || Number(inputs.householdSize) < 1) {
+                            upd("householdSize", 1);
+                          }
+                        }}
+                      />
+                    </div>
+                    <div className="v3-field">
+                      <label htmlFor="v3-dependants">Number of dependants declared</label>
+                      <input
+                        id="v3-dependants"
+                        type="number"
+                        min={0}
+                        max={20}
+                        value={inputs.dependantCount === "" || inputs.dependantCount === null || inputs.dependantCount === undefined ? "" : inputs.dependantCount}
+                        placeholder="Not recorded"
+                        onChange={(e) => {
+                          const raw = e.target.value;
+                          upd("dependantCount", raw === "" ? null : Math.max(0, Math.round(Number(raw) || 0)));
+                        }}
+                      />
+                    </div>
+                    <div className="v3-field">
+                      <label htmlFor="v3-head-age">Age of household head</label>
+                      <input
+                        id="v3-head-age"
+                        type="number"
+                        min={15}
+                        max={110}
+                        value={inputs.headAge === "" ? "" : (inputs.headAge ?? "")}
+                        onChange={(e) => {
+                          const raw = e.target.value;
+                          upd("headAge", raw === "" ? "" : Math.max(0, Math.round(Number(raw) || 0)));
+                        }}
+                        onBlur={() => {
+                          const n = Number(inputs.headAge);
+                          if (!Number.isFinite(n) || n < 15) upd("headAge", 15);
+                          else if (n > 110) upd("headAge", 110);
+                        }}
+                      />
+                    </div>
+                    <div className="v3-field">
+                      <label htmlFor="v3-head-gender">Gender of household head</label>
+                      <select
+                        id="v3-head-gender"
+                        value={inputs.headGender || "FEMALE"}
+                        onChange={(e) => upd("headGender", e.target.value)}
+                      >
+                        <option value="FEMALE">Female</option>
+                        <option value="MALE">Male</option>
+                      </select>
+                    </div>
+                  </div>
                 </div>
 
-                <table className="v3-flow-table">
-                  <thead>
-                    <tr>
-                      <th>Information item</th>
-                      <th>Reported value</th>
-                      <th>How it is treated in this prototype</th>
-                      <th>In earned-income base?</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr>
-                      <td className="v3-flow-type">M-PESA transaction activity</td>
-                      <td>
-                        <input
-                          id="mpesa-volume"
-                          type="number"
-                          min={0}
-                          value={inputs.grossMpesaMonthly ?? 0}
-                          aria-label="M-PESA transaction activity per month"
-                          onChange={(e) => upd("grossMpesaMonthly", Math.max(0, Number(e.target.value) || 0))}
-                        />{" "}
-                        / month
-                      </td>
-                      <td>Digital activity indicator; transaction volume is not earnings by itself</td>
-                      <td>
-                        <span className="v3-class-pill neutral">No · context only</span>
-                      </td>
-                    </tr>
-                    <tr>
-                      <td className="v3-flow-type">Average retained balance</td>
-                      <td>
-                        <input
-                          id="retained-balance"
-                          type="number"
-                          min={0}
-                          value={inputs.avgRetainedBalance ?? 0}
-                          aria-label="Average retained balance"
-                          onChange={(e) => upd("avgRetainedBalance", Math.max(0, Number(e.target.value) || 0))}
-                        />
-                      </td>
-                      <td>Liquidity context; a balance is not a new income flow</td>
-                      <td>
-                        <span className="v3-class-pill neutral">No · context only</span>
-                      </td>
-                    </tr>
-                    <tr>
-                      <td className="v3-flow-type">Diaspora remittances</td>
-                      <td>
-                        <input
-                          id="remittances"
-                          type="number"
-                          min={0}
-                          value={inputs.diasporaRemittances ?? 0}
-                          aria-label="Diaspora remittances"
-                          onChange={(e) => upd("diasporaRemittances", Math.max(0, Number(e.target.value) || 0))}
-                        />
-                      </td>
-                      <td>Separate transfer category; not earned business income</td>
-                      <td>
-                        <span className="v3-class-pill neutral">No · separate category</span>
-                      </td>
-                    </tr>
-                    <tr>
-                      <td className="v3-flow-type">Social assistance</td>
-                      <td>
-                        <select
-                          id="receives-aid"
-                          aria-label="Receives social assistance"
-                          value={inputs.receivesAid ? "Yes" : "No"}
-                          onChange={(e) => upd("receivesAid", e.target.value === "Yes")}
-                        >
-                          <option value="No">No</option>
-                          <option value="Yes">Yes</option>
-                        </select>
-                      </td>
-                      <td>Household declaration; triggers Regulation 19 review flag when Yes</td>
-                      <td>
-                        <span className="v3-class-pill neutral">No · separate category</span>
-                      </td>
-                    </tr>
-                    <tr>
-                      <td className="v3-flow-type">Fuliza defaults</td>
-                      <td>
-                        <input
-                          id="fuliza-defaults"
-                          type="number"
-                          min={0}
-                          max={50}
-                          value={inputs.fulizaDefaults ?? 0}
-                          aria-label="Fuliza defaults"
-                          onChange={(e) => upd("fulizaDefaults", Math.max(0, Math.round(Number(e.target.value) || 0)))}
-                        />
-                      </td>
-                      <td>Credit / repayment context; not earnings</td>
-                      <td>
-                        <span className="v3-class-pill neutral">No · context only</span>
-                      </td>
-                    </tr>
-                    <tr>
-                      <td className="v3-flow-type">SACCO account</td>
-                      <td>
-                        <select
-                          id="sacco-account"
-                          aria-label="Has active SACCO account"
-                          value={inputs.hasSaccoAccount ? "Yes" : "No"}
-                          onChange={(e) => upd("hasSaccoAccount", e.target.value === "Yes")}
-                        >
-                          <option value="No">No</option>
-                          <option value="Yes">Yes</option>
-                        </select>
-                      </td>
-                      <td>Account ownership flag only (illiquid wealth context)</td>
-                      <td>
-                        <span className="v3-class-pill neutral">No · context only</span>
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
+                <div className="v3-form-section">
+                  <div className="v3-form-section-title">
+                    <strong>2. Support and vulnerability information</strong>
+                    <span>Record only what the household declares</span>
+                  </div>
+                  <div className="v3-form-grid">
+                    <div className="v3-field">
+                      <label htmlFor="v3-aid">Social assistance recipient?</label>
+                      <select
+                        id="v3-aid"
+                        value={inputs.receivesAid ? "Yes" : "No"}
+                        onChange={(e) => upd("receivesAid", e.target.value === "Yes")}
+                      >
+                        <option value="No">No</option>
+                        <option value="Yes">Yes (Inua Jamii / cash transfer)</option>
+                      </select>
+                    </div>
+                    <div className="v3-field">
+                      <label htmlFor="v3-chronic">Chronic illness / disability</label>
+                      <select
+                        id="v3-chronic"
+                        value={
+                          inputs.hasChronicIllness && inputs.hasRegisteredDisability
+                            ? "BOTH"
+                            : inputs.hasChronicIllness
+                              ? "CHRONIC"
+                              : inputs.hasRegisteredDisability
+                                ? "DISABILITY"
+                                : "NONE"
+                        }
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          upd("hasChronicIllness", val === "CHRONIC" || val === "BOTH");
+                          upd("hasRegisteredDisability", val === "DISABILITY" || val === "BOTH");
+                        }}
+                      >
+                        <option value="NONE">None reported</option>
+                        <option value="CHRONIC">Chronic illness (CHE context)</option>
+                        <option value="DISABILITY">Registered disability (NCPWD)</option>
+                        <option value="BOTH">Both reported</option>
+                      </select>
+                    </div>
+                  </div>
+                </div>
+            </form>
 
-                {/* Structured Non-Earned Financial Flows (Chama, Loans, Reimbursements, Remittances) */}
-                <details className="v3-extra-details" open={otherMoneyEntries.length > 0}>
-                  <summary>
-                    Structured non-earned flow records ({otherMoneyEntries.length} recorded) — loans, chama funds,
-                    reimbursements
-                  </summary>
-                  <div style={{ marginTop: 12, display: "grid", gap: 10 }}>
-                    {otherMoneyEntries.map(({ src, originalIndex }, idx) => {
-                      const rule = INCOME_SOURCE_RULES[src.sourceType] || {};
-                      return (
-                        <div
-                          key={src.id || originalIndex}
-                          style={{
-                            border: "1px solid #dfe4df",
-                            padding: 12,
-                            background: "#fafbf8",
-                            display: "grid",
-                            gap: 10
+            <div className="v3-slide-actions">
+              <button type="button" className="v3-btn" onClick={() => navigate("scenario")}>
+                ← Choose household
+              </button>
+              <button type="button" className="v3-btn primary" onClick={() => navigate("living")}>
+                Living circumstances →
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* ════════════════════════════════════════════════════════════════
+            SLIDE 05 · LIVING CIRCUMSTANCES
+           ════════════════════════════════════════════════════════════════ */}
+        {screen === "living" && (
+          <div className="v3-slide-body">
+            <div className="v3-slide-header">
+              <div>
+                <div className="v3-slide-eyebrow">05 / Living circumstances</div>
+                <h1 className="v3-slide-title">Where and how does the household live?</h1>
+              </div>
+              <span className="v3-case-chip">Context only · not converted into income</span>
+            </div>
+
+            <div className="v3-two-col-grid">
+              <div className="v3-form-sheet">
+                <div className="v3-form-section">
+                  <div className="v3-form-section-title">
+                    <strong>Dwelling &amp; tenure</strong>
+                    <span>Recorded context</span>
+                  </div>
+                  <div className="v3-form-grid">
+                    <div className="v3-field">
+                      <label htmlFor="v3-dwelling">Dwelling type</label>
+                      <select
+                        id="v3-dwelling"
+                        value={inputs.dwellingType || "BUNGALOW"}
+                        onChange={(e) => upd("dwellingType", e.target.value)}
+                      >
+                        <option value="BUNGALOW">Bungalow</option>
+                        <option value="APARTMENT">Flat / Apartment</option>
+                        <option value="TRADITIONAL">Traditional</option>
+                        <option value="SHANTY">Informal / Shanty</option>
+                        <option value="ROOM">Single room</option>
+                        <option value="OTHER">Other</option>
+                      </select>
+                    </div>
+                    <div className="v3-field">
+                      <label htmlFor="v3-ownership">Ownership status</label>
+                      <select
+                        id="v3-ownership"
+                        value={inputs.ownershipStatus || "OWNED"}
+                        onChange={(e) => upd("ownershipStatus", e.target.value)}
+                      >
+                        <option value="OWNED">Owner-occupied</option>
+                        <option value="RENTED">Rented</option>
+                        <option value="FAMILY">Family-owned</option>
+                      </select>
+                    </div>
+                    {inputs.ownershipStatus === "RENTED" && (
+                      <div className="v3-field">
+                        <label htmlFor="v3-rent">Monthly rent paid (KSh)</label>
+                        <input
+                          id="v3-rent"
+                          type="number"
+                          min={0}
+                          value={inputs.monthlyRent === "" ? "" : (inputs.monthlyRent ?? "")}
+                          onChange={(e) => {
+                            const raw = e.target.value;
+                            upd("monthlyRent", raw === "" ? "" : Math.max(0, Number(raw) || 0));
                           }}
+                          onBlur={() => {
+                            if (inputs.monthlyRent === "") upd("monthlyRent", 0);
+                          }}
+                        />
+                      </div>
+                    )}
+                    <div className="v3-field">
+                      <label htmlFor="v3-wall">Wall construction</label>
+                      <select
+                        id="v3-wall"
+                        value={inputs.wallMaterial || "STONE"}
+                        onChange={(e) => upd("wallMaterial", e.target.value)}
+                      >
+                        <option value="STONE">Stone</option>
+                        <option value="BRICK">Brick</option>
+                        <option value="WOOD">Wood</option>
+                        <option value="IRON_SHEETS">Iron sheets</option>
+                        <option value="MUD">Mud</option>
+                        <option value="OTHER">Other</option>
+                      </select>
+                    </div>
+                    <div className="v3-field">
+                      <label htmlFor="v3-water">Water source</label>
+                      <select
+                        id="v3-water"
+                        value={inputs.waterSource || "PUBLIC_TAP"}
+                        onChange={(e) => upd("waterSource", e.target.value)}
+                      >
+                        <option value="PUBLIC_TAP">Public tap</option>
+                        <option value="PIPED_DWELLING">Piped into dwelling</option>
+                        <option value="PIPED_YARD">Piped into yard</option>
+                        <option value="BOREHOLE">Borehole</option>
+                        <option value="WELL">Protected well</option>
+                        <option value="RIVER">River / stream</option>
+                      </select>
+                    </div>
+                    <div className="v3-field">
+                      <label htmlFor="v3-lighting">Lighting energy</label>
+                      <select
+                        id="v3-lighting"
+                        value={inputs.lightingEnergy || "ELECTRICITY"}
+                        onChange={(e) => upd("lightingEnergy", e.target.value)}
+                      >
+                        <option value="ELECTRICITY">Electricity</option>
+                        <option value="SOLAR">Solar</option>
+                        <option value="KEROSENE">Kerosene</option>
+                        <option value="OTHER">Other</option>
+                      </select>
+                    </div>
+                    <div className="v3-field">
+                      <label htmlFor="v3-cooking">Cooking fuel</label>
+                      <select
+                        id="v3-cooking"
+                        value={inputs.cookingEnergy || "CHARCOAL"}
+                        onChange={(e) => upd("cookingEnergy", e.target.value)}
+                      >
+                        <option value="CHARCOAL">Charcoal</option>
+                        <option value="LPG">LPG / gas</option>
+                        <option value="ELECTRICITY">Electricity</option>
+                        <option value="FIREWOOD">Firewood</option>
+                        <option value="KEROSENE">Kerosene</option>
+                      </select>
+                    </div>
+                  </div>
+                </div>
+
+                
+              </div>
+
+              <aside className="v3-side-note">
+                <div className="v3-note-label">PMTI vs Declared-Income treatment</div>
+                <h4>A stone house or smartphone is not liquid earnings.</h4>
+                <p>
+                  Some proxy instruments use housing and service characteristics in statistical prediction.
+                  This prototype records living circumstances separately from declared cash earnings,
+                  so they remain visible for review without being treated as monthly cash income.
+                </p>
+                <div className="v3-mini-rule" />
+                <div className="v3-note-label">Recorded summary</div>
+                <ul>
+                  <li>
+                    {formatEnumLabel(inputs.dwellingType, DWELLING_LABELS)} ·{" "}
+                    {formatEnumLabel(inputs.ownershipStatus, OWNERSHIP_LABELS).toLowerCase()}
+                  </li>
+                  <li>
+                    Water: {formatEnumLabel(inputs.waterSource, WATER_LABELS)} ·{" "}
+                    {formatEnumLabel(inputs.lightingEnergy, LIGHTING_LABELS)}
+                  </li>
+                  <li>Assets: {formatAssetsSummary(inputs.assets)}</li>
+                </ul>
+                <button
+                  type="button"
+                  className="v3-text-link v3-assets-open-link"
+                  onClick={() => setShowAssetsEditor(true)}
+                >
+                  Edit assets, land & livestock →
+                </button>
+              </aside>
+            </div>
+
+            <div className="v3-slide-actions">
+              <button type="button" className="v3-btn" onClick={() => navigate("household")}>
+                ← Household profile
+              </button>
+              <button type="button" className="v3-btn primary" onClick={() => navigate("income")}>
+                Income reporting form →
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* ════════════════════════════════════════════════════════════════
+            SLIDE 06 · INCOME REPORTING FORM
+           ════════════════════════════════════════════════════════════════ */}
+        {screen === "income" && (
+          <div className="v3-slide-body">
+            <div className="v3-slide-header">
+              <div>
+                <div className="v3-slide-eyebrow">06 / Income reporting</div>
+                <h1 className="v3-slide-title">Record what the household reports.</h1>
+              </div>
+              <span className="v3-period-chip">Enter figures for each income source</span>
+            </div>
+
+            <div className="v3-income-reporting-intro">
+              <strong>First: Report the household's actual figures</strong>
+              <p>Use the labelled fields below. Enter the total amounts for the number of months covered. The income report underneath each form is prepared automatically; do not enter figures into that report.</p>
+            </div>
+
+            <label className="v3-zero-toggle">
+              <input
+                type="checkbox"
+                checked={Boolean(inputs.hasNoEarnedIncome)}
+                onChange={(e) => {
+                  const checked = e.target.checked;
+                  upd("hasNoEarnedIncome", checked);
+                  if (checked) upd("monthlyNetEarnedIncome", 0);
+                }}
+              />
+              <span>
+                <strong>Household declares zero earned income</strong>. This keeps any inactive draft
+                records auditable while evaluating explicit zero active earnings under Regulation
+                18(2).
+              </span>
+            </label>
+
+            {inputs.hasNoEarnedIncome ? (
+              <div className="v3-formula-note">
+                <b>Explicit zero earned income (Mzee Kamau / zero-earnings pathway)</b>
+                <p>
+                  Earned-income base is explicitly KSh 0/month. Under Regulation 18(2), non-salaried
+                  households default to the KSh 300/month minimum contribution. Paying KSh 300/month
+                  does <strong>not</strong> constitute an approval for financial assistance under
+                  Regulation 19.
+                </p>
+              </div>
+            ) : earnedEntries.length > 0 ? (
+              <>
+                {earnedEntries.map(({ src, originalIndex }, idx) => {
+                const rule = INCOME_SOURCE_RULES[src.sourceType] || INCOME_SOURCE_RULES.OTHER_EARNED;
+                const uiRules = getIncomeSourceUiRules(src);
+                const matchedLine = (liveIncomeSnapshot.lines || []).find(
+                  (line) => line.sourceId === src.id
+                );
+                const period = getIncomeObservationPeriod(src);
+                const months = matchedLine?.observationMonths || period.months;
+                const gross = Number(src.amountReceivedKsh) || 0;
+                const showInventory = uiRules.showOperatingExpenses && hasInventoryLedger(src);
+                const opening = Number(src.openingStockKsh) || 0;
+                const purchases = getStockPurchases(src);
+                const closing = Number(src.closingStockKsh) || 0;
+                const inventoryNeedsReview =
+                  showInventory &&
+                  Number(purchases) > 0 &&
+                  Boolean(matchedLine) &&
+                  matchedLine.costOfGoodsSoldKsh === null;
+                const cogs = showInventory
+                  ? inventoryNeedsReview
+                    ? null
+                    : matchedLine?.costOfGoodsSoldKsh ?? Math.max(0, opening + purchases - closing)
+                  : 0;
+                const nonStockExpenses = Array.isArray(src.expenses)
+                  ? src.expenses
+                      .map((expense, expenseIndex) => ({ expense, expenseIndex }))
+                      .filter(({ expense }) => expense.category !== "STOCK_PURCHASES")
+                  : [];
+                const otherOperatingCosts =
+                  matchedLine?.otherOperatingCostsKsh ??
+                  nonStockExpenses.reduce((sum, item) => sum + (Number(item.expense.amountKsh) || 0), 0);
+                const totalCosts = inventoryNeedsReview
+                  ? null
+                  : matchedLine?.totalReportedCostsKsh ??
+                    (uiRules.showOperatingExpenses
+                      ? Number(cogs || 0) + otherOperatingCosts
+                      : 0);
+                const net = inventoryNeedsReview
+                  ? null
+                  : matchedLine?.reportedNetKsh ?? gross - totalCosts;
+                const sourceLabel = src.label || rule.label;
+                const grossFieldLabel =
+                  src.sourceType === "EMPLOYMENT_WAGES"
+                    ? "Gross wages received during the period"
+                    : "Gross sales or receipts during the period";
+
+                return (
+                  <section key={src.id || originalIndex} className="v3-income-source">
+                    <div className="v3-income-source-head">
+                      <div>
+                        <span className="v3-income-source-kicker">Income source {idx + 1}</span>
+                        <h3>{sourceLabel}</h3>
+                      </div>
+                      {earnedEntries.length > 1 && (
+                        <button
+                          type="button"
+                          className="v3-text-link v3-danger-link"
+                          onClick={() => removeListItem("incomeSources", originalIndex)}
                         >
-                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                            <strong style={{ fontSize: 10, color: "#345445" }}>
-                              Flow {idx + 1}: {rule.label || src.sourceType} ({rule.bucket})
-                            </strong>
+                          Remove source
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="v3-income-form-section">
+                      <h4>1. Identify the income source</h4>
+                      <div className="v3-income-form-grid">
+                        <label className="v3-income-field" htmlFor={`income-source-name-${idx}`}>
+                          <span>Business or income source name</span>
+                          <input
+                            id={`income-source-name-${idx}`}
+                            type="text"
+                            value={src.label || ""}
+                            placeholder="Enter the business or work name"
+                            onChange={(e) => updListItem("incomeSources", originalIndex, "label", e.target.value)}
+                          />
+                        </label>
+                        <label className="v3-income-field" htmlFor={`income-source-type-${idx}`}>
+                          <span>Type of income</span>
+                          <select
+                            id={`income-source-type-${idx}`}
+                            value={src.sourceType}
+                            onChange={(e) => {
+                              const nextType = e.target.value;
+                              updListItem("incomeSources", originalIndex, "sourceType", nextType);
+                              if (!INCOME_SOURCE_RULES[nextType]?.costsAllowed) {
+                                updListItem("incomeSources", originalIndex, "directCostsKsh", 0);
+                                updListItem("incomeSources", originalIndex, "expenses", []);
+                              }
+                            }}
+                          >
+                            {EARNED_SOURCE_TYPES.map((type) => (
+                              <option key={type} value={type}>
+                                {INCOME_SOURCE_RULES[type]?.label || type}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        <label className="v3-income-field" htmlFor={`income-period-start-${idx}`}>
+                          <span>Reporting period start date</span>
+                          <input
+                            id={`income-period-start-${idx}`}
+                            type="date"
+                            max={period.endDate}
+                            value={period.startDate}
+                            onChange={(e) => {
+                              const nextDate = e.target.value;
+                              if (!nextDate) return;
+                              updListItem("incomeSources", originalIndex, "observationStartDate", nextDate);
+                              if (!src.observationEndDate) {
+                                updListItem("incomeSources", originalIndex, "observationEndDate", period.endDate);
+                              }
+                            }}
+                          />
+                        </label>
+                        <label className="v3-income-field" htmlFor={`income-period-end-${idx}`}>
+                          <span>Reporting period end date</span>
+                          <input
+                            id={`income-period-end-${idx}`}
+                            type="date"
+                            min={period.startDate}
+                            value={period.endDate}
+                            onChange={(e) => {
+                              const nextDate = e.target.value;
+                              if (!nextDate) return;
+                              updListItem("incomeSources", originalIndex, "observationEndDate", nextDate);
+                              if (!src.observationStartDate) {
+                                updListItem("incomeSources", originalIndex, "observationStartDate", period.startDate);
+                              }
+                            }}
+                          />
+                        </label>
+                      </div>
+                    </div>
+
+                    <div className="v3-income-form-section">
+                      <h4>2. Report money received</h4>
+                      <div className="v3-income-form-grid v3-income-form-grid--single">
+                        <label className="v3-income-field" htmlFor={`income-gross-${idx}`}>
+                          <span>{grossFieldLabel} (KSh)</span>
+                          <input
+                            id={`income-gross-${idx}`}
+                            type="number"
+                            min={0}
+                            step={1}
+                            inputMode="numeric"
+                            value={src.amountReceivedKsh ?? ""}
+                            placeholder="Enter total received in KSh"
+                            onChange={(e) => {
+                              const raw = e.target.value;
+                              updListItem(
+                                "incomeSources",
+                                originalIndex,
+                                "amountReceivedKsh",
+                                raw === "" ? "" : Math.max(0, Number(raw) || 0)
+                              );
+                            }}
+                          />
+                          <small>Enter the total received across the full period, not a monthly estimate.</small>
+                        </label>
+                      </div>
+                    </div>
+
+                    {uiRules.showOperatingExpenses && (
+                      <div className="v3-income-form-section">
+                        <div className="v3-income-section-heading">
+                          <div>
+                            <h4>3. Report stock and business costs</h4>
+                            <p>Only enter costs that relate to earning this income.</p>
+                          </div>
+                          {!showInventory && (
                             <button
                               type="button"
                               className="v3-text-link"
-                              style={{ color: "#a34b42", padding: 0 }}
+                              onClick={() => enableInventoryReporting(originalIndex)}
+                            >
+                              + Add stock / inventory details
+                            </button>
+                          )}
+                        </div>
+
+                        {showInventory && (
+                          <>
+                            <div className="v3-income-form-grid v3-income-stock-grid">
+                              <label className="v3-income-field" htmlFor={`income-opening-stock-${idx}`}>
+                                <span>Value of stock at the start (KSh)</span>
+                                <input
+                                  id={`income-opening-stock-${idx}`}
+                                  type="number"
+                                  min={0}
+                                  step={1}
+                                  inputMode="numeric"
+                                  value={src.openingStockKsh ?? ""}
+                                  placeholder="Enter opening stock value"
+                                  onChange={(e) => {
+                                    const raw = e.target.value;
+                                    updListItem(
+                                      "incomeSources",
+                                      originalIndex,
+                                      "openingStockKsh",
+                                      raw === "" ? "" : Math.max(0, Number(raw) || 0)
+                                    );
+                                  }}
+                                />
+                                <small>Value of goods available when the reporting period began.</small>
+                              </label>
+                              <label className="v3-income-field" htmlFor={`income-stock-purchases-${idx}`}>
+                                <span>Total stock purchases during the period (KSh)</span>
+                                <input
+                                  id={`income-stock-purchases-${idx}`}
+                                  type="number"
+                                  min={0}
+                                  step={1}
+                                  inputMode="numeric"
+                                  value={src.expenses?.find((expense) => expense.category === "STOCK_PURCHASES")?.amountKsh ?? ""}
+                                  placeholder="Enter total spent on stock"
+                                  onChange={(e) => updateStockPurchases(originalIndex, e.target.value)}
+                                />
+                                <small>Total paid for goods bought for resale during the period.</small>
+                              </label>
+                              <label className="v3-income-field" htmlFor={`income-closing-stock-${idx}`}>
+                                <span>Value of stock remaining at the end (KSh)</span>
+                                <input
+                                  id={`income-closing-stock-${idx}`}
+                                  type="number"
+                                  min={0}
+                                  step={1}
+                                  inputMode="numeric"
+                                  value={src.closingStockKsh ?? ""}
+                                  placeholder="Enter closing stock value"
+                                  onChange={(e) => {
+                                    const raw = e.target.value;
+                                    updListItem(
+                                      "incomeSources",
+                                      originalIndex,
+                                      "closingStockKsh",
+                                      raw === "" ? "" : Math.max(0, Number(raw) || 0)
+                                    );
+                                  }}
+                                />
+                                <small>Value of goods still unsold at the end of the period.</small>
+                              </label>
+                            </div>
+                            <p className="v3-income-help">
+                              Opening and closing stock are values of goods at two points in time. They are not monthly income figures.
+                            </p>
+                          </>
+                        )}
+
+                        <div className="v3-income-expenses-heading">
+                          <h5>Other operating expenses</h5>
+                          <span>Examples: rent, transport, labour, repairs and licence fees.</span>
+                        </div>
+
+                        {nonStockExpenses.length > 0 ? (
+                          <div className="v3-income-expense-list">
+                            {nonStockExpenses.map(({ expense, expenseIndex }, itemIndex) => (
+                              <div className="v3-income-expense-row" key={expense.id || expenseIndex}>
+                                <label className="v3-income-field" htmlFor={`income-expense-category-${idx}-${itemIndex}`}>
+                                  <span>Expense category</span>
+                                  <select
+                                    id={`income-expense-category-${idx}-${itemIndex}`}
+                                    value={expense.category}
+                                    onChange={(e) => updateExpenseItemCategory(originalIndex, expenseIndex, e.target.value)}
+                                  >
+                                    {OPERATING_EXPENSE_OPTIONS.map((option) => (
+                                      <option key={option.value} value={option.value}>{option.label}</option>
+                                    ))}
+                                  </select>
+                                </label>
+                                <label className="v3-income-field" htmlFor={`income-expense-amount-${idx}-${itemIndex}`}>
+                                  <span>Amount paid during the period (KSh)</span>
+                                  <input
+                                    id={`income-expense-amount-${idx}-${itemIndex}`}
+                                    type="number"
+                                    min={0}
+                                    step={1}
+                                    inputMode="numeric"
+                                    value={expense.amountKsh ?? ""}
+                                    placeholder="Enter expense total"
+                                    onChange={(e) => updateExpenseItemAmount(originalIndex, expenseIndex, e.target.value)}
+                                  />
+                                </label>
+                                <button
+                                  type="button"
+                                  className="v3-text-link v3-danger-link v3-income-expense-remove"
+                                  onClick={() => removeOperatingExpense(originalIndex, expenseIndex)}
+                                >
+                                  Remove
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        ) : !showInventory && src.directCostsKsh !== undefined && src.directCostsKsh !== null ? (
+                          <label className="v3-income-field v3-income-legacy-cost" htmlFor={`income-direct-costs-${idx}`}>
+                            <span>Total other reported business costs (KSh)</span>
+                            <input
+                              id={`income-direct-costs-${idx}`}
+                              type="number"
+                              min={0}
+                              step={1}
+                              inputMode="numeric"
+                              value={src.directCostsKsh ?? ""}
+                              placeholder="Enter total business costs"
+                              onChange={(e) =>
+                                updListItem(
+                                  "incomeSources",
+                                  originalIndex,
+                                  "directCostsKsh",
+                                  e.target.value === "" ? "" : Math.max(0, Number(e.target.value) || 0)
+                                )
+                              }
+                            />
+                            <small>Use this when the costs have not been split into separate categories.</small>
+                          </label>
+                        ) : (
+                          <p className="v3-income-empty">
+                            No other operating expenses have been entered for this source.
+                          </p>
+                        )}
+
+                        <button
+                          type="button"
+                          className="v3-text-link v3-income-add-expense"
+                          onClick={() => addOperatingExpense(originalIndex)}
+                        >
+                          + Add another business expense
+                        </button>
+                      </div>
+                    )}
+
+                    {!uiRules.showOperatingExpenses && (
+                      <div className="v3-income-cost-rule">
+                        <strong>Business costs are not deducted for this income type.</strong>
+                        <span>The prototype treats reported wages as earned income without business-expense deductions.</span>
+                      </div>
+                    )}
+
+                    <section className="v3-income-report" aria-label={`Calculated income report for ${sourceLabel}`}>
+                      <div className="v3-income-report-head">
+                        <div>
+                          <span>Automatically prepared report</span>
+                          <h4>Income report</h4>
+                        </div>
+                        <p>These results are calculated from the entries above. You do not type into this section.</p>
+                      </div>
+                      <div className="v3-income-report-period">
+                        <span>Reporting period</span>
+                        <strong>{period.startDate} to {period.endDate}</strong>
+                        <small>{months} calendar month{months === 1 ? "" : "s"} used for the monthly average.</small>
+                      </div>
+                      <div className="v3-income-report-lines">
+                        <div>
+                          <span>Gross receipts reported</span>
+                          <strong>{formatKsh(gross)}</strong>
+                        </div>
+                        {showInventory && (
+                          <div className={inventoryNeedsReview ? "v3-income-report-pending" : ""}>
+                            <span>Cost of goods sold</span>
+                            <strong>{inventoryNeedsReview ? "Pending stock review" : formatKsh(cogs)}</strong>
+                            <small>
+                              {inventoryNeedsReview
+                                ? "Enter the opening and closing stock values before this cost can be confirmed."
+                                : `${formatKsh(opening)} opening stock + ${formatKsh(purchases)} stock purchases minus ${formatKsh(closing)} closing stock`}
+                            </small>
+                          </div>
+                        )}
+                        {uiRules.showOperatingExpenses ? (
+                          <div>
+                            <span>Other operating expenses</span>
+                            <strong>{formatKsh(otherOperatingCosts)}</strong>
+                          </div>
+                        ) : (
+                          <div>
+                            <span>Business expenses</span>
+                            <strong>Not deducted for this income type</strong>
+                          </div>
+                        )}
+                        <div className={inventoryNeedsReview ? "v3-income-report-pending" : ""}>
+                          <span>Total business costs</span>
+                          <strong>{inventoryNeedsReview ? "Pending stock review" : formatKsh(totalCosts)}</strong>
+                        </div>
+                        <div className={`v3-income-report-net ${inventoryNeedsReview ? "v3-income-report-pending" : ""}`}>
+                          <span>Net earned income for the period</span>
+                          <strong>{inventoryNeedsReview ? "Pending stock review" : formatKsh(net)}</strong>
+                          <small>
+                            {inventoryNeedsReview
+                              ? "The report cannot confirm net income until the stock figures are completed."
+                              : "Gross receipts minus total business costs"}
+                          </small>
+                        </div>
+                        <div className={`v3-income-report-monthly ${inventoryNeedsReview ? "v3-income-report-pending" : ""}`}>
+                          <span>Average net earned income per month</span>
+                          <strong>{inventoryNeedsReview ? "Pending stock review" : formatKsh(net / months)}</strong>
+                          <small>
+                            {inventoryNeedsReview
+                              ? "Complete the stock details to calculate the monthly average."
+                              : `${formatKsh(net)} divided by ${months} months`}
+                          </small>
+                        </div>
+                      </div>
+                      {showInventory && (
+                        <p className="v3-income-report-note">
+                          Opening and closing stock are inventory balances, not monthly income. They are included only to work out the cost of goods sold.
+                        </p>
+                      )}
+                    </section>
+                  </section>
+                );
+              })}
+                <div style={{ marginBottom: 14 }}>
+                  <button
+                    type="button"
+                    className="v3-text-link"
+                    onClick={() =>
+                      addListItem("incomeSources", {
+                        id: `src-extra-${Date.now()}`,
+                        sourceType: "CASUAL_LABOUR",
+                        label: "Additional earned income",
+                        monthsObserved: 12,
+                        observationStartDate: DEFAULT_COMMON_ASSESSMENT_PERIOD.startDate,
+                        observationEndDate: DEFAULT_COMMON_ASSESSMENT_PERIOD.endDate,
+                        amountReceivedKsh: 0,
+                        directCostsKsh: 0,
+                        expenses: []
+                      })
+                    }
+                  >
+                    + Add another earned-income source
+                  </button>
+                </div>
+              </>
+            ) : isProfileOnlyScenario ? (
+              <div className="v3-profile-only-box">
+                <div className="v3-slide-eyebrow">Profile-only synthetic example</div>
+                <h3>
+                  Preset monthly net baseline: {formatKsh(inputs.monthlyNetEarnedIncome || 0)} / month
+                </h3>
+                <p>
+                  {scenarioMeta.syntheticSeedNote} Gross turnover and expenses are{" "}
+                  <strong>not fabricated</strong> from monthly net earnings.
+                </p>
+                <div style={{ marginTop: 12 }}>
+                  <button
+                    type="button"
+                    className="v3-btn"
+                    onClick={() =>
+                      addListItem("incomeSources", {
+                        id: `src-manual-${Date.now()}`,
+                        sourceType: "SELF_EMPLOYMENT",
+                        label: "Live entered trade or enterprise",
+                        monthsObserved: 12,
+                        observationStartDate: DEFAULT_COMMON_ASSESSMENT_PERIOD.startDate,
+                        observationEndDate: DEFAULT_COMMON_ASSESSMENT_PERIOD.endDate,
+                        amountReceivedKsh: 0,
+                        directCostsKsh: 0,
+                        openingStockKsh: 0,
+                        closingStockKsh: 0,
+                        expenses: [
+                          { id: `exp-stock-${Date.now()}`, category: "STOCK_PURCHASES", amountKsh: 0 },
+                          { id: `exp-ops-${Date.now()}`, category: "OTHER_OPERATING", amountKsh: 0 }
+                        ]
+                      })
+                    }
+                  >
+                    + Author a live structured source instead
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="v3-profile-only-box">
+                <div className="v3-slide-eyebrow">Custom household entry</div>
+                <h3>No earned-income sources recorded yet.</h3>
+                <p>
+                  Add a source ledger to itemise gross receipts and allowable costs, or declare
+                  zero earned income above.
+                </p>
+                <button
+                  type="button"
+                  className="v3-btn primary"
+                  onClick={() =>
+                    addListItem("incomeSources", {
+                      id: `src-custom-${Date.now()}`,
+                      sourceType: "SELF_EMPLOYMENT",
+                      label: "Small business / trade",
+                      monthsObserved: 12,
+                      observationStartDate: DEFAULT_COMMON_ASSESSMENT_PERIOD.startDate,
+                      observationEndDate: DEFAULT_COMMON_ASSESSMENT_PERIOD.endDate,
+                      amountReceivedKsh: 0,
+                      directCostsKsh: 0,
+                      openingStockKsh: 0,
+                      closingStockKsh: 0,
+                      expenses: [
+                        { id: `exp-stock-${Date.now()}`, category: "STOCK_PURCHASES", amountKsh: 0 },
+                        { id: `exp-ops-${Date.now()}`, category: "OTHER_OPERATING", amountKsh: 0 }
+                      ]
+                    })
+                  }
+                >
+                  + Add earned-income source
+                </button>
+              </div>
+            )}
+
+            {(!liveIncomeSnapshot.isValid ||
+              (liveIncomeSnapshot.reviewFlags || []).some(
+                (f) => f.code !== "DIRECT_ENTRY_DEMO_BASELINE"
+              )) && (
+              <div className="v3-alert-box">
+                {!liveIncomeSnapshot.isValid
+                  ? (liveIncomeSnapshot.errors || []).join(" ")
+                  : liveIncomeSnapshot.reviewFlags
+                      .filter((f) => f.code !== "DIRECT_ENTRY_DEMO_BASELINE")
+                      .map((f) => f.message)
+                      .join(" ")}
+              </div>
+            )}
+
+            <div className="v3-ledger-summary">
+              <div>
+                <span>Total gross receipts (annualised)</span>
+                <strong>{liveGrossAnnual !== null ? formatKsh(liveGrossAnnual) : "Profile-only"}</strong>
+              </div>
+              <div>
+                <span>Total business costs (annualised)</span>
+                <strong>{hasInventoryReview ? "Pending stock review" : liveCostsAnnual !== null ? formatKsh(liveCostsAnnual) : "Not itemised"}</strong>
+              </div>
+              <div>
+                <span>Net earned income (annualised)</span>
+                <strong>{hasInventoryReview ? "Pending stock review" : formatKsh(liveNetAnnual)}</strong>
+              </div>
+            </div>
+
+            <div className="v3-slide-actions">
+              <button type="button" className="v3-btn" onClick={() => navigate("living")}>
+                ← Living circumstances
+              </button>
+              <button type="button" className="v3-btn primary" onClick={() => navigate("other")}>
+                Other money &amp; context →
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* ════════════════════════════════════════════════════════════════
+            SLIDE 07 · OTHER MONEY & CONTEXT
+           ════════════════════════════════════════════════════════════════ */}
+        {screen === "other" && (
+          <div className="v3-slide-body">
+            <div className="v3-slide-header">
+              <div>
+                <div className="v3-slide-eyebrow">07 / Other money and context</div>
+                <h1 className="v3-slide-title">Not every movement of money is income.</h1>
+              </div>
+              <span className="v3-case-chip">Strictly separated from earned income</span>
+            </div>
+
+            <div className="v3-other-form">
+              <div className="v3-other-form-intro">
+                <strong>Other money, transfers and financial context</strong>
+                <p>Enter what the household reports. These are separate declaration fields, not additions to the earned-income total. Use monthly amounts where stated and the current balance for retained funds.</p>
+              </div>
+
+              <section className="v3-other-form-section">
+                <div className="v3-other-section-heading">
+                  <div>
+                    <h2>Transaction activity and liquidity</h2>
+                    <p>These figures help describe cash movement and available balances. Transaction volume is not the same as personal earnings.</p>
+                  </div>
+                </div>
+                <div className="v3-other-form-grid">
+                  <label className="v3-other-field" htmlFor="mpesa-volume">
+                    <span className="v3-other-field-label">M-PESA transaction activity</span>
+                    <div className="v3-other-input-wrap">
+                      <span>KSh / month</span>
+                      <input
+                        id="mpesa-volume"
+                        type="number"
+                        min={0}
+                        aria-label="M-PESA transaction activity per month"
+                        value={inputs.grossMpesaMonthly === "" ? "" : (inputs.grossMpesaMonthly ?? "")}
+                        onChange={(e) => {
+                          const raw = e.target.value;
+                          upd("grossMpesaMonthly", raw === "" ? "" : Math.max(0, Number(raw) || 0));
+                        }}
+                        onBlur={() => {
+                          if (inputs.grossMpesaMonthly === "") upd("grossMpesaMonthly", 0);
+                        }}
+                      />
+                    </div>
+                    <small>Total transaction volume passing through the account. Not automatically treated as income.</small>
+                    <span className="v3-other-status">Recorded as transaction context only</span>
+                  </label>
+
+                  <label className="v3-other-field" htmlFor="retained-balance">
+                    <span className="v3-other-field-label">Average retained balance</span>
+                    <div className="v3-other-input-wrap">
+                      <span>KSh balance</span>
+                      <input
+                        id="retained-balance"
+                        type="number"
+                        min={0}
+                        aria-label="Average retained balance"
+                        value={inputs.avgRetainedBalance === "" ? "" : (inputs.avgRetainedBalance ?? "")}
+                        onChange={(e) => {
+                          const raw = e.target.value;
+                          upd("avgRetainedBalance", raw === "" ? "" : Math.max(0, Number(raw) || 0));
+                        }}
+                        onBlur={() => {
+                          if (inputs.avgRetainedBalance === "") upd("avgRetainedBalance", 0);
+                        }}
+                      />
+                    </div>
+                    <small>Money typically left in accounts or wallets. A balance is not new income.</small>
+                    <span className="v3-other-status">Recorded as liquidity context only</span>
+                  </label>
+
+                  <label className="v3-other-field" htmlFor="remittances">
+                    <span className="v3-other-field-label">Family / diaspora remittances</span>
+                    <div className="v3-other-input-wrap">
+                      <span>KSh / month</span>
+                      <input
+                        id="remittances"
+                        type="number"
+                        min={0}
+                        aria-label="Family and diaspora remittances per month"
+                        value={inputs.diasporaRemittances === "" ? "" : (inputs.diasporaRemittances ?? "")}
+                        onChange={(e) => {
+                          const raw = e.target.value;
+                          upd("diasporaRemittances", raw === "" ? "" : Math.max(0, Number(raw) || 0));
+                        }}
+                        onBlur={() => {
+                          if (inputs.diasporaRemittances === "") upd("diasporaRemittances", 0);
+                        }}
+                      />
+                    </div>
+                    <small>Support received from relatives or people living outside the household.</small>
+                    <span className="v3-other-status review">Kept separate · policy classification required</span>
+                  </label>
+                </div>
+              </section>
+
+              <section className="v3-other-form-section">
+                <div className="v3-other-section-heading">
+                  <div>
+                    <h2>Debt and membership context</h2>
+                    <p>Record these facts without treating borrowing or account membership as earned income.</p>
+                  </div>
+                </div>
+                <div className="v3-other-form-grid v3-other-form-grid--two">
+                  <label className="v3-other-field" htmlFor="fuliza-defaults">
+                    <span className="v3-other-field-label">Fuliza defaults recorded</span>
+                    <div className="v3-other-input-wrap">
+                      <span>Number of defaults</span>
+                      <input
+                        id="fuliza-defaults"
+                        type="number"
+                        min={0}
+                        max={50}
+                        aria-label="Number of Fuliza defaults"
+                        value={inputs.fulizaDefaults === "" ? "" : (inputs.fulizaDefaults ?? "")}
+                        onChange={(e) => {
+                          const raw = e.target.value;
+                          upd("fulizaDefaults", raw === "" ? "" : Math.max(0, Math.round(Number(raw) || 0)));
+                        }}
+                        onBlur={() => {
+                          if (inputs.fulizaDefaults === "") upd("fulizaDefaults", 0);
+                        }}
+                      />
+                    </div>
+                    <small>Enter the number of defaults reported for the recorded period.</small>
+                    <span className="v3-other-status">Debt-distress context only</span>
+                  </label>
+
+                  <label className="v3-other-field" htmlFor="sacco-account">
+                    <span className="v3-other-field-label">Active SACCO account</span>
+                    <select
+                      id="sacco-account"
+                      aria-label="Has active SACCO account"
+                      value={inputs.hasSaccoAccount ? "Yes" : "No"}
+                      onChange={(e) => upd("hasSaccoAccount", e.target.value === "Yes")}
+                    >
+                      <option value="No">No</option>
+                      <option value="Yes">Yes</option>
+                    </select>
+                    <small>Membership is recorded as context and is not a measure of disposable income.</small>
+                    <span className="v3-other-status">Membership context only</span>
+                  </label>
+                </div>
+              </section>
+
+              {inputs.isGroupTreasurer && (
+                <div className="v3-other-notice">
+                  <strong>Group / chama treasurer role recorded</strong>
+                  <span>Money held in a group wallet is treated as custodial funds unless a personal beneficial amount is separately established.</span>
+                </div>
+              )}
+
+              <section className="v3-other-form-section">
+                <div className="v3-other-section-heading v3-other-section-heading--actions">
+                  <div>
+                    <h2>Other declared cash flows</h2>
+                    <p>Loans, reimbursements, chama funds and other non-earned flows can be recorded separately for review.</p>
+                  </div>
+                  <button
+                    type="button"
+                    className="v3-btn"
+                    onClick={() =>
+                      addListItem("incomeSources", {
+                        id: `flow-${Date.now()}`,
+                        sourceType: "GROUP_FUNDS",
+                        label: "Other declared cash flow",
+                        monthsObserved: 12,
+                        observationStartDate: DEFAULT_COMMON_ASSESSMENT_PERIOD.startDate,
+                        observationEndDate: DEFAULT_COMMON_ASSESSMENT_PERIOD.endDate,
+                        amountReceivedKsh: 0,
+                        directCostsKsh: 0,
+                        expenses: []
+                      })
+                    }
+                  >
+                    + Add a cash-flow entry
+                  </button>
+                </div>
+
+                {otherMoneyEntries.length > 0 ? (
+                  <div className="v3-other-flow-list">
+                    {otherMoneyEntries.map(({ src, originalIndex }, flowIndex) => {
+                      const rule = INCOME_SOURCE_RULES[src.sourceType] || {};
+                      const bucketExplanation =
+                        rule.bucket === "FIDUCIARY_FLOW"
+                          ? "Custodial funds held for other group members; not personal earned income."
+                          : rule.bucket === "POLICY_REVIEW"
+                            ? "Transfer recorded separately; its treatment requires an explicit policy decision."
+                            : "Loan, reimbursement or other non-earned flow; kept outside the earned-income total.";
+                      return (
+                        <div className="v3-other-flow-item" key={src.id || originalIndex}>
+                          <div className="v3-other-flow-heading">
+                            <strong>Cash-flow record {flowIndex + 1}</strong>
+                            <button
+                              type="button"
+                              className="v3-text-link v3-danger-link"
                               onClick={() => removeListItem("incomeSources", originalIndex)}
                             >
-                              Remove
+                              Remove entry
                             </button>
                           </div>
-                          <div className="v3-form-grid">
-                            <div className="v3-field">
-                              <label>Flow category</label>
+                          <div className="v3-other-flow-grid">
+                            <label className="v3-other-field" htmlFor={`other-flow-type-${flowIndex}`}>
+                              <span className="v3-other-field-label">Cash-flow category</span>
                               <select
+                                id={`other-flow-type-${flowIndex}`}
                                 value={src.sourceType}
-                                onChange={(e) => updListItem("incomeSources", originalIndex, "sourceType", e.target.value)}
+                                onChange={(e) =>
+                                  updListItem("incomeSources", originalIndex, "sourceType", e.target.value)
+                                }
                               >
                                 {OTHER_MONEY_SOURCE_TYPES.map((k) => (
                                   <option key={k} value={k}>
@@ -1668,1359 +2117,1139 @@ export default function PresentationV3({
                                   </option>
                                 ))}
                               </select>
-                            </div>
-                            <div className="v3-field">
-                              <label>12-month flow amount (KSh)</label>
+                            </label>
+                            <label className="v3-other-field" htmlFor={`other-flow-label-${flowIndex}`}>
+                              <span className="v3-other-field-label">Description / source</span>
                               <input
+                                id={`other-flow-label-${flowIndex}`}
+                                type="text"
+                                value={src.label || ""}
+                                placeholder="e.g. family loan or chama funds"
+                                onChange={(e) =>
+                                  updListItem("incomeSources", originalIndex, "label", e.target.value)
+                                }
+                              />
+                            </label>
+                            <label className="v3-other-field" htmlFor={`other-flow-amount-${flowIndex}`}>
+                              <span className="v3-other-field-label">Total received in period</span>
+                              <div className="v3-other-input-wrap">
+                                <span>KSh total</span>
+                                <input
+                                  id={`other-flow-amount-${flowIndex}`}
+                                  type="number"
+                                  min={0}
+                                  value={src.amountReceivedKsh === "" ? "" : (src.amountReceivedKsh ?? "")}
+                                  onChange={(e) =>
+                                    updListItem(
+                                      "incomeSources",
+                                      originalIndex,
+                                      "amountReceivedKsh",
+                                      e.target.value === "" ? "" : Math.max(0, Number(e.target.value) || 0)
+                                    )
+                                  }
+                                />
+                              </div>
+                            </label>
+                            <label className="v3-other-field" htmlFor={`other-flow-months-${flowIndex}`}>
+                              <span className="v3-other-field-label">Months observed</span>
+                              <input
+                                id={`other-flow-months-${flowIndex}`}
                                 type="number"
-                                min={0}
-                                value={src.amountReceivedKsh ?? 0}
+                                min={1}
+                                max={12}
+                                value={src.monthsObserved ?? 12}
                                 onChange={(e) =>
                                   updListItem(
                                     "incomeSources",
                                     originalIndex,
-                                    "amountReceivedKsh",
-                                    e.target.value === "" ? 0 : Math.max(0, Number(e.target.value) || 0)
+                                    "monthsObserved",
+                                    e.target.value === "" ? "" : Math.min(12, Math.max(1, Math.round(Number(e.target.value) || 1)))
                                   )
                                 }
                               />
-                            </div>
+                            </label>
+                          </div>
+                          <div className="v3-other-flow-rule">
+                            <strong>Classification:</strong> {bucketExplanation}
+                            <span>Not added to the earned-income base on this slide.</span>
                           </div>
                         </div>
                       );
                     })}
-                    <div>
-                      <button
-                        type="button"
-                        className="v3-btn"
-                        onClick={() =>
-                          addListItem("incomeSources", {
-                            id: `flow-${Date.now()}`,
-                            sourceType: "GROUP_FUNDS",
-                            monthsObserved: 12,
-                            amountReceivedKsh: 0,
-                            directCostsKsh: 0,
-                            expenses: []
-                          })
-                        }
-                      >
-                        + Add separate non-earned flow record
-                      </button>
-                    </div>
                   </div>
-                </details>
+                ) : (
+                  <div className="v3-other-empty">No separate non-earned cash flows have been entered. Add a record only where the household reports one.</div>
+                )}
+              </section>
 
-                <div className="v3-context-band">
-                  <div>
-                    <b>What enters the proposed AGI base</b>
-                    <p>
-                      Resolved declared net earned income only: the retail trading receipts after the recorded stock
-                      and operating costs have been reconciled.
-                    </p>
-                  </div>
-                  <div>
-                    <b>What stays separate</b>
-                    <p>
-                      Transfers, balances, credit indicators and asset ownership remain separately labelled. Their policy
-                      treatment requires explicit rules; they are not silently added to earnings.
-                    </p>
-                  </div>
+              <div className="v3-other-boundary">
+                <div>
+                  <span>Proposed earned-income base</span>
+                  <strong>{formatKsh(liveNetAnnual)} per year</strong>
+                  <p>Carried forward from the earned-income worksheet on Slide 06.</p>
                 </div>
-
-                <div className="v3-actions">
-                  <div className="v3-actions-left">
-                    <button type="button" className="v3-btn" onClick={() => navigate("income")}>
-                      ← Earned income
-                    </button>
-                    <span className="v3-tiny-status">
-                      {otherMoneyEntries.length > 0
-                        ? `${otherMoneyEntries.length} structured flow record(s) separated`
-                        : "No additional flow records in this synthetic case"}
-                    </span>
-                  </div>
-                  <button type="button" className="v3-btn primary" onClick={() => navigate("review")}>
-                    Review the declaration →
-                  </button>
+                <div>
+                  <span>Separate contextual records</span>
+                  <strong>Not added to earned income</strong>
+                  <p>M-PESA activity, retained balances, loans, reimbursements and custodial chama funds remain separately identified.</p>
                 </div>
               </div>
             </div>
-          )}
 
-          {/* ── 04 / REVIEW DECLARATION ── */}
-          {screen === "review" && (
-            <div className="v3-screen">
-              <div className="v3-kicker">04 / Declaration review</div>
-              <div className="v3-review-intro">
-                <div>
-                  <h1 className="v3-screen-title">Check every detail before calculating.</h1>
-                  <p className="v3-screen-intro" style={{ marginBottom: 0 }}>
-                    This is the member’s last chance to review the information. Nothing should be calculated until the
-                    presenter confirms that the record is correct.
-                  </p>
-                </div>
-                <span
-                  className={`v3-review-check ${
-                    isBlockedReview ? (isProvisionalPolicy ? "warn" : "error") : ""
-                  }`}
-                >
-                  {isBlockedReview
-                    ? isProvisionalPolicy
-                      ? "⚠ Provisional — policy rule pending"
-                      : "✕ Review required before calculation"
-                    : "✓ Ready for presenter review"}
-                </span>
+            <div className="v3-slide-actions">
+              <button type="button" className="v3-btn" onClick={() => navigate("income")}>
+                ← Earned income
+              </button>
+              <button type="button" className="v3-btn primary" onClick={() => navigate("review")}>
+                Review declaration →
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* ════════════════════════════════════════════════════════════════
+            SLIDE 08 · REVIEW DECLARATION
+           ════════════════════════════════════════════════════════════════ */}
+        {screen === "review" && (
+          <div className="v3-slide-body">
+            <div className="v3-slide-header">
+              <div>
+                <div className="v3-slide-eyebrow">08 / Declaration review &amp; confirmation</div>
+                <h1 className="v3-slide-title">Confirm the declaration before calculating.</h1>
               </div>
+              <span
+                className={`v3-review-check ${
+                  isBlockedReview ? (isProvisionalPolicy ? "warn" : "error") : ""
+                }`}
+              >
+                {isBlockedReview
+                  ? isProvisionalPolicy
+                    ? "Provisional — policy rule pending"
+                    : "Review required — calculation blocked"
+                  : "Ready for confirmation"}
+              </span>
+            </div>
 
-              <div className="v3-review-board">
-                <div className="v3-review-block">
-                  <div className="v3-review-block-head">
-                    <strong>01 · Household profile</strong>
-                    <button type="button" onClick={() => navigate("household")}>
-                      Edit details ↗
-                    </button>
-                  </div>
-                  <div className="v3-review-line">
-                    <span>Household head</span>
-                    <b>
-                      {headName} · {genderDisplay} · {inputs.headAge || "—"}
-                    </b>
-                  </div>
-                  <div className="v3-review-line">
-                    <span>County</span>
-                    <b>{countyDisplay}</b>
-                  </div>
-                  <div className="v3-review-line">
-                    <span>Household size</span>
-                    <b>
-                      {inputs.householdSize} members
-                      {inputs.dependantCount !== null && inputs.dependantCount !== undefined
-                        ? ` · ${inputs.dependantCount} dependants`
-                        : ""}
-                    </b>
-                  </div>
-                  <div className="v3-review-line">
-                    <span>Dwelling</span>
-                    <b>
-                      {formatEnumLabel(inputs.dwellingType, DWELLING_LABELS)} ·{" "}
-                      {formatEnumLabel(inputs.ownershipStatus, OWNERSHIP_LABELS).toLowerCase()}
-                    </b>
-                  </div>
-                  <div className="v3-review-line">
-                    <span>Services</span>
-                    <b>
-                      {formatEnumLabel(inputs.waterSource, WATER_LABELS)} ·{" "}
-                      {formatEnumLabel(inputs.lightingEnergy, LIGHTING_LABELS).toLowerCase()}
-                    </b>
-                  </div>
-                  <div className="v3-review-line">
-                    <span>Assets</span>
-                    <b>{formatAssetsSummary(inputs.assets)}</b>
-                  </div>
+            <div className="v3-review-board">
+              <div className="v3-review-block">
+                <div className="v3-review-block-head">
+                  <strong>04 · Household profile</strong>
+                  <button type="button" onClick={() => navigate("household")}>
+                    Edit profile ↗
+                  </button>
                 </div>
-
-                <div className="v3-review-block">
-                  <div className="v3-review-block-head">
-                    <strong>02 · Earned income</strong>
-                    <button type="button" onClick={() => navigate("income")}>
-                      Edit ledger ↗
-                    </button>
-                  </div>
-                  <div className="v3-review-line">
-                    <span>Income source</span>
-                    <b>
-                      {inputs.hasNoEarnedIncome
-                        ? "Zero earned income declared"
-                        : earnedLinesLive.length > 0
-                          ? earnedLinesLive.map((l) => l.label).join(", ")
-                          : "Direct demonstration baseline"}
-                    </b>
-                  </div>
-                  <div className="v3-review-line">
-                    <span>Gross receipts</span>
-                    <b>{formatKsh(liveGrossAnnual)}</b>
-                  </div>
-                  <div className="v3-review-line">
-                    <span>Cost of goods sold</span>
-                    <b>
-                      {formatKsh(
-                        earnedLinesLive.reduce((s, l) => s + (l.costOfGoodsSoldKsh || 0), 0)
-                      )}
-                    </b>
-                  </div>
-                  <div className="v3-review-line">
-                    <span>Other operating costs</span>
-                    <b>
-                      {formatKsh(
-                        earnedLinesLive.reduce((s, l) => s + (l.otherOperatingCostsKsh || 0), 0)
-                      )}
-                    </b>
-                  </div>
-                  <div className="v3-review-line">
-                    <span>Total operating costs</span>
-                    <b>{formatKsh(liveCostsAnnual)}</b>
-                  </div>
-                  <div className="v3-review-line">
-                    <span>Net earned income</span>
-                    <b>{formatKsh(liveNetAnnual)} / year</b>
-                  </div>
+                <div className="v3-review-line">
+                  <span>Household head</span>
+                  <b>{headName} · {genderDisplay} · {inputs.headAge || "—"} yrs</b>
                 </div>
-
-                <div className="v3-review-block">
-                  <div className="v3-review-block-head">
-                    <strong>03 · Other money and context</strong>
-                    <button type="button" onClick={() => navigate("other")}>
-                      Edit classifications ↗
-                    </button>
-                  </div>
-                  <div className="v3-review-line">
-                    <span>M-PESA activity</span>
-                    <b>{formatKsh(inputs.grossMpesaMonthly || 0)} / month</b>
-                  </div>
-                  <div className="v3-review-line">
-                    <span>Retained balance</span>
-                    <b>{formatKsh(inputs.avgRetainedBalance || 0)}</b>
-                  </div>
-                  <div className="v3-review-line">
-                    <span>Remittances</span>
-                    <b>{formatKsh(inputs.diasporaRemittances || 0)} reported</b>
-                  </div>
-                  <div className="v3-review-line">
-                    <span>Receives assistance</span>
-                    <b>{inputs.receivesAid ? "Yes (flag for Reg. 19 review)" : "No"}</b>
-                  </div>
-                  <div className="v3-review-line">
-                    <span>External verification</span>
-                    <b>Not connected</b>
-                  </div>
-                </div>
-
-                <div className="v3-review-block">
-                  <div className="v3-review-block-head">
-                    <strong>04 · Observation and policy settings</strong>
-                    <span className="v3-tiny-status">Live engine configuration</span>
-                  </div>
-                  <div className="v3-review-line">
-                    <span>Observation window</span>
-                    <b>
-                      {liveIncomeSnapshot.calculationStatus === "CALCULATED_STANDARD" ||
-                      liveIncomeSnapshot.calculationStatus === "CALCULATED_EXPLICIT_ZERO_EARNED"
-                        ? "12 months · complete"
-                        : liveIncomeSnapshot.calculationStatus}
-                    </b>
-                  </div>
-                  <div className="v3-review-line">
-                    <span>Income / cost alignment</span>
-                    <b>
-                      {liveIncomeSnapshot.isValid && liveIncomeSnapshot.canPopulatePrototypeEarnedIncomeBase
-                        ? "Resolved in test case"
-                        : "Review required"}
-                    </b>
-                  </div>
-                  <div className="v3-review-line">
-                    <span>Experimental deductions</span>
-                    <b>
-                      {adminParams.enableExperimentalPolicyAdjustments
-                        ? "Enabled (experimental scenario)"
-                        : "Disabled for baseline"}
-                    </b>
-                  </div>
-                  <div className="v3-review-line">
-                    <span>Calculation model</span>
-                    <b>Declared-income AGI v1.1</b>
-                  </div>
-                  <div className="v3-review-line">
-                    <span>Current SHA PMTI output</span>
-                    <b>Not generated here</b>
-                  </div>
+                <div className="v3-review-line">
+                  <span>County &amp; size</span>
+                  <b>
+                    {countyDisplay} · {inputs.householdSize || "—"} members
+                    {inputs.dependantCount != null ? ` (${inputs.dependantCount} dep.)` : ""}
+                  </b>
                 </div>
               </div>
 
-              {(formError ||
-                isBlockedReview ||
-                (liveIncomeSnapshot.reviewFlags || []).some((f) => f.code !== "DIRECT_ENTRY_DEMO_BASELINE")) && (
-                <div className={`v3-alert-box ${isProvisionalPolicy && !liveIncomeSnapshot.requiresManualReview ? "warn" : ""}`}>
-                  <strong>{formError ? "Action blocked: " : "Ledger review notice: "}</strong>
-                  {formError ||
-                    (!liveIncomeSnapshot.isValid
+              <div className="v3-review-block">
+                <div className="v3-review-block-head">
+                  <strong>05 · Living circumstances</strong>
+                  <button type="button" onClick={() => navigate("living")}>
+                    Edit living ↗
+                  </button>
+                </div>
+                <div className="v3-review-line">
+                  <span>Dwelling &amp; tenure</span>
+                  <b>
+                    {formatEnumLabel(inputs.dwellingType, DWELLING_LABELS)} ·{" "}
+                    {formatEnumLabel(inputs.ownershipStatus, OWNERSHIP_LABELS).toLowerCase()}
+                  </b>
+                </div>
+                <div className="v3-review-line">
+                  <span>Services &amp; assets</span>
+                  <b>{formatAssetsSummary(inputs.assets)}</b>
+                </div>
+              </div>
+
+              <div className="v3-review-block">
+                <div className="v3-review-block-head">
+                  <strong>06 · Earned income</strong>
+                  <button type="button" onClick={() => navigate("income")}>
+                    Edit ledger ↗
+                  </button>
+                </div>
+                <div className="v3-review-line">
+                  <span>Pathway</span>
+                  <b>
+                    {inputs.hasNoEarnedIncome
+                      ? "Explicit zero earned income"
+                      : earnedLinesLive.length > 0
+                        ? `${earnedLinesLive.length} structured source(s)`
+                        : "Profile-only baseline (no trade ledger)"}
+                  </b>
+                </div>
+                <div className="v3-review-line">
+                  <span>Annual net earned base</span>
+                  <b>{formatKsh(liveNetAnnual)} / year</b>
+                </div>
+              </div>
+
+              <div className="v3-review-block">
+                <div className="v3-review-block-head">
+                  <strong>07 · Other money &amp; policy</strong>
+                  <button type="button" onClick={() => navigate("other")}>
+                    Edit context ↗
+                  </button>
+                </div>
+                <div className="v3-review-line">
+                  <span>M-PESA / retained bal.</span>
+                  <b>
+                    {formatKsh(inputs.grossMpesaMonthly || 0)}/mo ·{" "}
+                    {formatKsh(inputs.avgRetainedBalance || 0)}
+                  </b>
+                </div>
+                <div className="v3-review-line">
+                  <span>Experimental deductions</span>
+                  <b>
+                    {adminParams.enableExperimentalPolicyAdjustments
+                      ? "ENABLED (unapproved research mode)"
+                      : "DISABLED (baseline)"}
+                  </b>
+                </div>
+              </div>
+            </div>
+
+            {(formError ||
+              isBlockedReview ||
+              (liveIncomeSnapshot.reviewFlags || []).some(
+                (f) => f.code !== "DIRECT_ENTRY_DEMO_BASELINE"
+              )) && (
+              <div
+                className={`v3-alert-box ${
+                  isProvisionalPolicy && !liveIncomeSnapshot.requiresManualReview ? "warn" : ""
+                }`}
+              >
+                <strong>{isBlockedReview ? "Calculation blocked: " : "Ledger note: "}</strong>
+                {formError ||
+                  (isCustomWithoutDirect
+                    ? "Custom or modified entries without a structured ledger must add an earned-income source on Slide 06 or explicitly declare zero earned income."
+                    : !liveIncomeSnapshot.isValid
                       ? (liveIncomeSnapshot.errors || []).join(" ")
                       : (liveIncomeSnapshot.reviewFlags || [])
                           .filter((f) => f.code !== "DIRECT_ENTRY_DEMO_BASELINE")
                           .map((f) => f.message)
-                          .join(" ") ||
-                        "Complete or convert the earned income entry before running the calculation.")}
-                </div>
-              )}
-
-              <div className="v3-review-footnote">
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 14, flexWrap: "wrap" }}>
-                  <span>
-                    Baseline policy configuration: unapproved experimental cost-of-living and dependency deductions are{" "}
-                    <strong>{adminParams.enableExperimentalPolicyAdjustments ? "ENABLED (experimental)" : "DISABLED"}</strong>{" "}
-                    by default in this live engine.
-                  </span>
-                  <label style={{ display: "inline-flex", alignItems: "center", gap: 6, cursor: "pointer", fontWeight: 700, color: "#345445" }}>
-                    <input
-                      type="checkbox"
-                      checked={Boolean(adminParams.enableExperimentalPolicyAdjustments)}
-                      onChange={(e) =>
-                        setAdminParams((prev) => ({
-                          ...prev,
-                          enableExperimentalPolicyAdjustments: e.target.checked
-                        }))
-                      }
-                      style={{ accentColor: "#2c5b4b" }}
-                    />
-                    Test experimental deductions
-                  </label>
-                </div>
+                          .join(" "))}
               </div>
+            )}
 
-              <div className="v3-review-footer">
-                <span>
-                  All values shown are synthetic and editable in the prior steps. No live external verification has been
-                  performed.
+            <div className="v3-review-footnote">
+              <span>
+                Experimental household deductions (COL, dependency, chronic illness, disability):{" "}
+                <strong>
+                  {adminParams.enableExperimentalPolicyAdjustments ? "ENABLED" : "DISABLED (baseline)"}
+                </strong>
+              </span>
+              <label className="v3-policy-toggle">
+                <input
+                  type="checkbox"
+                  checked={Boolean(adminParams.enableExperimentalPolicyAdjustments)}
+                  onChange={(e) =>
+                    setAdminParams((prev) => ({
+                      ...prev,
+                      enableExperimentalPolicyAdjustments: e.target.checked
+                    }))
+                  }
+                />
+                Test experimental deductions (unapproved policy assumption)
+              </label>
+            </div>
+
+            <div className="v3-slide-actions">
+              <button type="button" className="v3-btn" onClick={() => navigate("other")}>
+                ← Other money
+              </button>
+              <button
+                type="button"
+                className="v3-btn primary"
+                disabled={classifying || isBlockedReview}
+                onClick={handleConfirmAndCalculate}
+              >
+                {classifying ? "Running calculation engine..." : "Confirm & calculate contribution →"}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* ════════════════════════════════════════════════════════════════
+            SLIDE 09 · CALCULATION & EXPLANATION
+           ════════════════════════════════════════════════════════════════ */}
+        {screen === "logic" && (
+          <div className="v3-slide-body">
+            <div className="v3-slide-header">
+              <div>
+                <div className="v3-slide-eyebrow">09 / Calculation</div>
+                <h1 className="v3-slide-title">From confirmed declaration to contribution.</h1>
+              </div>
+              {receipt && (
+                <span className="v3-period-chip">
+                  {receipt.model.version}
+                  {receipt.model.ledgerVersion ? ` · ${receipt.model.ledgerVersion}` : ""} ·{" "}
+                  {receipt.date}
                 </span>
-                <button
-                  type="button"
-                  className="v3-btn primary"
-                  disabled={classifying || isBlockedReview}
-                  onClick={handleConfirmAndCalculate}
-                >
-                  {classifying ? "Running calculation engine..." : "Confirm details & run demo calculation →"}
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* ── 05 / CALCULATION PATH ── */}
-          {screen === "logic" && (
-            <div className="v3-screen">
-              <div className="v3-kicker">05 / Calculation path</div>
-              <h1 className="v3-screen-title">Follow the calculation, one decision at a time.</h1>
-              <p className="v3-screen-intro">
-                After the declaration is confirmed, the proposed model traces resolved earned income through
-                annualisation, policy adjustments, reconciliation and the contribution arithmetic.
-              </p>
-
-              {!results?.next || !receipt ? (
-                renderCalculationGate("Calculation path")
-              ) : (
-                <>
-                  <div className="v3-calc-path">
-                    <div className="v3-calc-step">
-                      <div className="v3-num">01</div>
-                      <h3>Resolve net earnings</h3>
-                      <p>Start with declared receipts. Subtract reconciled stock costs and other operating expenses.</p>
-                      <span className="v3-calc-value">
-                        {moneyNum(receipt.totals.totalGrossAnnualKsh)} − {moneyNum(receipt.totals.totalExpensesAnnualKsh)}
-                      </span>
-                    </div>
-                    <div className="v3-calc-step">
-                      <div className="v3-num">02</div>
-                      <h3>Annualise the base</h3>
-                      <p>Monthly net earnings are multiplied by the 12 completed observation months.</p>
-                      <span className="v3-calc-value">{moneyNum(receipt.monthlyNetIncomeKsh)} × 12</span>
-                    </div>
-                    <div className="v3-calc-step">
-                      <div className="v3-num">03</div>
-                      <h3>Apply approved settings</h3>
-                      <p>
-                        {receipt.model.enableExperimentalPolicyAdjustments
-                          ? "Experimental deductions are toggled ON for this research scenario."
-                          : "Experimental household deductions are switched off for this baseline demonstration."}
-                      </p>
-                      <span className="v3-calc-value">− {moneyNum(receipt.totalAdjustmentsKsh)} adjustments</span>
-                    </div>
-                    <div className="v3-calc-step">
-                      <div className="v3-num">04</div>
-                      <h3>Calculate contribution</h3>
-                      <p>Apply the 2.75% rate, divide the annual amount by 12, then test the KSh 300 minimum.</p>
-                      <span className="v3-calc-value">
-                        {moneyNum(receipt.contribution.annualContributionAtRate)} ÷ 12
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="v3-math-ledger">
-                    <h3>{headName} · transparent calculation trace</h3>
-                    <div className="v3-math-row">
-                      <span>Gross business receipts</span>
-                      <strong>{formatKsh(receipt.totals.totalGrossAnnualKsh || receipt.annualIncomeBaseKsh)}</strong>
-                    </div>
-                    <div className="v3-math-row">
-                      <span>Less: cost of goods sold</span>
-                      <strong>
-                        ({formatKsh(receipt.incomeLines.reduce((s, l) => s + (l.costOfGoodsSoldKsh || 0), 0))})
-                      </strong>
-                    </div>
-                    <div className="v3-math-row">
-                      <span>Less: other operating costs</span>
-                      <strong>
-                        ({formatKsh(receipt.incomeLines.reduce((s, l) => s + (l.operatingCostsKsh || 0), 0))})
-                      </strong>
-                    </div>
-                    <div className="v3-math-row">
-                      <span>Net earned income for 12 months</span>
-                      <strong>{formatKsh(receipt.totals.totalNetAnnualKsh || receipt.annualIncomeBaseKsh)}</strong>
-                    </div>
-                    <div className="v3-math-row">
-                      <span>Annualised net earned-income base</span>
-                      <strong>{formatKsh(receipt.reconciliation.annualNetEarnedBase)}</strong>
-                    </div>
-                    {receipt.adjustments.length > 0 ? (
-                      receipt.adjustments.map((adj, i) => (
-                        <div key={i} className="v3-math-row">
-                          <span>Less: {adj.name} (experimental)</span>
-                          <strong>({formatKsh(adj.amount)})</strong>
-                        </div>
-                      ))
-                    ) : (
-                      <div className="v3-math-row">
-                        <span>Experimental adjustments applied</span>
-                        <strong>KSh 0</strong>
-                      </div>
-                    )}
-                    <div className="v3-math-row">
-                      <span>Adjusted Gross Income · AGI</span>
-                      <strong>{formatKsh(receipt.reconciliation.adjustedGrossIncomeKsh)}</strong>
-                    </div>
-                    <div className="v3-math-row">
-                      <span>Annual contribution · 2.75%</span>
-                      <strong>{formatKsh(receipt.contribution.annualContributionAtRate)}</strong>
-                    </div>
-                    <div className="v3-math-row">
-                      <span>Monthly equivalent · annual ÷ 12</span>
-                      <strong>{formatKsh(receipt.contribution.roundedMonthlyEquivalentBeforeFloor)}</strong>
-                    </div>
-                    <div className="v3-math-row">
-                      <span>Minimum monthly floor · Regulation 18(2)</span>
-                      <strong>
-                        KSh 300 · {receipt.contribution.minimumContributionFloorApplied ? "applied" : "not applied"}
-                      </strong>
-                    </div>
-                    <div className="v3-math-row final">
-                      <span>Illustrative monthly contribution</span>
-                      <strong>{formatKsh(receipt.contribution.finalMonthlyEquivalent)}</strong>
-                    </div>
-                  </div>
-
-                  <div className="v3-logic-disclaimer">
-                    This is the proposed declared-income AGI v1.1 research calculation, not the current SHA PMTI result.
-                    It uses the live prototype engine’s baseline configuration; operating-cost treatment and any
-                    experimental deductions require policy and legal validation.
-                  </div>
-
-                  <div className="v3-actions">
-                    <button type="button" className="v3-btn" onClick={() => navigate("review")}>
-                      ← Back to declaration
-                    </button>
-                    <button type="button" className="v3-btn primary" onClick={() => navigate("methods")}>
-                      Compare with current SHA method →
-                    </button>
-                  </div>
-                </>
               )}
             </div>
-          )}
 
-          {/* ── 06 / METHOD COMPARISON ── */}
-          {screen === "methods" && (
-            <div className="v3-screen">
-              <div className="v3-kicker">06 / Method comparison</div>
-              <h1 className="v3-screen-title">Two models. Different questions. Different evidence.</h1>
-              <p className="v3-screen-intro">
-                The current SHA approach and the proposed declared-income model must not be presented as if they were
-                the same calculation. This page explains the distinction without inventing an official SHA score.
-              </p>
-
-              <div className="v3-method-compare">
-                <article className="v3-method-column current">
-                  <div className="v3-method-tag">Current operational approach</div>
-                  <h3>Proxy Means Testing Instrument</h3>
+            {!results?.next || !receipt ? (
+              renderCalculationGate("Calculation trace")
+            ) : (
+              <>
+                <div className="v3-calculation-result">
+                  <div>
+                    <span>FINAL ILLUSTRATIVE CONTRIBUTION</span>
+                    <strong>{formatKsh(receipt.contribution.finalMonthlyEquivalent)}</strong>
+                    <small>per month · research calculation only</small>
+                  </div>
                   <p>
-                    The current non-salaried assessment uses a proxy model to estimate a household’s economic position
-                    from household and socio-economic characteristics.
+                    This result is not guessed from household assets. It follows from the
+                    household's recorded earned income, allowable costs, the resulting AGI,
+                    and the statutory contribution rate and minimum.
                   </p>
-                  <ul className="v3-method-list">
-                    <li>
-                      <b>Inputs:</b> 43 documented variables, including household, housing, services and asset
-                      characteristics.
-                    </li>
-                    <li>
-                      <b>Structure:</b> Separate urban and rural regression submodels.
-                    </li>
-                    <li>
-                      <b>Output:</b> An estimated welfare / means-testing position used in the current process.
-                    </li>
-                    <li>
-                      <b>Transparency:</b> The full production coefficients and a verified member-level score are not
-                      generated by this prototype.
-                    </li>
-                  </ul>
-                  <div className="v3-method-result">
-                    <b>Status in this demonstration:</b> explained conceptually only. No official SHA PMTI score is
-                    calculated for {headName}.
-                  </div>
-                </article>
-
-                <article className="v3-method-column proposed">
-                  <div className="v3-method-tag">Proposed research alternative</div>
-                  <h3>Declared-income AGI v1.1</h3>
-                  <p>
-                    The proposed rules engine begins with resolved declared net earned income and makes the path from
-                    source records to contribution visible.
-                  </p>
-                  <ul className="v3-method-list">
-                    <li>
-                      <b>Inputs:</b> Declared earned income, observation period and reconciled operating costs.
-                    </li>
-                    <li>
-                      <b>Structure:</b> Explicit arithmetic, reconciliation checks and visible policy settings.
-                    </li>
-                    <li>
-                      <b>Output:</b> A proposed AGI base and illustrative contribution calculation.
-                    </li>
-                    <li>
-                      <b>Transparency:</b> Shows what was counted, what stayed separate and where review is required.
-                    </li>
-                  </ul>
-                  <div className="v3-method-result">
-                    {receipt ? (
-                      <>
-                        <b>Illustrative result for {headName}:</b> {formatKsh(receipt.adjustedGrossIncomeKsh)} AGI ·{" "}
-                        {formatKsh(receipt.contribution.finalMonthlyEquivalent)} per month with baseline adjustments{" "}
-                        {receipt.model.enableExperimentalPolicyAdjustments ? "enabled" : "disabled"}.
-                      </>
-                    ) : (
-                      <>
-                        <b>Preview base for {headName}:</b> {formatKsh(liveNetAnnual)} annual net earned income ·
-                        confirm declaration on Step 04 to generate the locked AGI result.
-                      </>
-                    )}
-                  </div>
-                </article>
-              </div>
-
-              <div className="v3-method-caution">
-                <b>Do not present this as a head-to-head official score.</b> The declared-income prototype is not SHA’s
-                operational PMTI, and this comparison does not prove that one model is more accurate. A fair evaluation
-                would require authorized current-model outputs, representative test data, outcome validation and formal
-                legal / policy review.{" "}
-                <button
-                  type="button"
-                  className="v3-text-link"
-                  style={{ padding: 0, textDecoration: "underline" }}
-                  onClick={onSwitchToWorkspace}
-                >
-                  Open technical workspace for synthetic comparator &amp; AGI v2.1 research tabs →
-                </button>
-              </div>
-
-              <div className="v3-actions">
-                <button type="button" className="v3-btn" onClick={() => navigate("logic")}>
-                  ← Calculation path
-                </button>
-                <button type="button" className="v3-btn primary" onClick={() => navigate("receipt")}>
-                  Open the itemised statement →
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* ── 07 / ITEMISED STATEMENT ── */}
-          {screen === "receipt" && (
-            <div className="v3-screen" id="v3-receipt">
-              {!results?.next || !receipt ? (
-                renderCalculationGate("Itemised statement")
-              ) : (
-                <>
-                  <div className="v3-receipt-toolbar">
-                    <div>
-                      <div className="v3-kicker" style={{ marginBottom: 2 }}>
-                        Generated output · {headName} synthetic case
-                      </div>
-                      <div className="hint">
-                        {statementTableView
-                          ? "Table layout view: structured document preview bound to the immutable calculation snapshot."
-                          : "Primary view: fixed-width, monospaced statement bound to the immutable calculation snapshot."}
-                      </div>
-                    </div>
-                    <div style={{ display: "flex", gap: 7, flexWrap: "wrap" }}>
-                      <button
-                        type="button"
-                        className="v3-btn-white"
-                        onClick={() => setStatementTableView((prev) => !prev)}
-                      >
-                        {statementTableView ? "Monospaced statement" : "Table layout"}
-                      </button>
-                      <button type="button" className="v3-btn-white" onClick={() => window.print()}>
-                        Print statement
-                      </button>
-                      <button type="button" className="v3-btn-white primary" onClick={handleCopyStatement}>
-                        {copiedStatement ? "Copied" : "Copy statement"}
-                      </button>
-                    </div>
-                  </div>
-
-                  {!statementTableView ? (
-                    <div className="v3-receipt-ascii">
-                      <pre>{monospacedStatementText}</pre>
-                    </div>
-                  ) : (
-                    <article className="v3-receipt-paper">
-                      <div className="v3-receipt-topline">
-                        <div>
-                          <div className="v3-receipt-brand">Independent SHA Research Evaluation</div>
-                          <div style={{ fontSize: 8, color: "#7d899a", marginTop: 3 }}>
-                            Household contribution assessment · Synthetic demonstration only
-                          </div>
-                        </div>
-                        <div className="v3-receipt-class">
-                          NOT AN OFFICIAL SHA
-                          <br />
-                          ASSESSMENT OR PAYMENT DEMAND
-                        </div>
-                      </div>
-
-                      <div className="v3-receipt-title">
-                        <h2>SOCIAL HEALTH AUTHORITY — RESEARCH EVALUATION</h2>
-                        <div className="swahili">Taarifa ya Michango ya Mwanachama</div>
-                        <div className="english">
-                          Itemised Member Contribution Statement · Hardened Declared-Income AGI v1.1
-                        </div>
-                      </div>
-
-                      <div className="v3-receipt-meta-grid">
-                        <div className="v3-receipt-meta-item">
-                          <label>Session reference</label>
-                          <b>{receipt.reference}</b>
-                        </div>
-                        <div className="v3-receipt-meta-item">
-                          <label>Assessment date</label>
-                          <b>28 November 2026</b>
-                        </div>
-                        <div className="v3-receipt-meta-item">
-                          <label>County</label>
-                          <b>{receipt.household.county || "Not recorded"}</b>
-                        </div>
-                        <div className="v3-receipt-meta-item">
-                          <label>Household size</label>
-                          <b>{receipt.household.size ?? "—"} members</b>
-                        </div>
-                      </div>
-
-                      <div className="v3-receipt-decision">
-                        <div>
-                          <div className="label">Calculated prototype contribution</div>
-                          <div className="amount">
-                            {formatKsh(receipt.contribution.finalMonthlyEquivalent)} <small>/ month</small>
-                          </div>
-                        </div>
-                        <div className="basis">
-                          Annual contribution: {formatKsh(receipt.contribution.illustrativeAnnualEquivalent)}
-                          <br />
-                          Contribution rate: 2.75%
-                          <br />
-                          Minimum floor: KSh 300 ·{" "}
-                          {receipt.contribution.minimumContributionFloorApplied ? "Applied" : "Not applied"}
-                        </div>
-                      </div>
-
-                      <section className="v3-receipt-section-doc">
-                        <h3>
-                          01 · Member and assessment particulars <span>Source: synthetic household declaration</span>
-                        </h3>
-                        <table className="v3-receipt-table">
-                          <tbody>
-                            <tr>
-                              <td>Member profile</td>
-                              <td>{receipt.household.profileLabel}</td>
-                              <td>Household head</td>
-                              <td>
-                                {[
-                                  receipt.household.headGender === "FEMALE" || receipt.household.headGender === "F"
-                                    ? "Female"
-                                    : receipt.household.headGender === "MALE" || receipt.household.headGender === "M"
-                                    ? "Male"
-                                    : null,
-                                  receipt.household.headAge ? `${receipt.household.headAge} years` : null
-                                ]
-                                  .filter(Boolean)
-                                  .join(" · ") || "Not stated"}
-                              </td>
-                            </tr>
-                            <tr>
-                              <td>County</td>
-                              <td>{receipt.household.county || "Not recorded"}</td>
-                              <td>Household members</td>
-                              <td>{receipt.household.size ?? "—"}</td>
-                            </tr>
-                            <tr>
-                              <td>Assessment reference period</td>
-                              <td>
-                                {receipt.commonAssessmentPeriod?.startDate} – {receipt.commonAssessmentPeriod?.endDate}
-                              </td>
-                              <td>Observation duration</td>
-                              <td>12 months</td>
-                            </tr>
-                            <tr>
-                              <td>Income ledger status</td>
-                              <td>{receipt.status}</td>
-                              <td>Model version</td>
-                              <td>{receipt.model.version}</td>
-                            </tr>
-                          </tbody>
-                        </table>
-                      </section>
-
-                      <section className="v3-receipt-section-doc">
-                        <h3>
-                          02 · Declared earned income and operating expense calculation <span>All amounts in KSh</span>
-                        </h3>
-                        <table className="v3-receipt-table">
-                          <thead>
-                            <tr>
-                              <th style={{ width: "49%" }}>Income / expense description</th>
-                              <th className="num">Monthly average</th>
-                              <th className="num">12-month total</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {receipt.incomeLines.length > 0 ? (
-                              receipt.incomeLines.map((line, i) => (
-                                <React.Fragment key={line.sourceId || i}>
-                                  <tr>
-                                    <td>{line.label} — gross receipts</td>
-                                    <td className="num">{moneyNum(line.grossReceivedKsh / (line.observationMonths || 12))}</td>
-                                    <td className="num">{moneyNum(line.grossReceivedKsh)}</td>
-                                  </tr>
-                                  {(line.costOfGoodsSoldKsh > 0 || line.stockPurchasesKsh > 0) && (
-                                    <>
-                                      <tr>
-                                        <td>Opening stock (inventory at start)</td>
-                                        <td className="num">—</td>
-                                        <td className="num">{moneyNum(line.openingStockKsh || 0)}</td>
-                                      </tr>
-                                      <tr>
-                                        <td>Stock purchases during period</td>
-                                        <td className="num">{moneyNum((line.stockPurchasesKsh || 0) / (line.observationMonths || 12))}</td>
-                                        <td className="num">{moneyNum(line.stockPurchasesKsh || 0)}</td>
-                                      </tr>
-                                      <tr>
-                                        <td>Less: closing stock (inventory at end)</td>
-                                        <td className="num">—</td>
-                                        <td className="num">({moneyNum(line.closingStockKsh || 0)})</td>
-                                      </tr>
-                                      <tr className="total">
-                                        <td>Cost of goods sold</td>
-                                        <td className="num">{moneyNum(line.costOfGoodsSoldKsh / (line.observationMonths || 12))}</td>
-                                        <td className="num">{moneyNum(line.costOfGoodsSoldKsh)}</td>
-                                      </tr>
-                                    </>
-                                  )}
-                                  {line.operatingCostsKsh > 0 && (
-                                    <tr>
-                                      <td>Other operating costs</td>
-                                      <td className="num">{moneyNum(line.operatingCostsKsh / (line.observationMonths || 12))}</td>
-                                      <td className="num">{moneyNum(line.operatingCostsKsh)}</td>
-                                    </tr>
-                                  )}
-                                  <tr className="total">
-                                    <td>Total reported operating costs</td>
-                                    <td className="num">{moneyNum(line.costsKsh / (line.observationMonths || 12))}</td>
-                                    <td className="num">{moneyNum(line.costsKsh)}</td>
-                                  </tr>
-                                  <tr className="final">
-                                    <td>NET EARNED INCOME ({line.label})</td>
-                                    <td className="num">{moneyNum(line.monthlyNetKsh)}</td>
-                                    <td className="num">{moneyNum(line.netForObservationPeriodKsh)}</td>
-                                  </tr>
-                                </React.Fragment>
-                              ))
-                            ) : (
-                              <tr className="final">
-                                <td>DECLARED MONTHLY BASELINE</td>
-                                <td className="num">{moneyNum(receipt.monthlyNetIncomeKsh)}</td>
-                                <td className="num">{moneyNum(receipt.annualIncomeBaseKsh)}</td>
-                              </tr>
-                            )}
-                          </tbody>
-                        </table>
-                        {(() => {
-                          const stockLine = receipt.incomeLines.find(
-                            (l) => l.costOfGoodsSoldKsh > 0 || l.stockPurchasesKsh > 0
-                          );
-                          if (!stockLine) return null;
-                          return (
-                            <div className="v3-receipt-equation">
-                              Inventory formula: Cost of Goods Sold = Opening Stock + Purchases − Closing Stock
-                              <br />
-                              COGS = {formatKsh(stockLine.openingStockKsh || 0)} +{" "}
-                              {formatKsh(stockLine.stockPurchasesKsh || 0)} −{" "}
-                              {formatKsh(stockLine.closingStockKsh || 0)} ={" "}
-                              {formatKsh(stockLine.costOfGoodsSoldKsh || 0)}
-                            </div>
-                          );
-                        })()}
-                      </section>
-
-                      <section className="v3-receipt-section-doc">
-                        <h3>
-                          03 · Other money and contextual financial information{" "}
-                          <span>Not automatically counted as earned income</span>
-                        </h3>
-                        <table className="v3-receipt-table">
-                          <thead>
-                            <tr>
-                              <th>Information item</th>
-                              <th>Reported value</th>
-                              <th>Calculation treatment</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            <tr>
-                              <td>Family / diaspora remittances</td>
-                              <td>{receipt.household.diasporaRemittances > 0 ? `${formatKsh(receipt.household.diasporaRemittances)} / month` : "None declared"}</td>
-                              <td>Policy-review category</td>
-                            </tr>
-                            <tr>
-                              <td>Social assistance</td>
-                              <td>{receipt.household.receivesAid ? "Yes (reported)" : "None declared"}</td>
-                              <td>Policy-review category</td>
-                            </tr>
-                            <tr>
-                              <td>Loan proceeds / group funds / reimbursements</td>
-                              <td>
-                                {receipt.otherLines.length > 0
-                                  ? receipt.otherLines.map((l) => `${l.label}: ${formatKsh(l.grossReceivedKsh)}`).join("; ")
-                                  : "None declared"}
-                              </td>
-                              <td>Separately classified; no earned-income addition</td>
-                            </tr>
-                            <tr>
-                              <td>M-PESA activity</td>
-                              <td>{receipt.household.grossMpesaMonthly != null ? `${formatKsh(receipt.household.grossMpesaMonthly)} / month` : "Not recorded"}</td>
-                              <td>Contextual transaction activity</td>
-                            </tr>
-                            <tr>
-                              <td>Average retained balance</td>
-                              <td>{receipt.household.avgRetainedBalance != null ? formatKsh(receipt.household.avgRetainedBalance) : "Not recorded"}</td>
-                              <td>Liquidity context only</td>
-                            </tr>
-                            <tr>
-                              <td>Reported assets</td>
-                              <td>{formatAssetsSummary(receipt.household.assets)}</td>
-                              <td>Asset context; not added to AGI</td>
-                            </tr>
-                          </tbody>
-                        </table>
-                      </section>
-
-                      <section className="v3-receipt-section-doc">
-                        <h3>
-                          04 · Annualised net earned-income base <span>Primary input to the hardened AGI model</span>
-                        </h3>
-                        <table className="v3-receipt-table">
-                          <tbody>
-                            <tr>
-                              <td>Monthly resolved net earned income</td>
-                              <td className="num">{formatKsh(receipt.monthlyNetIncomeKsh)}</td>
-                            </tr>
-                            <tr>
-                              <td>Number of months in annualisation period</td>
-                              <td className="num">12</td>
-                            </tr>
-                            <tr className="total">
-                              <td>Annualised net earned-income base (A)</td>
-                              <td className="num">{formatKsh(receipt.reconciliation.annualNetEarnedBase)}</td>
-                            </tr>
-                          </tbody>
-                        </table>
-                      </section>
-
-                      <section className="v3-receipt-section-doc">
-                        <h3>
-                          05 · Household adjustments and policy assumptions{" "}
-                          <span>
-                            {receipt.model.enableExperimentalPolicyAdjustments
-                              ? "Experimental adjustments ENABLED"
-                              : "Experimental adjustments disabled for this run"}
-                          </span>
-                        </h3>
-                        <table className="v3-receipt-table">
-                          <thead>
-                            <tr>
-                              <th>Adjustment</th>
-                              <th>Research setting</th>
-                              <th className="num">Amount applied</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            <tr>
-                              <td>Cost-of-living adjustment</td>
-                              <td>{receipt.colAdjustment.reason}</td>
-                              <td className="num">{moneyNum(receipt.colAdjustment.amount)}</td>
-                            </tr>
-                            <tr>
-                              <td>Dependency adjustment</td>
-                              <td>{receipt.depAdjustment.reason}</td>
-                              <td className="num">{moneyNum(receipt.depAdjustment.amount)}</td>
-                            </tr>
-                            <tr className="total">
-                              <td>Total post-base adjustments (B)</td>
-                              <td>—</td>
-                              <td className="num">{moneyNum(receipt.totalAdjustmentsKsh)}</td>
-                            </tr>
-                          </tbody>
-                        </table>
-                      </section>
-
-                      <section className="v3-receipt-section-doc">
-                        <h3>
-                          06 · Adjusted Gross Income and arithmetic reconciliation <span>Calculation trace</span>
-                        </h3>
-                        <table className="v3-receipt-table">
-                          <tbody>
-                            <tr>
-                              <td>Annualised net earned-income base (A)</td>
-                              <td className="num">{moneyNum(receipt.reconciliation.annualNetEarnedBase)}</td>
-                            </tr>
-                            <tr>
-                              <td>Less: total post-base adjustments (B)</td>
-                              <td className="num">({moneyNum(receipt.totalAdjustmentsKsh)})</td>
-                            </tr>
-                            <tr>
-                              <td>Pre-floor adjusted income [A − B]</td>
-                              <td className="num">{moneyNum(receipt.reconciliation.preFloorAdjustedGrossIncome)}</td>
-                            </tr>
-                            <tr>
-                              <td>Zero-floor adjustment</td>
-                              <td className="num">{moneyNum(receipt.reconciliation.zeroFloorAdjustment)}</td>
-                            </tr>
-                            <tr className="final">
-                              <td>FINAL ADJUSTED GROSS INCOME (AGI)</td>
-                              <td className="num">{formatKsh(receipt.reconciliation.adjustedGrossIncomeKsh)}</td>
-                            </tr>
-                          </tbody>
-                        </table>
-                      </section>
-
-                      <section className="v3-receipt-section-doc">
-                        <h3>
-                          07 · Non-salaried contribution calculation <span>Regulation 18(1) and 18(2)</span>
-                        </h3>
-                        <table className="v3-receipt-table">
-                          <tbody>
-                            <tr>
-                              <td>Adjusted Gross Income</td>
-                              <td className="num">{formatKsh(receipt.reconciliation.adjustedGrossIncomeKsh)}</td>
-                            </tr>
-                            <tr>
-                              <td>Annual contribution rate</td>
-                              <td className="num">2.75%</td>
-                            </tr>
-                            <tr>
-                              <td>Annual contribution</td>
-                              <td className="num">{formatKsh(receipt.contribution.annualContributionAtRate)}</td>
-                            </tr>
-                            <tr>
-                              <td>Monthly equivalent</td>
-                              <td className="num">{formatKsh(receipt.contribution.roundedMonthlyEquivalentBeforeFloor)}</td>
-                            </tr>
-                            <tr>
-                              <td>Minimum monthly floor (Regulation 18(2))</td>
-                              <td className="num">
-                                KSh 300 · {receipt.contribution.minimumContributionFloorApplied ? "APPLIED" : "NOT APPLIED"}
-                              </td>
-                            </tr>
-                            <tr className="final">
-                              <td>FINAL ILLUSTRATIVE MONTHLY CONTRIBUTION</td>
-                              <td className="num">{formatKsh(receipt.contribution.finalMonthlyEquivalent)}</td>
-                            </tr>
-                          </tbody>
-                        </table>
-                      </section>
-
-                      <div className="v3-receipt-bottom-grid">
-                        <section className="v3-receipt-section-doc" style={{ borderBottom: 0 }}>
-                          <h3>08 · Evidence and review status</h3>
-                          <table className="v3-receipt-table">
-                            <tbody>
-                              <tr>
-                                <td>Declared income</td>
-                                <td>Member-reported synthetic data</td>
-                              </tr>
-                              <tr>
-                                <td>External verification</td>
-                                <td>Not connected</td>
-                              </tr>
-                              <tr>
-                                <td>Indigence decision</td>
-                                <td>{receipt.financialAssistanceStatus}</td>
-                              </tr>
-                            </tbody>
-                          </table>
-                        </section>
-                        <section className="v3-receipt-section-doc" style={{ borderBottom: 0 }}>
-                          <h3>09 · Payment status — Not a payment receipt</h3>
-                          <table className="v3-receipt-table">
-                            <tbody>
-                              <tr>
-                                <td>Calculated monthly amount</td>
-                                <td className="num">{formatKsh(receipt.contribution.finalMonthlyEquivalent)}</td>
-                              </tr>
-                              <tr>
-                                <td>Payment initiated</td>
-                                <td>NO</td>
-                              </tr>
-                              <tr className="total">
-                                <td>Amount actually paid</td>
-                                <td className="num">KSh 0.00</td>
-                              </tr>
-                            </tbody>
-                          </table>
-                        </section>
-                      </div>
-
-                      <div className="v3-receipt-disclosure">
-                        <strong>PROTOTYPE AND LEGAL DISCLOSURE.</strong> This is an illustrative calculation produced by
-                        an independent research prototype using synthetic data. It is not an official SHA assessment,
-                        demand note, invoice, statement of account or payment receipt.
-                      </div>
-                    </article>
-                  )}
-
-                  <div className="v3-actions">
-                    <button type="button" className="v3-btn" onClick={() => navigate("methods")}>
-                      ← Method comparison
-                    </button>
-                    <button type="button" className="v3-btn primary" onClick={() => navigate("correction")}>
-                      Simulate correction &amp; audit trail →
-                    </button>
-                  </div>
-
-                  <div className="v3-footerline">
-                    Every figure above is bound directly to the immutable calculation snapshot generated by the rules
-                    engine (`{receipt.reference}`).
-                  </div>
-                </>
-              )}
-            </div>
-          )}
-
-          {/* ── 08 / CORRECTION HISTORY ── */}
-          {screen === "correction" && (
-            <div className="v3-screen">
-              <div className="v3-kicker">08 / Correction and audit trail</div>
-              <h1 className="v3-screen-title">A correction should change the record — not erase its history.</h1>
-              <p className="v3-screen-intro">
-                If a member identifies an error, preserve the original declaration, record the reason and supporting
-                reference, and create a separate corrected assessment with its own calculation trace.
-              </p>
-
-              {!results?.next || !receipt ? (
-                renderCalculationGate("Correction history")
-              ) : receipt.incomeLines.length === 0 ? (
-                <div className="v3-gate-card">
-                  <div className="v3-kicker">Structured source required</div>
-                  <h3>No structured earned-income source is present in this snapshot.</h3>
-                  <p>
-                    Source-level correction recalculates against an active structured earned-income record while keeping
-                    the original snapshot immutable. Add or convert an earned source on Step 02 to test source
-                    corrections.
-                  </p>
-                  <button type="button" className="v3-btn primary" onClick={() => navigate("income")}>
-                    Go to Earned income (02) →
-                  </button>
                 </div>
-              ) : (
-                <div className="v3-form-layout">
-                  <div className="v3-form-sheet">
-                    <div className="v3-form-section">
-                      <div className="v3-form-section-title">
-                        <strong>Correction request</strong>
-                        <span>Invokes live rules engine on cloned snapshot</span>
-                      </div>
 
-                      {receipt.incomeLines.length > 1 && (
-                        <div className="v3-field" style={{ marginBottom: 14 }}>
-                          <label htmlFor="v3-corr-source">Earned income source to correct</label>
-                          <select
-                            id="v3-corr-source"
-                            value={selectedCorrectionSourceId}
-                            onChange={(e) => {
-                              const nextId = e.target.value;
-                              setSelectedCorrectionSourceId(nextId);
-                              const line = receipt.incomeLines.find((l) => String(l.sourceId) === nextId);
-                              if (line) {
-                                setCorrectedGrossInput(String(line.grossReceivedKsh));
-                                setCorrectedCostsInput(String(line.costsKsh));
-                              }
-                            }}
-                          >
-                            {receipt.incomeLines.map((l) => (
-                              <option key={l.sourceId} value={l.sourceId}>
-                                {l.label} (Original gross: {formatKsh(l.grossReceivedKsh)})
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                      )}
-
-                      {(() => {
-                        const origLine =
-                          receipt.incomeLines.find((l) => String(l.sourceId) === String(selectedCorrectionSourceId)) ||
-                          receipt.incomeLines[0];
-                        return (
-                          <div className="v3-form-grid">
-                            <div className="v3-field">
-                              <label>Original gross receipts · {origLine.observationMonths || 12} months</label>
-                              <input value={formatKsh(origLine.grossReceivedKsh)} readOnly />
-                            </div>
-                            <div className="v3-field">
-                              <label htmlFor="corrected-gross">
-                                Corrected gross receipts · {origLine.observationMonths || 12} months
-                              </label>
-                              <input
-                                id="corrected-gross"
-                                type="number"
-                                min={0}
-                                value={correctedGrossInput}
-                                onChange={(e) => setCorrectedGrossInput(e.target.value)}
-                              />
-                            </div>
-                            <div className="v3-field">
-                              <label htmlFor="corrected-costs">
-                                Corrected operating costs · {origLine.observationMonths || 12} months
-                              </label>
-                              <input
-                                id="corrected-costs"
-                                type="number"
-                                min={0}
-                                value={correctedCostsInput}
-                                onChange={(e) => setCorrectedCostsInput(e.target.value)}
-                              />
-                            </div>
-                            <div className="v3-field">
-                              <label htmlFor="correction-evidence">Evidence reference</label>
-                              <input
-                                id="correction-evidence"
-                                value={correctionEvidenceRef}
-                                onChange={(e) => setCorrectionEvidenceRef(e.target.value)}
-                              />
-                            </div>
-                            <div className="v3-field" style={{ gridColumn: "1 / -1" }}>
-                              <label htmlFor="correction-reason">Reason for correction</label>
-                              <input
-                                id="correction-reason"
-                                value={correctionReason}
-                                onChange={(e) => setCorrectionReason(e.target.value)}
-                              />
-                            </div>
-                          </div>
-                        );
-                      })()}
+                <div className="v3-calculation-walkthrough" aria-label="Step-by-step contribution calculation">
+                  <section className="v3-calculation-step">
+                    <div className="v3-calculation-step-number">1</div>
+                    <div className="v3-calculation-step-explanation">
+                      <h3>Start with the money received</h3>
+                      <p>{receipt.incomeLines.length > 0 ? "All declared earned receipts for the assessment period, before business costs are deducted." : "The member-declared monthly net figure is carried forward and annualised. This profile-only case has no source-level receipts ledger."}</p>
                     </div>
+                    <div className="v3-calculation-step-value">
+                      <span>{receipt.incomeLines.length > 0 ? "Gross earned receipts" : "Declared net baseline · annualised"}</span>
+                      <strong>{formatKsh(receipt.incomeLines.length > 0 ? receipt.totals.totalGrossAnnualKsh : receipt.annualIncomeBaseKsh)}</strong>
+                    </div>
+                  </section>
 
-                    {correctionPreview.error && (
-                      <div className="v3-alert-box" style={{ marginBottom: 14 }}>
-                        {correctionPreview.error}
-                      </div>
-                    )}
+                  <section className="v3-calculation-step">
+                    <div className="v3-calculation-step-number">2</div>
+                    <div className="v3-calculation-step-explanation">
+                      <h3>Subtract the cost of earning that money</h3>
+                      <p>{receipt.incomeLines.length > 0 ? "Stock and inventory costs, plus eligible direct operating expenses recorded in the ledger." : "No inventory or operating-cost amounts are invented where a detailed source ledger has not been supplied."}</p>
+                    </div>
+                    <div className="v3-calculation-step-value">
+                      <span>{receipt.incomeLines.length > 0 ? "Less · business costs" : "Source-level costs"}</span>
+                      <strong>{receipt.incomeLines.length > 0 ? "(" + formatKsh(receipt.totals.totalExpensesAnnualKsh) + ")" : "Not itemised"}</strong>
+                    </div>
+                  </section>
 
-                    <div className="v3-correction-grid">
-                      <div className="v3-correction-pane old">
-                        <h3>Original assessment</h3>
-                        <div className="v3-review-line">
-                          <span>Gross receipts</span>
-                          <b>{formatKsh(receipt.totals.totalGrossAnnualKsh)}</b>
-                        </div>
-                        <div className="v3-review-line">
-                          <span>Operating costs</span>
-                          <b>{formatKsh(receipt.totals.totalExpensesAnnualKsh)}</b>
-                        </div>
-                        <div className="v3-review-line">
-                          <span>Net income</span>
-                          <b>{formatKsh(receipt.totals.totalNetAnnualKsh)}</b>
-                        </div>
-                        <div className="v3-review-line">
-                          <span>Evaluated AGI</span>
-                          <b>{formatKsh(receipt.reconciliation.adjustedGrossIncomeKsh)}</b>
-                        </div>
-                        <div className="v3-review-line">
-                          <span>Monthly equivalent</span>
-                          <b>{formatKsh(receipt.contribution.finalMonthlyEquivalent)}</b>
-                        </div>
-                        <div className="v3-review-line">
-                          <span>Minimum floor (Reg. 17(2))</span>
-                          <b>
-                            {receipt.contribution.minimumContributionFloorApplied
-                              ? "KSh 300 · Applied"
-                              : "KSh 300 · Not applied"}
-                          </b>
-                        </div>
-                      </div>
-
-                      <div className="v3-correction-pane new">
-                        <h3>Corrected calculation</h3>
-                        {correctionPreview.output ? (
+                  <section className="v3-calculation-step">
+                    <div className="v3-calculation-step-number">3</div>
+                    <div className="v3-calculation-step-explanation">
+                      <h3>Find the net earned-income base</h3>
+                      <p>{receipt.incomeLines.length > 0 ? "Gross receipts minus business costs. This is the household's annualised net earnings before any separately enabled research adjustments." : "For this profile-only example, the declared monthly net figure is multiplied by 12. No source-level gross receipts or costs are assumed."}</p>
+                      <div className="v3-calculation-equation">
+                        {receipt.incomeLines.length > 0 ? (
                           <>
-                            <div className="v3-review-line">
-                              <span>Gross receipts</span>
-                              <b>{formatKsh(correctionPreview.output.comparison.correctedSourceAmount)}</b>
-                            </div>
-                            <div className="v3-review-line">
-                              <span>Operating costs</span>
-                              <b>{formatKsh(correctionPreview.output.comparison.correctedSourceCosts)}</b>
-                            </div>
-                            <div className="v3-review-line">
-                              <span>Net income (annualised base)</span>
-                              <b>{formatKsh(correctionPreview.output.comparison.revisedAnnualBase)}</b>
-                            </div>
-                            <div className="v3-review-line">
-                              <span>Evaluated AGI</span>
-                              <b>{formatKsh(correctionPreview.output.comparison.revisedAGI)}</b>
-                            </div>
-                            <div className="v3-review-line">
-                              <span>Monthly equivalent</span>
-                              <b>
-                                {formatKsh(correctionPreview.output.comparison.revisedMonthlyContribution)}
-                                {correctionPreview.output.comparison.monthlyDifference !== 0 && (
-                                  <span style={{ marginLeft: 6, fontWeight: 600, color: "#4f7b5b" }}>
-                                    ({correctionPreview.output.comparison.monthlyDifference > 0 ? "+" : "−"}
-                                    {formatKsh(correctionPreview.output.comparison.monthlyDifference, { abs: true })})
-                                  </span>
-                                )}
-                              </b>
-                            </div>
-                            <div className="v3-review-line">
-                              <span>Minimum floor (Reg. 17(2))</span>
-                              <b>
-                                {correctionPreview.output.comparison.minimumFloorStillApplied ? (
-                                  <span style={{ color: "#2c5b4b", fontWeight: 700 }}>
-                                    Applied (2.75% ={" "}
-                                    {formatKsh(
-                                      correctionPreview.output.revisedResult.contributionCalculation
-                                        ?.roundedMonthlyEquivalentBeforeFloor ??
-                                        Math.round(
-                                          (correctionPreview.output.revisedResult.adjustedGrossIncome * 0.0275) / 12
-                                        )
-                                    )}{" "}
-                                    → KSh 300)
-                                  </span>
-                                ) : (
-                                  "Not applied"
-                                )}
-                              </b>
-                            </div>
+                            {formatKsh(receipt.totals.totalGrossAnnualKsh)}
+                            <span>−</span>
+                            {formatKsh(receipt.totals.totalExpensesAnnualKsh)}
+                            <span>=</span>
                           </>
                         ) : (
-                          <div style={{ fontSize: 10, color: "#7e8b82", padding: "8px 0" }}>
-                            Enter valid non-negative figures above to compute the revised snapshot.
-                          </div>
+                          <span>Annualised declared net income</span>
                         )}
+                        <strong>{formatKsh(receipt.reconciliation.annualNetEarnedBase)}</strong>
                       </div>
                     </div>
+                    <div className="v3-calculation-step-value">
+                      <span>Net earned-income base</span>
+                      <strong>{formatKsh(receipt.reconciliation.annualNetEarnedBase)}</strong>
+                      <small>{formatKsh(receipt.reconciliation.annualNetEarnedBase / 12)} average per month</small>
+                    </div>
+                  </section>
 
-                    {correctionPreview.output && (
-                      <div className="v3-formula-note" style={{ marginTop: 14 }}>
-                        <b>Live engine outcome</b>
-                        <p>{correctionPreview.output.comparison.explanationText}</p>
-                      </div>
-                    )}
+                  <section className="v3-calculation-step">
+                    <div className="v3-calculation-step-number">4</div>
+                    <div className="v3-calculation-step-explanation">
+                      <h3>Arrive at Adjusted Gross Income (AGI)</h3>
+                      <p>Any enabled research adjustments are shown separately. The baseline demonstration keeps unapproved adjustments switched off.</p>
+                      {receipt.adjustments.length > 0 ? (
+                        <div className="v3-calculation-adjustments">
+                          {receipt.adjustments.map((adj, i) => (
+                            <div key={i}><span>{adj.name}</span><strong>({formatKsh(adj.amount)})</strong></div>
+                          ))}
+                        </div>
+                      ) : (
+                        <div className="v3-calculation-no-adjustments">No experimental deductions applied in this baseline.</div>
+                      )}
+                    </div>
+                    <div className="v3-calculation-step-value v3-calculation-step-value--agi">
+                      <span>Final AGI used</span>
+                      <strong>{formatKsh(receipt.reconciliation.adjustedGrossIncomeKsh)}</strong>
+                    </div>
+                  </section>
 
-                    <p className="v3-correction-explain">
-                      This preview invokes `recalculateCorrectedSource` against the actual calculation engine with an
-                      independent deep clone of the original inputs. The original immutable snapshot remains intact.
-                    </p>
-
-                    <div className="v3-actions">
-                      <button type="button" className="v3-btn" onClick={() => navigate("receipt")}>
-                        ← Return to statement
-                      </button>
-                      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                        {correctedStatementText && (
-                          <button
-                            type="button"
-                            className="v3-btn"
-                            onClick={() => {
-                              setShowCorrectedStatement((prev) => {
-                                const nextVal = !prev;
-                                if (nextVal) {
-                                  setTimeout(() => {
-                                    correctedStatementRef.current?.scrollIntoView({
-                                      behavior: "smooth",
-                                      block: "start"
-                                    });
-                                  }, 60);
-                                }
-                                return nextVal;
-                              });
-                            }}
-                          >
-                            {showCorrectedStatement ? "Hide corrected statement" : "Preview corrected statement"}
-                          </button>
-                        )}
-                        <button type="button" className="v3-btn primary" onClick={() => navigate("receipt")}>
-                          Open original statement →
-                        </button>
+                  <section className="v3-calculation-step v3-calculation-step--final">
+                    <div className="v3-calculation-step-number">5</div>
+                    <div className="v3-calculation-step-explanation">
+                      <h3>Apply the contribution rate and minimum</h3>
+                      <p>Calculate 2.75% of AGI, divide the annual amount by 12, then compare the monthly result with the KSh 300 minimum under Regulation 18(2).</p>
+                      <div className="v3-calculation-formula">
+                        <div><span>AGI × 2.75% · Regulation 18(1)</span><strong>{formatKsh(receipt.reconciliation.adjustedGrossIncomeKsh)} × 0.0275 = {formatKsh(receipt.contribution.annualContributionAtRate)} per year</strong></div>
+                        <div><span>Annual contribution ÷ 12</span><strong>{formatKsh(receipt.contribution.annualContributionAtRate)} ÷ 12 = {formatKsh(receipt.contribution.monthlyEquivalentBeforeFloor)} per month</strong></div>
+                        <div><span>KSh 300 monthly minimum · Regulation 18(2)</span><strong>{receipt.contribution.minimumContributionFloorApplied ? "The calculated amount is below KSh 300, so the minimum applies." : "The calculated amount is above KSh 300, so the minimum does not change it."}</strong></div>
                       </div>
                     </div>
-                  </div>
-
-                  <aside className="v3-side-note">
-                    <div className="v3-note-label">Audit principles</div>
-                    <h4>Keep both versions.</h4>
-                    <p>
-                      The correction record should show who changed what, when, why and against which evidence. The
-                      original should remain retrievable for review.
-                    </p>
-                    <div className="v3-mini-rule" />
-                    <div className="v3-note-label">What changes</div>
-                    <ul>
-                      <li>Gross receipts &amp; operating costs</li>
-                      <li>Net earned income</li>
-                      <li>AGI base</li>
-                      <li>Contribution arithmetic</li>
-                    </ul>
-                  </aside>
+                    <div className="v3-calculation-step-value v3-calculation-step-value--final">
+                      <span>Monthly contribution</span>
+                      <strong>{formatKsh(receipt.contribution.finalMonthlyEquivalent)}</strong>
+                    </div>
+                  </section>
                 </div>
-              )}
-              {results?.next && receipt && showCorrectedStatement && correctedStatementText && (
-                <div ref={correctedStatementRef} style={{ marginTop: 28 }}>
-                  <div className="v3-receipt-toolbar">
-                    <div>
-                      <div className="v3-kicker" style={{ marginBottom: 2 }}>
-                        Revised calculation statement preview · Synthetic correction
-                      </div>
-                      <div className="hint">
-                        Generated from the cloned corrected snapshot; original baseline statement remains unchanged.
-                      </div>
-                    </div>
-                    <div style={{ display: "flex", gap: 7, flexWrap: "wrap" }}>
-                      <button type="button" className="v3-btn-white" onClick={() => setShowCorrectedStatement(false)}>
-                        Hide preview
-                      </button>
-                      <button type="button" className="v3-btn-white primary" onClick={handleCopyStatement}>
-                        {copiedStatement ? "Copied" : "Copy corrected statement"}
-                      </button>
-                    </div>
-                  </div>
-                  <div className="v3-receipt-ascii">
-                    <pre>{correctedStatementText}</pre>
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
 
-          <div className="v3-footerline">
-            Presentation redesign v3 · Connected live to the SHA research prototype calculation engine
-            (`household-income-ledger-v1.2` &amp; `declared-income-agi-v1.1`). All demonstrations operate locally in
-            your browser on synthetic data with no external SHA, KRA, NTSA, or MNO connections.
+                <div className="v3-calculation-disclaimer">
+                  This is the amount calculated by the research prototype. No payment has been initiated or received.
+                </div>
+
+                <div className="v3-slide-actions">
+                  <button type="button" className="v3-btn" onClick={() => navigate("review")}>
+                    ← Review declaration
+                  </button>
+                  <button type="button" className="v3-btn primary" onClick={() => navigate("methods")}>
+                    Compare with current SHA method →
+                  </button>
+                </div>
+              </>
+            )}
           </div>
-        </section>
-      </main>
-    </div>
+        )}
+
+        {/* ════════════════════════════════════════════════════════════════
+            SLIDE 10 · METHOD COMPARISON (DARK CONTRAST SLIDE)
+           ════════════════════════════════════════════════════════════════ */}
+        {screen === "methods" && (
+          <div className="v3-slide-body">
+            <div className="v3-slide-header">
+              <div>
+                <div className="v3-slide-eyebrow v3-eyebrow--gold">10 / Method comparison</div>
+                <h1 className="v3-slide-title">
+                  Two instruments. Different questions. Different evidence.
+                </h1>
+              </div>
+            </div>
+
+            <div className="v3-method-compare">
+              <article className="v3-method-column v3-method-column--dark-muted">
+                <div className="v3-method-tag">Current statutory framework</div>
+                <h3>Proxy Means Testing Instrument (Reg. 21)</h3>
+                <ul className="v3-method-list">
+                  <li>
+                    <b>Inputs:</b> 43 socio-economic characteristics (housing walls/floor, lighting,
+                    appliances, assets, location).
+                  </li>
+                  <li>
+                    <b>Method:</b> Urban and rural proxy regression estimating latent economic rank.
+                  </li>
+                  <li>
+                    <b>Operational secrecy:</b> Full production coefficients and weights are not
+                    publicly replicated in this prototype.
+                  </li>
+                </ul>
+                <div className="v3-method-result">
+                  <b>Status here:</b> Structural comparison only. No official SHA PMTI score is
+                  computed or invented for {headName}.
+                </div>
+              </article>
+
+              <article className="v3-method-column v3-method-column--dark-green">
+                <div className="v3-method-tag">Proposed research alternative</div>
+                <h3>Declared-Income AGI Rules Engine</h3>
+                <ul className="v3-method-list">
+                  <li>
+                    <b>Inputs:</b> Declared earned receipts, itemised COGS/operating costs, and
+                    explicitly separated transfers/M-PESA context.
+                  </li>
+                  <li>
+                    <b>Method:</b> Exact arithmetic reconciliation from annualised net income through
+                    Regulation 18(1)–(2) rates.
+                  </li>
+                  <li>
+                    <b>Transparency:</b> Every deduction and review flag is auditable on an itemised
+                    statement.
+                  </li>
+                </ul>
+                <div className="v3-method-result">
+                  {receipt ? (
+                    <>
+                      <b>Snapshot for {headName}:</b>{" "}
+                      {formatKsh(receipt.reconciliation.adjustedGrossIncomeKsh)} AGI →{" "}
+                      {formatKsh(receipt.contribution.finalMonthlyEquivalent)} / month (
+                      {receipt.model.version}).
+                    </>
+                  ) : (
+                    <>
+                      <b>Preview earned base:</b> {formatKsh(liveNetAnnual)}/yr. Confirm on Slide 08
+                      for locked output.
+                    </>
+                  )}
+                </div>
+              </article>
+            </div>
+
+            <div className="v3-method-caution-dark">
+              <strong>Disclosure:</strong> This repository’s synthetic PMT-style comparator (accessible
+              in Full Workspace) uses author-authored weights and is <strong>not</strong> SHA’s
+              official production instrument. Operating-cost deductions require policy approval.
+            </div>
+
+            <div className="v3-slide-actions">
+              <button
+                type="button"
+                className="v3-btn v3-btn--ghost-light"
+                onClick={() => navigate("logic")}
+              >
+                ← Calculation trace
+              </button>
+              <button
+                type="button"
+                className="v3-btn v3-btn--gold"
+                onClick={() => navigate("receipt")}
+              >
+                Open itemised statement →
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* ════════════════════════════════════════════════════════════════
+            SLIDE 11 · ITEMISED CONTRIBUTION STATEMENT
+           ════════════════════════════════════════════════════════════════ */}
+        {screen === "receipt" && (
+          <div className="v3-slide-body v3-receipt-slide" id="v3-receipt">
+            {!results?.next || !receipt ? (
+              renderCalculationGate("Itemised statement")
+            ) : (
+              <>
+                <div className="v3-slide-header">
+                  <div>
+                    <div className="v3-slide-eyebrow">11 / Itemised member contribution statement</div>
+                    <h1 className="v3-slide-title">The full calculation, in a statement you can inspect.</h1>
+                    <p className="v3-slide-copy v3-receipt-slide-copy">
+                      {receipt.reference} · {receipt.date} · {receipt.model.version}
+                    </p>
+                  </div>
+                  <span className="v3-case-chip">Synthetic · Not an official SHA payment receipt</span>
+                </div>
+
+                <div className="v3-receipt-inline-toolbar">
+                  <div>
+                    <strong>Itemised statement</strong>
+                    <span>Itemised calculation, evidence and payment status · Complete document below.</span>
+                  </div>
+                  <div className="v3-receipt-inline-actions">
+                    <button type="button" className="v3-btn" onClick={handleCopyStatement}>
+                      {copiedStatement ? "Copied" : "Copy statement"}
+                    </button>
+                    <button
+                      type="button"
+                      className="v3-btn primary"
+                      onClick={() => {
+                        setStatementTableView(true);
+                        setShowFullStatement(true);
+                      }}
+                    >
+                      Open clean print view ↗
+                    </button>
+                  </div>
+                </div>
+
+                <div className="v3-receipt-inline-document" aria-label="Complete itemised contribution statement">
+                  <ContributionStatementDocument
+                    receipt={receipt}
+                    results={results}
+                    formatKsh={formatKsh}
+                    moneyNum={moneyNum}
+                  />
+                </div>
+
+                <div className="v3-receipt-payment-disclosure">
+                  <strong>Payment status: not paid</strong>
+                  <span>Payment initiated: NO · Amount actually paid: KSh 0.00 · This is a calculation output, not a payment receipt.</span>
+                </div>
+
+                <section className="v3-citizen-complaint-cta" aria-label="Report an incorrect statement">
+                  <div>
+                    <span>Citizen review and correction</span>
+                    <h2>Notice something wrong on this statement?</h2>
+                    <p>Select the item you disagree with, enter what it should say, and explain the issue. The complaint form will show a recorded demonstration case.</p>
+                  </div>
+                  <button type="button" className="v3-btn primary" onClick={() => navigate("complaint")}>
+                    File a complaint / request correction →
+                  </button>
+                </section>
+
+                <div className="v3-slide-actions">
+                  <button type="button" className="v3-btn" onClick={() => navigate("methods")}>
+                    ← Method comparison
+                  </button>
+                  <div className="v3-receipt-slide-actions-right">
+                    <button
+                      type="button"
+                      className="v3-btn"
+                      onClick={() => {
+                        setStatementTableView(true);
+                        setShowFullStatement(true);
+                      }}
+                    >
+                      Open table version
+                    </button>
+                    <button
+                      type="button"
+                      className="v3-btn primary"
+                      onClick={() => {
+                        setStatementTableView(false);
+                        setShowFullStatement(true);
+                      }}
+                    >
+                      Print / Save PDF →
+                    </button>
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+        )}
+
+        {/* ════════════════════════════════════════════════════════════════
+            APPENDIX A1 · CORRECTION HISTORY & AUDIT TRAIL
+           ════════════════════════════════════════════════════════════════ */}
+        {screen === "correction" && (
+          <div className="v3-slide-body">
+            <div className="v3-slide-header">
+              <div>
+                <div className="v3-slide-eyebrow">Appendix A1 / Audit &amp; correction trail</div>
+                <h1 className="v3-slide-title">Revise the record without erasing history.</h1>
+              </div>
+              <button type="button" className="v3-btn" onClick={() => navigate("receipt")}>
+                ← Return to Statement (11)
+              </button>
+            </div>
+
+            {!results?.next || !receipt ? (
+              renderCalculationGate("Correction audit")
+            ) : receipt.incomeLines.length === 0 ? (
+              <div className="v3-gate-card">
+                <div className="v3-slide-eyebrow">Structured source required</div>
+                <h2 className="v3-slide-subtitle">
+                  Source-level correction applies to structured earned-income ledgers.
+                </h2>
+                <p className="v3-slide-copy" style={{ fontSize: 16 }}>
+                  Select a structured scenario (Slide 03) or add an earned source on Slide 06 to
+                  demonstrate an immutable snapshot correction.
+                </p>
+              </div>
+            ) : (
+              <div className="v3-two-col-grid">
+                <div className="v3-form-sheet">
+                  {receipt.incomeLines.length > 1 && (
+                    <div className="v3-field" style={{ marginBottom: 12 }}>
+                      <label htmlFor="v3-corr-source">Earned-income source to correct</label>
+                      <select
+                        id="v3-corr-source"
+                        value={selectedCorrectionSourceId}
+                        onChange={(e) => {
+                          const nextId = e.target.value;
+                          setSelectedCorrectionSourceId(nextId);
+                          const line = receipt.incomeLines.find(
+                            (l) => String(l.sourceId) === nextId
+                          );
+                          if (line) {
+                            setCorrectedGrossInput(String(line.grossReceivedKsh));
+                            setCorrectedCostsInput(String(line.costsKsh));
+                          }
+                        }}
+                      >
+                        {receipt.incomeLines.map((l) => (
+                          <option key={l.sourceId} value={l.sourceId}>
+                            {l.label} ({formatKsh(l.grossReceivedKsh)})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+
+                  {(() => {
+                    const origLine =
+                      receipt.incomeLines.find(
+                        (l) => String(l.sourceId) === String(selectedCorrectionSourceId)
+                      ) || receipt.incomeLines[0];
+                    return (
+                      <div className="v3-form-grid">
+                        <div className="v3-field">
+                          <label>Original gross receipts</label>
+                          <input value={formatKsh(origLine.grossReceivedKsh)} readOnly />
+                        </div>
+                        <div className="v3-field">
+                          <label htmlFor="corrected-gross">Corrected gross receipts</label>
+                          <input
+                            id="corrected-gross"
+                            type="number"
+                            min={0}
+                            value={correctedGrossInput}
+                            onChange={(e) => setCorrectedGrossInput(e.target.value)}
+                          />
+                        </div>
+                        <div className="v3-field">
+                          <label htmlFor="corrected-costs">Corrected total costs</label>
+                          <input
+                            id="corrected-costs"
+                            type="number"
+                            min={0}
+                            value={correctedCostsInput}
+                            onChange={(e) => setCorrectedCostsInput(e.target.value)}
+                          />
+                        </div>
+                        <div className="v3-field">
+                          <label htmlFor="correction-evidence">Evidence reference</label>
+                          <input
+                            id="correction-evidence"
+                            value={correctionEvidenceRef}
+                            onChange={(e) => setCorrectionEvidenceRef(e.target.value)}
+                          />
+                        </div>
+                        <div className="v3-field" style={{ gridColumn: "1 / -1" }}>
+                          <label htmlFor="correction-reason">Reason for correction</label>
+                          <input
+                            id="correction-reason"
+                            value={correctionReason}
+                            onChange={(e) => setCorrectionReason(e.target.value)}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })()}
+
+                  {correctionPreview.error && (
+                    <div className="v3-alert-box" style={{ marginTop: 12 }}>
+                      {correctionPreview.error}
+                    </div>
+                  )}
+
+                  {correctedStatementText && (
+                    <div style={{ marginTop: 14, display: "flex", gap: 10 }}>
+                      <button
+                        type="button"
+                        className="v3-btn"
+                        onClick={() => setShowCorrectedStatement((v) => !v)}
+                      >
+                        {showCorrectedStatement ? "Hide revised statement" : "Preview revised statement"}
+                      </button>
+                      <button type="button" className="v3-btn primary" onClick={handleCopyStatement}>
+                        {copiedStatement ? "Copied" : "Copy revised statement"}
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                <div>
+                  <div className="v3-correction-grid" style={{ marginTop: 0 }}>
+                    <div className="v3-correction-pane old">
+                      <h3>Original snapshot</h3>
+                      <div className="v3-review-line">
+                        <span>Gross</span>
+                        <b>{formatKsh(receipt.totals.totalGrossAnnualKsh)}</b>
+                      </div>
+                      <div className="v3-review-line">
+                        <span>Costs</span>
+                        <b>{formatKsh(receipt.totals.totalExpensesAnnualKsh)}</b>
+                      </div>
+                      <div className="v3-review-line">
+                        <span>AGI</span>
+                        <b>{formatKsh(receipt.reconciliation.adjustedGrossIncomeKsh)}</b>
+                      </div>
+                      <div className="v3-review-line">
+                        <span>Monthly</span>
+                        <b>{formatKsh(receipt.contribution.finalMonthlyEquivalent)}</b>
+                      </div>
+                    </div>
+
+                    <div className="v3-correction-pane new">
+                      <h3>Revised clone</h3>
+                      {correctionPreview.output ? (
+                        <>
+                          <div className="v3-review-line">
+                            <span>Gross</span>
+                            <b>{formatKsh(correctionPreview.output.comparison.correctedSourceAmount)}</b>
+                          </div>
+                          <div className="v3-review-line">
+                            <span>Costs</span>
+                            <b>{formatKsh(correctionPreview.output.comparison.correctedSourceCosts)}</b>
+                          </div>
+                          <div className="v3-review-line">
+                            <span>AGI</span>
+                            <b>{formatKsh(correctionPreview.output.comparison.revisedAGI)}</b>
+                          </div>
+                          <div className="v3-review-line">
+                            <span>Monthly</span>
+                            <b>
+                              {formatKsh(correctionPreview.output.comparison.revisedMonthlyContribution)}
+                              {correctionPreview.output.comparison.monthlyDifference !== 0 && (
+                                <span style={{ marginLeft: 5 }}>
+                                  ({correctionPreview.output.comparison.monthlyDifference > 0 ? "+" : "−"}
+                                  {formatKsh(correctionPreview.output.comparison.monthlyDifference, { abs: true })})
+                                </span>
+                              )}
+                            </b>
+                          </div>
+                        </>
+                      ) : (
+                        <p style={{ fontSize: 13, color: "var(--sha-muted)" }}>
+                          Enter corrected figures to recalculate via live engine.
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                  {correctionPreview.output && (
+                    <div className="v3-formula-note">
+                      <b>Engine recalculation</b>
+                      <p>{correctionPreview.output.comparison.explanationText}</p>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {results?.next && receipt && showCorrectedStatement && correctedStatementText && (
+              <div ref={correctedStatementRef} style={{ marginTop: 20 }}>
+                <div className="v3-receipt-ascii">
+                  <pre>{correctedStatementText}</pre>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ════════════════════════════════════════════════════════════════
+            APPENDIX A2 · CITIZEN COMPLAINT / CORRECTION REQUEST
+           ════════════════════════════════════════════════════════════════ */}
+        {screen === "complaint" && (
+          <div className="v3-slide-body v3-citizen-complaint-slide">
+            <div className="v3-slide-header">
+              <div>
+                <div className="v3-slide-eyebrow">Appendix A2 / Citizen review</div>
+                <h1 className="v3-slide-title">Tell us what is wrong with the statement.</h1>
+                <p className="v3-slide-copy">
+                  A citizen can identify an incorrect entry, provide the correct information and explain why the statement should be reviewed.
+                </p>
+              </div>
+              <button type="button" className="v3-btn" onClick={() => navigate("receipt")}>
+                ← Return to Statement (11)
+              </button>
+            </div>
+
+            {!results?.next || !receipt ? (
+              renderCalculationGate("Citizen complaint form")
+            ) : (
+              <>
+                <div className="v3-complaint-receipt-context">
+                  <div>
+                    <span>Member / household</span>
+                    <strong>{receipt.household?.headName || headName || "Household"}</strong>
+                  </div>
+                  <div>
+                    <span>Statement reference</span>
+                    <strong>{receipt.reference}</strong>
+                  </div>
+                  <div>
+                    <span>Review type</span>
+                    <strong>Citizen complaint / correction request</strong>
+                  </div>
+                </div>
+
+                {complaintSubmission ? (
+                  <section className="v3-complaint-confirmation" aria-live="polite">
+                    <div className="v3-complaint-confirmation-heading">
+                      <span>DEMONSTRATION COMPLAINT RECORD</span>
+                      <h2>Your complaint has been recorded in this demo.</h2>
+                      <p>This is a local presentation record only. It has not been sent to SHA or any complaints office.</p>
+                    </div>
+                    <div className="v3-complaint-reference">
+                      <span>Demonstration reference</span>
+                      <strong>{complaintSubmission.reference}</strong>
+                      <small>{complaintSubmission.submittedAt}</small>
+                    </div>
+                    <dl className="v3-complaint-summary">
+                      <div><dt>Statement</dt><dd>{complaintSubmission.receiptReference}</dd></div>
+                      <div><dt>Issue selected</dt><dd>{complaintSubmission.issueLabel}</dd></div>
+                      <div><dt>Statement entry</dt><dd>{complaintSubmission.entry}</dd></div>
+                      <div><dt>What the statement shows</dt><dd>{complaintSubmission.currentValue}</dd></div>
+                      <div><dt>Correct information supplied</dt><dd>{complaintSubmission.correctValue}</dd></div>
+                      <div><dt>Citizen explanation</dt><dd>{complaintSubmission.comment}</dd></div>
+                      <div><dt>Evidence reference</dt><dd>{complaintSubmission.evidenceRef || "Not supplied"}</dd></div>
+                    </dl>
+                    <div className="v3-complaint-next-step">
+                      <strong>Illustrative next step</strong>
+                      <p>An authorised reviewer would compare the complaint with the original declaration and any supporting evidence, record a reasoned outcome, and issue a corrected statement where a change is justified.</p>
+                    </div>
+                    <div className="v3-slide-actions">
+                      <button type="button" className="v3-btn" onClick={resetComplaintForm}>
+                        Record another complaint
+                      </button>
+                      <button type="button" className="v3-btn primary" onClick={() => navigate("receipt")}>
+                        Return to the citizen's statement →
+                      </button>
+                    </div>
+                  </section>
+                ) : (
+                  <form className="v3-citizen-complaint-form" onSubmit={handleComplaintSubmit}>
+                    <div className="v3-complaint-form-heading">
+                      <div>
+                        <span>COMPLAINT FORM · CITIZEN COPY</span>
+                        <h2>What do you believe is incorrect?</h2>
+                        <p>Complete the required fields. Use the statement in front of you when describing the entry.</p>
+                      </div>
+                      <strong>FORM 02 · REVIEW</strong>
+                    </div>
+
+                    {complaintError && <div className="v3-alert-box" role="alert">{complaintError}</div>}
+
+                    <div className="v3-complaint-form-grid">
+                      <label className="v3-complaint-field" htmlFor="v3-complaint-category">
+                        <span>1. Select the type of problem</span>
+                        <select
+                          id="v3-complaint-category"
+                          value={complaintCategory}
+                          required
+                          onChange={(event) => setComplaintCategory(event.target.value)}
+                        >
+                          <option value="">Choose the item you are complaining about</option>
+                          {COMPLAINT_ISSUE_OPTIONS.map((option) => (
+                            <option key={option.value} value={option.value}>{option.label}</option>
+                          ))}
+                        </select>
+                      </label>
+
+                      <label className="v3-complaint-field" htmlFor="v3-complaint-entry">
+                        <span>2. Which entry or line on the statement?</span>
+                        <input
+                          id="v3-complaint-entry"
+                          value={complaintEntry}
+                          required
+                          placeholder="e.g. Gross receipts for my market business"
+                          onChange={(event) => setComplaintEntry(event.target.value)}
+                        />
+                      </label>
+
+                      <label className="v3-complaint-field" htmlFor="v3-complaint-current">
+                        <span>3. What does the statement currently show?</span>
+                        <input
+                          id="v3-complaint-current"
+                          value={complaintCurrentValue}
+                          required
+                          placeholder="Enter the figure or information printed"
+                          onChange={(event) => setComplaintCurrentValue(event.target.value)}
+                        />
+                      </label>
+
+                      <label className="v3-complaint-field" htmlFor="v3-complaint-correct">
+                        <span>4. What should it say instead?</span>
+                        <textarea
+                          id="v3-complaint-correct"
+                          value={complaintCorrectValue}
+                          required
+                          rows={3}
+                          placeholder="Enter the correct figure or information"
+                          onChange={(event) => setComplaintCorrectValue(event.target.value)}
+                        />
+                      </label>
+
+                      <label className="v3-complaint-field v3-complaint-field-wide" htmlFor="v3-complaint-comment">
+                        <span>5. Explain why you believe this is wrong</span>
+                        <textarea
+                          id="v3-complaint-comment"
+                          value={complaintComment}
+                          required
+                          rows={4}
+                          placeholder="Describe what happened and why the statement should be reviewed"
+                          onChange={(event) => setComplaintComment(event.target.value)}
+                        />
+                      </label>
+
+                      <label className="v3-complaint-field v3-complaint-field-wide" htmlFor="v3-complaint-evidence">
+                        <span>6. Supporting evidence reference (optional)</span>
+                        <input
+                          id="v3-complaint-evidence"
+                          value={complaintEvidenceRef}
+                          placeholder="e.g. sales notebook page, receipt number or document title"
+                          onChange={(event) => setComplaintEvidenceRef(event.target.value)}
+                        />
+                        <small>This demonstration records a reference only; it does not upload or verify documents.</small>
+                      </label>
+                    </div>
+
+                    <div className="v3-complaint-disclosure">
+                      <strong>Important: demonstration only</strong>
+                      <p>Submitting this form creates a sample complaint record in the current presentation session. It is not transmitted to SHA, is not an official complaint reference, and does not change the assessment or contribution.</p>
+                    </div>
+
+                    <div className="v3-slide-actions">
+                      <button type="button" className="v3-btn" onClick={() => navigate("receipt")}>
+                        Cancel and return to statement
+                      </button>
+                      <button type="submit" className="v3-btn primary">
+                        Submit complaint in this demo →
+                      </button>
+                    </div>
+                  </form>
+                )}
+              </>
+            )}
+          </div>
+        )}
+
+      </DeckShell>
+      {showAssetsEditor && (
+        <div
+          className="v3-context-dialog v3-no-print"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Edit household assets and property context"
+          onKeyDown={(event) => {
+            event.stopPropagation();
+            if (event.key === "Escape") setShowAssetsEditor(false);
+          }}
+          onClick={(event) => {
+            if (event.target === event.currentTarget) setShowAssetsEditor(false);
+          }}
+        >
+          <div className="v3-context-dialog-panel" onClick={(event) => event.stopPropagation()}>
+            <header className="v3-context-dialog-header">
+              <div>
+                <span className="v3-slide-eyebrow">Household context · Optional detail</span>
+                <h2>Assets &amp; landholdings</h2>
+                <p>Record what the household reports. These items are not added to earned cash income.</p>
+              </div>
+              <button
+                type="button"
+                className="v3-context-dialog-close"
+                onClick={() => setShowAssetsEditor(false)}
+                aria-label="Close asset editor"
+              >
+                ×
+              </button>
+            </header>
+            <div className="v3-context-dialog-content">
+<div className="v3-form-section">
+                  <div className="v3-form-section-title">
+                    <strong>Assets &amp; landholdings</strong>
+                    <span>Verification context only</span>
+                  </div>
+                  <div className="v3-asset-chips" role="group" aria-label="Household assets">
+                    {ALL_ASSET_OPTIONS.map(([key, label]) => {
+                      const on = Array.isArray(inputs.assets) && inputs.assets.includes(key);
+                      return (
+                        <button
+                          key={key}
+                          type="button"
+                          className={`v3-asset-chip${on ? " is-on" : ""}`}
+                          aria-pressed={on}
+                          onClick={() => toggleAsset(key)}
+                        >
+                          {on ? "✓ " : ""}{label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="v3-form-grid" style={{ marginTop: 14 }}>
+                    <div className="v3-field">
+                      <label htmlFor="v3-land">Land owned (acres)</label>
+                      <input
+                        id="v3-land"
+                        type="number"
+                        min={0}
+                        step={0.5}
+                        value={inputs.landAcreage === "" ? "" : (inputs.landAcreage ?? "")}
+                        onChange={(e) => {
+                          const raw = e.target.value;
+                          upd("landAcreage", raw === "" ? "" : Math.max(0, Number(raw) || 0));
+                        }}
+                        onBlur={() => {
+                          if (inputs.landAcreage === "") upd("landAcreage", 0);
+                        }}
+                      />
+                    </div>
+                    <div className="v3-field">
+                      <label htmlFor="v3-livestock">Livestock count</label>
+                      <input
+                        id="v3-livestock"
+                        type="number"
+                        min={0}
+                        value={inputs.livestockCount === "" ? "" : (inputs.livestockCount ?? "")}
+                        onChange={(e) => {
+                          const raw = e.target.value;
+                          upd("livestockCount", raw === "" ? "" : Math.max(0, Math.round(Number(raw) || 0)));
+                        }}
+                        onBlur={() => {
+                          if (inputs.livestockCount === "") upd("livestockCount", 0);
+                        }}
+                      />
+                    </div>
+                  </div>
+                </div>
+            </div>
+            <footer className="v3-context-dialog-footer">
+              <span>These details remain separate from the earned-income ledger.</span>
+              <button type="button" className="v3-btn primary" onClick={() => setShowAssetsEditor(false)}>
+                Done
+              </button>
+            </footer>
+          </div>
+        </div>
+      )}
+      {showFullStatement && results?.next && receipt && (
+        <div className="v3-statement-dialog v3-no-print" role="dialog" aria-modal="true" aria-label="Complete itemised member contribution statement" tabIndex={-1}
+          onKeyDown={(event) => { event.stopPropagation(); if (event.key === "Escape") setShowFullStatement(false); }}>
+          <header className="v3-statement-dialog-toolbar">
+            <div><span className="v3-slide-eyebrow">Complete statement · {receipt.reference}</span><strong>{headName} · {receipt.date}</strong></div>
+            <div className="v3-statement-dialog-actions">
+              <button type="button" className="v3-btn-white" onClick={() => setStatementTableView((current) => !current)}>
+                {statementTableView ? "Monospaced statement" : "Table layout"}
+              </button>
+              <button type="button" className="v3-btn-white" onClick={handleCopyStatement}>{copiedStatement ? "Copied" : "Copy statement"}</button>
+              <button type="button" className="v3-btn-white primary" onClick={() => window.print()}>Print / Save PDF</button>
+              <button type="button" className="v3-btn-white" onClick={() => setShowFullStatement(false)} aria-label="Close full statement">Close ✕</button>
+            </div>
+          </header>
+          <div className="v3-statement-document">
+            {!statementTableView ? (
+              <div className="v3-receipt-ascii v3-statement-ascii"><pre>{monospacedStatementText}</pre></div>
+            ) : (
+<ContributionStatementDocument
+                receipt={receipt}
+                results={results}
+                formatKsh={formatKsh}
+                moneyNum={moneyNum}
+              />
+            )}
+          </div>
+        </div>
+      )}
+      {showDeckOverview && (
+        <SlideOverview
+          activeSlideId={screen}
+          onSelect={navigate}
+          onClose={() => setShowDeckOverview(false)}
+          hasResults={Boolean(results?.next)}
+        />
+      )}
+
+      {showDeckNotes && (
+        <PresenterNotes
+          activeSlideId={screen}
+          onClose={() => setShowDeckNotes(false)}
+          hasResults={Boolean(results?.next)}
+          scenarioDisplayLabel={scenarioMeta.displayLabel}
+        />
+      )}
+    </>
   );
 }
