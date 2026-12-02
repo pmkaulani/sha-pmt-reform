@@ -120,7 +120,7 @@ export const APPENDIX_SLIDES = Object.freeze([
     shortTitle: "Citizen complaint",
     title: "Complaint / correction request",
     theme: "light",
-    note: "Start from Slide 11's citizen complaint button. Show how a member selects the type of problem, identifies the statement line, records the value printed, supplies the correct information, explains the issue, and provides an optional evidence reference. Submit to create a demonstration-only complaint record. Be explicit that the form is not connected to SHA, does not transmit the complaint and does not alter the calculation."
+    note: "Start from Slide 12's citizen complaint button. Show how a member selects the type of problem, identifies the statement line, records the value printed, supplies the correct information, explains the issue, and provides an optional evidence reference. Submit to create a demonstration-only complaint record. Be explicit that the form is not connected to SHA, does not transmit the complaint and does not alter the calculation."
   }
 ]);
 
