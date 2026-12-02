@@ -117,15 +117,17 @@ export function createDeclarationSnapshot({
       id: String(source?.id || ""),
       label: String(source?.label || ""),
       sourceType: String(source?.sourceType || ""),
-      amountReceivedKsh: cleanNumber(source?.amountReceivedKsh),
-      monthsObserved: cleanNumber(source?.monthsObserved),
+      amountReceivedKsh: source?.amountReceivedKsh ?? null,
+      directCostsKsh: source?.directCostsKsh ?? null,
+      monthsObserved: source?.monthsObserved ?? null,
       observationStartDate: String(source?.observationStartDate || ""),
       observationEndDate: String(source?.observationEndDate || ""),
-      openingStockKsh: source?.openingStockKsh == null ? null : cleanNumber(source.openingStockKsh),
-      closingStockKsh: source?.closingStockKsh == null ? null : cleanNumber(source.closingStockKsh),
+      openingStockKsh: source?.openingStockKsh ?? null,
+      closingStockKsh: source?.closingStockKsh ?? null,
+      isActive: source?.isActive !== false,
       expenses: Array.isArray(source?.expenses) ? source.expenses.map((expense) => ({
         category: String(expense?.category || ""),
-        amountKsh: cleanNumber(expense?.amountKsh),
+        amountKsh: expense?.amountKsh ?? null,
         description: String(expense?.description || "")
       })) : []
     })) : [],
