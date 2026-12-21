@@ -61,8 +61,27 @@ function safeCopy(value) {
  * A deterministic, non-cryptographic fingerprint. It only detects whether fields
  * changed between the submitted demo snapshot and the currently displayed form.
  */
+function canonicalizeForFingerprint(value) {
+  if (Array.isArray(value)) {
+    return value.map(canonicalizeForFingerprint);
+  }
+  if (value && typeof value === "object") {
+    return Object.keys(value).sort().reduce((result, key) => {
+      const item = value[key];
+      if (typeof item !== "undefined") {
+        result[key] = canonicalizeForFingerprint(item);
+      }
+      return result;
+    }, {});
+  }
+  if (typeof value === "number" && !Number.isFinite(value)) return null;
+  return value;
+}
+
 export function fingerprintDeclaration(value) {
-  const serialized = JSON.stringify(value ?? {});
+  // Stable key ordering prevents equivalent objects with different insertion order
+  // from producing different browser-demo change detectors.
+  const serialized = JSON.stringify(canonicalizeForFingerprint(value ?? {}));
   let hash = 2166136261;
   for (let index = 0; index < serialized.length; index += 1) {
     hash ^= serialized.charCodeAt(index);
@@ -115,6 +134,11 @@ export function createDeclarationSnapshot({
     isRefugee: Boolean(input.isRefugee),
     hasChronicIllness: Boolean(input.hasChronicIllness),
     hasRegisteredDisability: Boolean(input.hasRegisteredDisability),
+    commonAssessmentPeriod: safeCopy(
+      input.incomeAssessmentSnapshot?.commonAssessmentPeriod ??
+      input.commonAssessmentPeriod ??
+      null
+    ),
     incomeSources: Array.isArray(input.incomeSources) ? input.incomeSources.map((source) => ({
       id: String(source?.id || ""),
       label: String(source?.label || ""),
@@ -126,10 +150,25 @@ export function createDeclarationSnapshot({
       observationEndDate: String(source?.observationEndDate || ""),
       openingStockKsh: source?.openingStockKsh ?? null,
       closingStockKsh: source?.closingStockKsh ?? null,
+      // Duplicate claims alter the amount entering the income base and must
+      // always invalidate an already-submitted declaration snapshot.
+      includedInSourceId: source?.includedInSourceId == null ? null : String(source.includedInSourceId),
+      overlapAmountKsh: source?.overlapAmountKsh ?? null,
+      alreadyIncludedElsewhere: Boolean(source?.alreadyIncludedElsewhere),
+      // Reimbursement linkage and classification affect double-counting controls.
+      targetSourceId: source?.targetSourceId == null ? null : String(source.targetSourceId),
+      reimbursementTargetSourceId: source?.reimbursementTargetSourceId == null ? null : String(source.reimbursementTargetSourceId),
+      isPersonalReimbursement: Boolean(source?.isPersonalReimbursement),
+      reimbursementCategory: String(source?.reimbursementCategory || ""),
+      isSeasonal: Boolean(source?.isSeasonal),
       isActive: source?.isActive !== false,
+      inactiveReason: String(source?.inactiveReason || ""),
+      provenance: String(source?.provenance || ""),
       expenses: Array.isArray(source?.expenses) ? source.expenses.map((expense) => ({
+        id: String(expense?.id || ""),
         category: String(expense?.category || ""),
         amountKsh: expense?.amountKsh ?? null,
+        isAllowablePrototype: expense?.isAllowablePrototype ?? null,
         description: String(expense?.description || "")
       })) : []
     })) : [],
