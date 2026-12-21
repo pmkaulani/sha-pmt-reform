@@ -102,6 +102,48 @@ test("declaration fingerprint changes when an asset is added", () => {
   assert.equal(fingerprintDeclaration(first.snapshotData), first.fingerprint);
 });
 
+test("declaration fingerprint changes when a duplicate relationship or overlap changes", () => {
+  const base = makeSnapshot();
+  const linked = makeSnapshot({
+    incomeSources: [{
+      id: "income-1",
+      label: "Synthetic kiosk",
+      sourceType: "RETAIL_TRADE",
+      amountReceivedKsh: 500000,
+      monthsObserved: 12,
+      openingStockKsh: 100000,
+      closingStockKsh: 80000,
+      includedInSourceId: "income-parent",
+      overlapAmountKsh: 120000,
+      expenses: [{ category: "STOCK_PURCHASES", amountKsh: 300000 }]
+    }]
+  });
+  const changedOverlap = makeSnapshot({
+    incomeSources: [{
+      id: "income-1",
+      label: "Synthetic kiosk",
+      sourceType: "RETAIL_TRADE",
+      amountReceivedKsh: 500000,
+      monthsObserved: 12,
+      openingStockKsh: 100000,
+      closingStockKsh: 80000,
+      includedInSourceId: "income-parent",
+      overlapAmountKsh: 90000,
+      expenses: [{ category: "STOCK_PURCHASES", amountKsh: 300000 }]
+    }]
+  });
+
+  assert.notEqual(base.fingerprint, linked.fingerprint);
+  assert.notEqual(linked.fingerprint, changedOverlap.fingerprint);
+});
+
+test("declaration fingerprint is stable when object key insertion order changes", () => {
+  assert.equal(
+    fingerprintDeclaration({ source: { amount: 100, category: "sales" }, id: "one" }),
+    fingerprintDeclaration({ id: "one", source: { category: "sales", amount: 100 } })
+  );
+});
+
 test("profile-only net estimates cannot be compared to gross incoming transactions", () => {
   const snapshot = createDeclarationSnapshot({
     inputs: { householdSize: 3, assets: ["FEATURE_PHONE"], incomeSources: [], hasNoEarnedIncome: false },

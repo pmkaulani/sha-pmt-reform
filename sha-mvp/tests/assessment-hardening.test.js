@@ -114,6 +114,27 @@ test("Acceptance 3: Retail inventory uses COGS rather than all purchases", () =>
   assert.equal(result.monthlyEarnedNetKsh, 417);
 });
 
+test("Acceptance 3b: Opening stock sold with zero new purchases is included in cost of goods sold", () => {
+  const result = calculateHouseholdIncome([{
+    id: "old-stock-shop",
+    sourceType: "SELF_EMPLOYMENT",
+    amountReceivedKsh: 540000,
+    monthsObserved: 12,
+    openingStockKsh: 100000,
+    closingStockKsh: 0,
+    directCostsKsh: 0,
+    expenses: []
+  }]);
+
+  assert.equal(result.isValid, true);
+  assert.equal(result.canPopulatePrototypeEarnedIncomeBase, true);
+  assert.equal(result.lines[0].stockPurchasesKsh, 0);
+  assert.equal(result.lines[0].costOfGoodsSoldKsh, 100000);
+  assert.equal(result.lines[0].totalReportedCostsKsh, 100000);
+  assert.equal(result.lines[0].reportedNetKsh, 440000);
+  assert.equal(result.annualisedEarnedNetKsh, 440000);
+});
+
 test("Acceptance 4: Missing opening or closing inventory blocks classification when stock purchases are declared", () => {
   const sources = [
     {
@@ -242,7 +263,7 @@ test("Acceptance 8: Reimbursements alongside deducted business expenses require 
   assert.ok(result.reviewFlags.some(f => f.code === "REIMBURSEMENT_RECONCILIATION_REQUIRED"));
 });
 
-test("Acceptance 9: Partial duplicate source deducts only verified overlap amount", () => {
+test("Acceptance 9: Partial duplicate claim is not deducted before human review", () => {
   const sources = [
     {
       id: "parent-biz",
@@ -258,22 +279,25 @@ test("Acceptance 9: Partial duplicate source deducts only verified overlap amoun
       monthsObserved: 12,
       directCostsKsh: 0,
       includedInSourceId: "parent-biz",
-      overlapAmountKsh: 30000 // Only 30,000 is duplicate; 50,000 is genuine additional income
+      overlapAmountKsh: 30000
     }
   ];
 
   const result = calculateHouseholdIncome(sources);
   assert.equal(result.isValid, true);
-  assert.equal(result.canPopulatePrototypeEarnedIncomeBase, true);
+  assert.equal(result.canPopulatePrototypeEarnedIncomeBase, false);
+  assert.equal(result.monthlyEarnedNetKsh, null);
+  assert.equal(result.calculationStatus, "BLOCKED_MANUAL_REVIEW");
+  assert.equal(result.hasUnverifiedDuplicateOverlaps, true);
 
-  // Parent line: 200,000 / 12 = 16,667
-  // Child line: (80,000 - 30,000) / 12 = 50,000 / 12 = 4,167
-  // Total: 16,667 + 4,167 = 20,834
+  // Full source amounts remain visible. No claimed overlap is applied.
   assert.equal(result.lines[0].reportedNetKsh, 200000);
   assert.equal(result.lines[1].overlapAmountKsh, 30000);
-  assert.equal(result.lines[1].reportedNetKsh, 50000);
-  assert.equal(result.monthlyEarnedNetKsh, 20833); // 250,000 / 12 = 20,833.33 -> 20,833
-  assert.equal(result.annualisedEarnedNetKsh, 249996);
+  assert.equal(result.lines[1].countedReceivedKsh, 80000);
+  assert.equal(result.lines[1].reportedNetKsh, 80000);
+  assert.equal(result.duplicateRelationships[0].appliedOverlapAmountKsh, 0);
+  assert.equal(result.reviewOnlyAnnualisedEarnedNetKsh, 280000);
+  assert.ok(result.reviewFlags.some(f => f.code === "DUPLICATE_OVERLAP_REQUIRES_REVIEW"));
 });
 
 test("Acceptance 10: KSh 300 minimum contribution floor handling without automatic indigence", () => {

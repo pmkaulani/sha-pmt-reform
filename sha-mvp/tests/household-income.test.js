@@ -7,6 +7,8 @@ import {
   reproduceHouseholdIncome,
   calculateMonthsFromDates,
   OPERATING_EXPENSE_CATEGORIES,
+  DEFAULT_COMMON_ASSESSMENT_PERIOD,
+  createPreviousCompletedTwelveMonthPeriod
 } from "../src/lib/household-income.js";
 import {
   PRESETS,
@@ -85,6 +87,16 @@ test("calculates casual labour and rental income with allowable costs", () => {
 
 // ─── 2. REFERENCE PERIOD & OBSERVATION WINDOW TESTS ───────────────────────────
 
+test("Default assessment period follows the previous 12 completed Nairobi calendar months", () => {
+  const expected = createPreviousCompletedTwelveMonthPeriod(new Date());
+  assert.deepEqual(DEFAULT_COMMON_ASSESSMENT_PERIOD, expected);
+
+  const decemberWindow = createPreviousCompletedTwelveMonthPeriod(new Date("2026-12-22T12:00:00Z"));
+  assert.equal(decemberWindow.startDate, "2025-12-01");
+  assert.equal(decemberWindow.endDate, "2026-11-30");
+  assert.equal(decemberWindow.windowMonths, 12);
+});
+
 test("1. Common reference-period validation accepts valid dates and rejects inverted periods", () => {
   const validPeriod = { startDate: "2026-01-01", endDate: "2026-12-31" };
   const validCheck = validateIncomeSources([source()], validPeriod);
@@ -141,31 +153,40 @@ test("3. Missing periods and invalid observation dates are rejected", () => {
 
 // ─── 3. DUPLICATE RELATIONSHIP SAFEGUARDS ──────────────────────────────────────
 
-test("4. Duplicate relationships: includedInSourceId correctly identifies parent source without double counting", () => {
+test("4. Member-declared duplicate relationships block classification until human review", () => {
   const result = calculateHouseholdIncome([
     source({
       id: "shop-main",
       sourceType: "SELF_EMPLOYMENT",
       amountReceivedKsh: 240000,
-      directCostsKsh: 60000, // net 180,000 / 12 = 15,000/mo
+      directCostsKsh: 60000
     }),
     source({
       id: "shop-mobile-receipts",
       sourceType: "OTHER_EARNED",
       amountReceivedKsh: 120000,
-      includedInSourceId: "shop-main",
-    }),
+      includedInSourceId: "shop-main"
+    })
   ]);
 
   assert.equal(result.isValid, true);
-  assert.equal(result.monthlyEarnedNetKsh, 15000);
+  assert.equal(result.canPopulatePrototypeEarnedIncomeBase, false);
+  assert.equal(result.monthlyEarnedNetKsh, null);
+  assert.equal(result.calculationStatus, "BLOCKED_MANUAL_REVIEW");
+  // Both reported sources remain visible; the unverified claim does not subtract KSh 120,000.
+  assert.equal(result.reviewOnlyAnnualisedEarnedNetKsh, 300000);
+  assert.equal(result.reviewOnlyMonthlyEarnedNetKsh, 25000);
+  assert.equal(result.hasUnverifiedDuplicateOverlaps, true);
   assert.equal(result.duplicateRelationships.length, 1);
   assert.equal(result.duplicateRelationships[0].childSourceId, "shop-mobile-receipts");
   assert.equal(result.duplicateRelationships[0].parentSourceId, "shop-main");
+  assert.equal(result.duplicateRelationships[0].claimedOverlapAmountKsh, 120000);
+  assert.equal(result.duplicateRelationships[0].appliedOverlapAmountKsh, 0);
+  assert.equal(result.duplicateRelationships[0].status, "PENDING_HUMAN_REVIEW");
 
-  const dupFlag = result.reviewFlags.find(f => f.code === "DUPLICATE_SOURCE_NOT_COUNTED");
-  assert.ok(dupFlag);
-  assert.match(dupFlag.message, /shop-main/);
+  const reviewFlag = result.reviewFlags.find(f => f.code === "DUPLICATE_OVERLAP_REQUIRES_REVIEW");
+  assert.ok(reviewFlag);
+  assert.match(reviewFlag.message, /has not been deducted/i);
 });
 
 test("5. Circular duplicate references and non-existent parent sources are rejected", () => {

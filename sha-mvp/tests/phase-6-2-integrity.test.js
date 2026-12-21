@@ -157,10 +157,10 @@ test("Phase 6.2 — Model Registry: AGI models are de-listed from claiming indep
     assert.equal(povertyEligibility.status, "NOT_EVALUABLE_INCOMPATIBLE");
   }
 
-  // Original AGI v2.1 specifically cites Regulation 18(2) statutory minimum contribution floor
+  // Original AGI v2.1 specifically cites Regulation 17(2) statutory minimum contribution floor
   assert.ok(
-    agiOriginal.evaluationAdapters["INDEPENDENT_POVERTY_STATUS"].reason.includes("Regulation 18(2)"),
-    "Must cite Regulation 18(2) administrative minimum contribution"
+    agiOriginal.evaluationAdapters["INDEPENDENT_POVERTY_STATUS"].reason.includes("Regulation 17(2)"),
+    "Must cite Regulation 17(2) administrative minimum contribution"
   );
 });
 
@@ -339,8 +339,8 @@ test("Phase 6.2 — Household Income: createZeroEarnedIncomeAssessment produces 
   assert.equal(assessment.annualisedEarnedNetKsh, 0);
   assert.equal(assessment.calculationStatus, "CALCULATED_EXPLICIT_ZERO_EARNED");
   assert.equal(assessment.reviewFlags[0].code, "EXPLICIT_ZERO_EARNED_INCOME");
-  assert.ok(assessment.disclaimer.includes("Regulation 18(2)"));
-  assert.ok(assessment.disclaimer.includes("Regulation 19"));
+  assert.ok(assessment.disclaimer.includes("Regulation 17(2)"));
+  assert.ok(assessment.disclaimer.includes("Regulation 18"));
 });
 
 test("Phase 6.2 — Assessment Flow: Declaration of unearned transfers triggers requiresPolicyDecision", () => {
