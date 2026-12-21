@@ -703,6 +703,7 @@ export function calculateHouseholdIncome(sources, commonAssessmentPeriod = DEFAU
   }
 
   let monthlyEarnedTotal = 0;
+  let annualEarnedNetTotal = 0;
   let monthlyPolicyReviewTotal = 0;
   let monthlyNonEarnedTotal = 0;
   let monthlyFiduciaryTotal = 0;
@@ -888,6 +889,7 @@ export function calculateHouseholdIncome(sources, commonAssessmentPeriod = DEFAU
       countedInEarnedIncome = false;
     } else if (rule.bucket === "EARNED" && !isDuplicate) {
       monthlyEarnedTotal += monthlyNet;
+      annualEarnedNetTotal += reportedNet;
       countedInEarnedIncome = true;
     }
 
@@ -1085,6 +1087,14 @@ export function calculateHouseholdIncome(sources, commonAssessmentPeriod = DEFAU
     !requiresPolicyDecision;
 
   const reviewOnlyMonthlyEarnedNetKsh = roundKsh(monthlyEarnedTotal);
+  const hasIncompleteAnnualCoverage = lines.some(
+    line => line.isActive && line.bucket === "EARNED" && line.observationMonths !== 12
+  );
+  // Preserve exact 12-month ledger totals. Only short observation windows are
+  // annualised from their average, and those values remain explicitly provisional.
+  const reviewOnlyAnnualisedEarnedNetKsh = hasIncompleteAnnualCoverage
+    ? roundKsh(reviewOnlyMonthlyEarnedNetKsh * 12)
+    : roundKsh(annualEarnedNetTotal);
 
   const monthlyEarnedNetKsh = canPopulatePrototypeEarnedIncomeBase
     ? reviewOnlyMonthlyEarnedNetKsh
@@ -1124,10 +1134,9 @@ export function calculateHouseholdIncome(sources, commonAssessmentPeriod = DEFAU
     annualisedEarnedNetKsh:
       monthlyEarnedNetKsh === null
         ? null
-        : roundKsh(monthlyEarnedNetKsh * 12),
+        : reviewOnlyAnnualisedEarnedNetKsh,
 
-    reviewOnlyAnnualisedEarnedNetKsh:
-      roundKsh(reviewOnlyMonthlyEarnedNetKsh * 12),
+    reviewOnlyAnnualisedEarnedNetKsh,
 
     monthlyPolicyReviewResourcesKsh: roundKsh(monthlyPolicyReviewTotal),
     monthlyNonEarnedFlowsKsh: roundKsh(monthlyNonEarnedTotal),
