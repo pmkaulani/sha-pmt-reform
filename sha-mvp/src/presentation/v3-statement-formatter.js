@@ -168,12 +168,11 @@ export function formatV3TextStatement(results, receipt) {
       : "Not stated";
   const headText = d.headAge ? `${genderLabel}, ${d.headAge} years` : genderLabel;
 
-  const obsStart = receipt.commonAssessmentPeriod?.startDate || "2025-11-01";
-  const obsEnd = receipt.commonAssessmentPeriod?.endDate || "2026-10-31";
-  const obsPeriodText =
-    obsStart === "2025-11-01" && obsEnd === "2026-10-31"
-      ? "01 Nov 2025 – 31 Oct 2026"
-      : `${obsStart} – ${obsEnd}`;
+  const obsStart = receipt.commonAssessmentPeriod?.startDate || null;
+  const obsEnd = receipt.commonAssessmentPeriod?.endDate || null;
+  const obsPeriodText = obsStart && obsEnd
+    ? `${obsStart} – ${obsEnd}`
+    : "Not recorded";
 
   const ref = receipt.reference || "DEMO-WANJIRU-RETAIL-001";
   const dateLabel = receipt.date || "Not recorded";
@@ -375,7 +374,7 @@ export function formatV3TextStatement(results, receipt) {
   lines.push("04. ANNUALISED NET EARNED-INCOME BASE");
   lines.push(DASH);
   lines.push(kvLine("Monthly resolved net earned income:", formatKsh(monthlyResolved)));
-  lines.push(kvLine("Number of completed observation months:", "12"));
+  lines.push(kvLine("Observation window (months):", String(receipt.commonAssessmentPeriod?.windowMonths ?? receipt.commonAssessmentPeriod?.months ?? "Not recorded")));
   lines.push(`Calculation: ${formatKsh(monthlyResolved)} × 12 months = ${formatKsh(annualBase)}`);
   lines.push(kvLine("ANNUALISED NET EARNED-INCOME BASE (A):", formatKsh(annualBase)));
 

@@ -1,3 +1,5 @@
+import { DEFAULT_COMMON_ASSESSMENT_PERIOD } from "../lib/household-income.js";
+
 /**
  * Receipt View Model Adapter
  *
@@ -296,11 +298,7 @@ export function buildReceiptViewModel(results) {
       snapshot.calculationStatus || "STANDARD",
 
     commonAssessmentPeriod:
-      snapshot.commonAssessmentPeriod || {
-        startDate: "2025-11-01",
-        endDate: "2026-10-31",
-        label: "Previous 12 completed months"
-      },
+      snapshot.commonAssessmentPeriod || DEFAULT_COMMON_ASSESSMENT_PERIOD,
 
     incomeLines,
     otherLines,

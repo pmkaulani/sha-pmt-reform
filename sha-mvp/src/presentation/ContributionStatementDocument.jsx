@@ -79,8 +79,8 @@ export default function ContributionStatementDocument({ receipt, results, format
           </span>
         </div>
         <div className="v3-statement-contribution-basis">
-          <span>Rate: 2.75% · Regulation 18(1)</span>
-          <span>Minimum: KSh 300/month · Regulation 18(2)</span>
+          <span>Rate: 2.75% · Regulation 17(1)</span>
+          <span>Minimum: KSh 300/month · Regulation 17(2)</span>
           <span>Floor {contribution.minimumContributionFloorApplied ? "applied" : "not applied"}</span>
         </div>
       </section>
@@ -231,15 +231,15 @@ export default function ContributionStatementDocument({ receipt, results, format
             ))}
             <StatementRow label="Pre-floor adjusted income" total={formatKsh(reconciliation.preFloorAdjustedGrossIncome)} />
             <StatementRow label="Adjusted Gross Income (AGI)" total={formatKsh(reconciliation.adjustedGrossIncomeKsh)} emphasis="subtotal" />
-            <StatementRow label="Contribution at 2.75% · Regulation 18(1)" total={formatKsh(contribution.annualContributionAtRate)} />
+            <StatementRow label="Contribution at 2.75% · Regulation 17(1)" total={formatKsh(contribution.annualContributionAtRate)} />
             <StatementRow label="Monthly equivalent before minimum floor" total={formatKsh(contribution.monthlyEquivalentBeforeFloor)} />
-            <StatementRow label="Minimum monthly floor · Regulation 18(2)" total={formatKsh(contribution.minimumMonthlyFloor ?? 300)} />
+            <StatementRow label="Minimum monthly floor · Regulation 17(2)" total={formatKsh(contribution.minimumMonthlyFloor ?? 300)} />
             <StatementRow label="Final illustrative monthly contribution" total={formatKsh(contribution.finalMonthlyEquivalent)} emphasis="final" />
             <StatementRow label="Illustrative annual equivalent" total={formatKsh(contribution.illustrativeAnnualEquivalent)} />
           </tbody>
         </table>
         <div className="v3-statement-assistance">
-          <strong>Financial assistance · Regulation 19</strong>
+          <strong>Financial assistance · Regulation 18</strong>
           <span>Status: {bucketLabel(receipt.financialAssistanceStatus)}</span>
           {(receipt.financialAssistanceReviewReasons || []).length > 0 && (
             <ul>{receipt.financialAssistanceReviewReasons.map((reason, index) => <li key={index}>{reason}</li>)}</ul>

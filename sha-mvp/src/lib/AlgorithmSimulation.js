@@ -21,6 +21,7 @@
 // the formulas below guarantee by construction.
 
 import { hashMsisdn } from './hash.js';
+import { DEFAULT_COMMON_ASSESSMENT_PERIOD } from './household-income.js';
 
 // Shared helper (system design, post-audit-v2): derives the real vehicle
 // list from either the new `d.vehicles` array or, for backward
@@ -1189,8 +1190,8 @@ export const PRESETS = [
           amountReceivedKsh: 540000,
           directCostsKsh: 180000,
           monthsObserved: 12,
-          observationStartDate: '2025-11-01',
-          observationEndDate: '2026-10-31',
+          observationStartDate: DEFAULT_COMMON_ASSESSMENT_PERIOD.startDate,
+          observationEndDate: DEFAULT_COMMON_ASSESSMENT_PERIOD.endDate,
           expenses: [
             { id: 'exp-stock', category: 'STOCK_PURCHASES', amountKsh: 120000 },
             { id: 'exp-ops', category: 'OTHER_OPERATING', amountKsh: 60000 }

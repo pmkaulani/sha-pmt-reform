@@ -11,9 +11,9 @@
  * 3. Status strictly enforced: Remains NOT_CONFIGURED or PARTIALLY_DOCUMENTED until official
  *    government documentation is released, independently reviewed, and verified against reference tests.
  * 4. Transparent gaps: Every missing parameter, transformation, and bracket is explicitly cataloged.
- * 5. STATUTORY ACCURACY: Regulation 18(1) & (2) establish non-salaried household contribution rates (2.75% annual
+ * 5. STATUTORY ACCURACY: Regulation 17(1) & (2) establish non-salaried household contribution rates (2.75% annual
  *    of income determined via means testing under Regulation 21(6), minimum KSh 300/mo). The Fifth Schedule is titled
- *    'Means Testing' and contains a stated means-testing equation. Regulation 19 governs financial assistance (indigents).
+ *    'Means Testing' and contains a stated means-testing equation. Regulation 18 governs financial assistance (indigents).
  *    Regulation 62 governs Zones. Legal Notice 55 of 2025 revokes Legal Notice 147 of 2024 (clause 9).
  */
 
@@ -91,7 +91,7 @@ export const SHA_REG21_PROXY_VARIABLES = Object.freeze([
 export const OFFICIAL_SHA_BASELINE_SPECIFICATION = Object.freeze({
   specId: "SHA-BASELINE-REG21-PROVISIONAL",
   officialModelName: "Official SHA Means-Testing Instrument — Implementation Details Pending Verification",
-  legalBasis: "Social Health Insurance Act, 2023 (Section 27); Social Health Insurance Regulations, 2024 (Regulations 18, 19, and 21(6), Fifth Schedule)",
+  legalBasis: "Social Health Insurance Act, 2023 (Section 27); Social Health Insurance Regulations, 2024 (Regulations 17, 18, 19, 20 and 21(6), Fifth Schedule; Regulation 16 governs salaried contributions)",
   status: SHA_BASELINE_STATUSES.NOT_CONFIGURED,
   effectivePeriod: {
     startDate: "2024-10-01",

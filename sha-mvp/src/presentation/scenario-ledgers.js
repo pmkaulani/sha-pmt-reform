@@ -1,3 +1,5 @@
+import { DEFAULT_COMMON_ASSESSMENT_PERIOD } from "../lib/household-income.js";
+
 /**
  * Synthetic Presentation Ledger Seed Registry
  *
@@ -52,8 +54,8 @@ export const SCENARIO_LEDGER_SEEDS = Object.freeze({
         amountReceivedKsh: 420000,
         directCostsKsh: 204000,
         monthsObserved: 12,
-        observationStartDate: "2025-11-01",
-        observationEndDate: "2026-10-31",
+        observationStartDate: DEFAULT_COMMON_ASSESSMENT_PERIOD.startDate,
+        observationEndDate: DEFAULT_COMMON_ASSESSMENT_PERIOD.endDate,
         openingStockKsh: 12000,
         closingStockKsh: 12000,
         expenses: Object.freeze([
@@ -87,8 +89,8 @@ export const SCENARIO_LEDGER_SEEDS = Object.freeze({
         amountReceivedKsh: 96000,
         directCostsKsh: 36000,
         monthsObserved: 12,
-        observationStartDate: "2025-11-01",
-        observationEndDate: "2026-10-31",
+        observationStartDate: DEFAULT_COMMON_ASSESSMENT_PERIOD.startDate,
+        observationEndDate: DEFAULT_COMMON_ASSESSMENT_PERIOD.endDate,
         isSeasonal: true,
         expenses: Object.freeze([
           Object.freeze({ id: "exp-farm-inputs", category: "RAW_MATERIALS_INPUTS", amountKsh: 24000 }),
@@ -121,8 +123,8 @@ export const SCENARIO_LEDGER_SEEDS = Object.freeze({
         amountReceivedKsh: 204000,
         directCostsKsh: 120000,
         monthsObserved: 12,
-        observationStartDate: "2025-11-01",
-        observationEndDate: "2026-10-31",
+        observationStartDate: DEFAULT_COMMON_ASSESSMENT_PERIOD.startDate,
+        observationEndDate: DEFAULT_COMMON_ASSESSMENT_PERIOD.endDate,
         openingStockKsh: 4000,
         closingStockKsh: 4000,
         expenses: Object.freeze([
@@ -156,8 +158,8 @@ export const SCENARIO_LEDGER_SEEDS = Object.freeze({
         amountReceivedKsh: 312000,
         directCostsKsh: 132000,
         monthsObserved: 12,
-        observationStartDate: "2025-11-01",
-        observationEndDate: "2026-10-31",
+        observationStartDate: DEFAULT_COMMON_ASSESSMENT_PERIOD.startDate,
+        observationEndDate: DEFAULT_COMMON_ASSESSMENT_PERIOD.endDate,
         expenses: Object.freeze([
           Object.freeze({ id: "exp-boda-fuel", category: "FUEL_TRANSPORT", amountKsh: 96000 }),
           Object.freeze({ id: "exp-boda-repairs", category: "REPAIRS_MAINTENANCE", amountKsh: 24000 }),
@@ -190,8 +192,8 @@ export const SCENARIO_LEDGER_SEEDS = Object.freeze({
         amountReceivedKsh: 1440000,
         directCostsKsh: 0,
         monthsObserved: 12,
-        observationStartDate: "2025-11-01",
-        observationEndDate: "2026-10-31"
+        observationStartDate: DEFAULT_COMMON_ASSESSMENT_PERIOD.startDate,
+        observationEndDate: DEFAULT_COMMON_ASSESSMENT_PERIOD.endDate
       })
     ])
   }),
@@ -207,7 +209,7 @@ export const SCENARIO_LEDGER_SEEDS = Object.freeze({
     expectedMonthlyNetKsh: 0,
     expectedAnnualNetKsh: 0,
     syntheticSeedNote:
-      "Tests explicit zero earned income (hasNoEarnedIncome: true) with older-person review flags and chronic illness context. Demonstrates why KSh 300/month under Regulation 18(2) is NOT equivalent to statutory indigence approval under Regulation 19.",
+      "Tests explicit zero earned income (hasNoEarnedIncome: true) with older-person review flags and chronic illness context. Demonstrates why KSh 300/month under Regulation 17(2) is NOT equivalent to statutory indigence / financial assistance under Regulation 18.",
     householdHead: "Mzee Kamau",
     dependantCount: 1,
     hasNoEarnedIncome: true,
