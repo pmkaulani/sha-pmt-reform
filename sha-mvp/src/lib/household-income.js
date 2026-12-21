@@ -215,13 +215,7 @@ export function createPreviousCompletedTwelveMonthPeriod(asOfDate = new Date()) 
   });
 }
 
-export const DEFAULT_COMMON_ASSESSMENT_PERIOD = Object.freeze({
-  windowMonths: 12,
-  label: "Previous 12 completed months",
-  basis: "COMPLETED_CALENDAR_YEAR_WINDOW",
-  startDate: "2025-11-01",
-  endDate: "2026-10-31"
-});
+export const DEFAULT_COMMON_ASSESSMENT_PERIOD = createPreviousCompletedTwelveMonthPeriod();
 
 const roundKsh = (value) => Math.round(value);
 
@@ -366,7 +360,10 @@ function calculateBusinessExpenseTotals(source, itemisedExpenses) {
   const openingStockKsh = readAmount(source.openingStockKsh);
   const closingStockKsh = readAmount(source.closingStockKsh);
 
-  if (stockPurchasesKsh === 0) {
+  // With no inventory fields and no purchases there is no stock movement to cost.
+  // Once either opening or closing stock is supplied, both balances are required,
+  // even when purchases during the period are zero.
+  if (stockPurchasesKsh === 0 && openingStockKsh === null && closingStockKsh === null) {
     return {
       isResolved: true,
       stockPurchasesKsh: 0,
@@ -378,7 +375,7 @@ function calculateBusinessExpenseTotals(source, itemisedExpenses) {
     };
   }
 
-  // Do not silently deduct every purchase where stock remains unsold.
+  // Do not silently deduct opening inventory or purchases without a closing balance.
   if (openingStockKsh === null || closingStockKsh === null) {
     return {
       isResolved: false,
@@ -712,6 +709,7 @@ export function calculateHouseholdIncome(sources, commonAssessmentPeriod = DEFAU
 
   let requiresManualReview = false;
   let requiresPolicyDecision = false;
+  let hasUnverifiedDuplicateOverlaps = false;
 
   const reviewFlags = [];
   const duplicateRelationships = [];
@@ -748,15 +746,31 @@ export function calculateHouseholdIncome(sources, commonAssessmentPeriod = DEFAU
     let inventoryReviewRequired = false;
 
     if (rule.costsAllowed) {
-      if (Array.isArray(source.expenses) && source.expenses.length > 0) {
-        itemisedExpenses = source.expenses.map(e => ({
+      const hasItemisedExpenses = Array.isArray(source.expenses) && source.expenses.length > 0;
+      const hasInventoryFields = openingStockKsh !== null || closingStockKsh !== null;
+      if (hasItemisedExpenses || hasInventoryFields) {
+        itemisedExpenses = hasItemisedExpenses ? source.expenses.map(e => ({
           id: e.id || `exp-${Math.random().toString(36).slice(2, 6)}`,
           category: e.category,
           categoryLabel: OPERATING_EXPENSE_CATEGORIES[e.category]?.label || e.category,
           amountKsh: Number(e.amountKsh || 0),
           isAllowablePrototype: OPERATING_EXPENSE_CATEGORIES[e.category]?.isAllowablePrototype !== false,
           description: e.description || ""
-        }));
+        })) : [];
+
+        // Preserve legacy direct operating costs when inventory balances are supplied
+        // but the member has not itemised expense categories.
+        if (!hasItemisedExpenses && source.directCostsKsh !== undefined && source.directCostsKsh !== null) {
+          const legacyCosts = readAmount(source.directCostsKsh) ?? 0;
+          itemisedExpenses.push({
+            id: `exp-legacy-${source.id}`,
+            category: "OTHER_OPERATING",
+            categoryLabel: OPERATING_EXPENSE_CATEGORIES.OTHER_OPERATING.label,
+            amountKsh: legacyCosts,
+            isAllowablePrototype: true,
+            description: "Reported direct operating costs (member-declared and unverified)"
+          });
+        }
 
         const hasStockPurchases = itemisedExpenses.some(e => e.category === "STOCK_PURCHASES");
 
@@ -802,64 +816,64 @@ export function calculateHouseholdIncome(sources, commonAssessmentPeriod = DEFAU
     // Inactive handling (e.g. zero-earned-income declared while retaining draft records)
     const isInactive = source.isActive === false;
 
-    // Duplicate relationship handling (`includedInSourceId` takes precedence over legacy boolean)
+    // A member-declared duplicate/overlap is a claim, not an approved deduction.
+    // Keep the full reported source visible in the review-only subtotal and block
+    // classification until an authorised reviewer resolves the relationship.
     let isDuplicate = false;
     let isPartialDuplicate = false;
+    let isDeclaredDuplicate = false;
     let parentSourceId = null;
     let duplicateOverlapAmountKsh = 0;
     let countedReceivedKsh = received;
 
-    if (source.includedInSourceId) {
-      parentSourceId = String(source.includedInSourceId).trim();
-      const parentSource = sourceMap.get(parentSourceId);
-      const parentLabel = parentSource
-        ? (INCOME_SOURCE_RULES[parentSource.sourceType]?.label || parentSource.sourceType)
-        : parentSourceId;
+    const hasDuplicateClaim = Boolean(source.includedInSourceId) ||
+      source.alreadyIncludedElsewhere === true;
 
-      const hasDeclaredOverlap =
+    if (hasDuplicateClaim) {
+      isDeclaredDuplicate = true;
+      parentSourceId = source.includedInSourceId
+        ? String(source.includedInSourceId).trim()
+        : null;
+      duplicateOverlapAmountKsh =
         source.overlapAmountKsh !== undefined &&
         source.overlapAmountKsh !== null &&
-        String(source.overlapAmountKsh).trim() !== "";
+        String(source.overlapAmountKsh).trim() !== ""
+          ? (readAmount(source.overlapAmountKsh) ?? 0)
+          : received;
 
-      duplicateOverlapAmountKsh = hasDeclaredOverlap
-        ? (readAmount(source.overlapAmountKsh) ?? received)
-        : received;
+      const parentSource = parentSourceId ? sourceMap.get(parentSourceId) : null;
+      const parentLabel = parentSource
+        ? (INCOME_SOURCE_RULES[parentSource.sourceType]?.label || parentSource.sourceType)
+        : (parentSourceId || "unspecified source");
 
-      if (duplicateOverlapAmountKsh >= received) {
-        isDuplicate = true;
-        isPartialDuplicate = false;
-        countedReceivedKsh = 0;
-        duplicateRelationships.push({
-          childSourceId: source.id,
-          duplicateSourceId: source.id,
-          duplicateSourceLabel: rule.label,
-          parentSourceId: parentSourceId,
-          parentSourceLabel: parentLabel,
-          overlapAmountKsh: received,
-          isPartial: false,
-          treatment: "Full duplicate: entire source excluded from earned income.",
-          reason: "Member-declared overlap — unverified pending supporting evidence (100% duplicate)"
-        });
-      } else {
-        isDuplicate = false;
-        isPartialDuplicate = true;
-        countedReceivedKsh = Math.max(0, received - duplicateOverlapAmountKsh);
-        duplicateRelationships.push({
-          childSourceId: source.id,
-          duplicateSourceId: source.id,
-          duplicateSourceLabel: rule.label,
-          parentSourceId: parentSourceId,
-          parentSourceLabel: parentLabel,
-          overlapAmountKsh: duplicateOverlapAmountKsh,
-          isPartial: true,
-          treatment: `Deducted Member-declared overlap (unverified pending supporting evidence) of KSh ${duplicateOverlapAmountKsh.toLocaleString()}; remaining KSh ${countedReceivedKsh.toLocaleString()} counted.`,
-          reason: "Member-declared overlap — unverified pending supporting evidence"
-        });
-      }
-    } else if (source.alreadyIncludedElsewhere === true) {
-      isDuplicate = true;
-      duplicateOverlapAmountKsh = received;
-      countedReceivedKsh = 0;
+      hasUnverifiedDuplicateOverlaps = true;
+      requiresManualReview = true;
+
+      duplicateRelationships.push({
+        childSourceId: source.id,
+        duplicateSourceId: source.id,
+        duplicateSourceLabel: rule.label,
+        parentSourceId,
+        parentSourceLabel: parentLabel,
+        overlapAmountKsh: duplicateOverlapAmountKsh,
+        claimedOverlapAmountKsh: duplicateOverlapAmountKsh,
+        appliedOverlapAmountKsh: 0,
+        countedReceivedKsh: received,
+        isPartial: duplicateOverlapAmountKsh < received,
+        status: "PENDING_HUMAN_REVIEW",
+        isApplied: false,
+        treatment: "No overlap deduction applied. The full reported source remains visible in the review-only subtotal; classification is blocked until a reviewer resolves the relationship.",
+        reason: "Member-declared overlap — unverified pending supporting evidence"
+      });
+
+      reviewFlags.push({
+        code: "DUPLICATE_OVERLAP_REQUIRES_REVIEW",
+        sourceId: source.id,
+        parentSourceId,
+        claimedOverlapAmountKsh: duplicateOverlapAmountKsh,
+        appliedOverlapAmountKsh: 0,
+        message: `${rule.label} (ID: ${source.id}) was declared as overlapping with ${parentLabel}. The claimed KSh ${duplicateOverlapAmountKsh.toLocaleString()} overlap has not been deducted. The source remains visible in the review-only subtotal and the assessment is blocked pending human reconciliation.`
+      });
     }
 
     const reportedNet = countedReceivedKsh - costs;
@@ -880,22 +894,6 @@ export function calculateHouseholdIncome(sources, commonAssessmentPeriod = DEFAU
     const parentName = parentSourceId && sourceMap.has(parentSourceId)
       ? `${INCOME_SOURCE_RULES[sourceMap.get(parentSourceId).sourceType]?.label || parentSourceId} (ID: ${parentSourceId})`
       : "another declared source";
-
-    if (isDuplicate) {
-      reviewFlags.push({
-        code: "DUPLICATE_SOURCE_NOT_COUNTED",
-        sourceId: source.id,
-        parentSourceId: parentSourceId,
-        message: `${rule.label} (ID: ${source.id}) was identified as already included in ${parentName}. It was not added to the earned income base.`,
-      });
-    } else if (isPartialDuplicate) {
-      reviewFlags.push({
-        code: "PARTIAL_DUPLICATE_OVERLAP_DEDUCTED",
-        sourceId: source.id,
-        parentSourceId: parentSourceId,
-        message: `${rule.label} (ID: ${source.id}) declared a partial overlap of KSh ${duplicateOverlapAmountKsh.toLocaleString()} with ${parentName}. Member-declared overlap — unverified pending supporting evidence. Only the unshared amount (KSh ${countedReceivedKsh.toLocaleString()}) was counted in the assessment.`,
-      });
-    }
 
     if (!isInactive) {
       if (rule.bucket === "POLICY_REVIEW") {
@@ -1011,7 +1009,8 @@ export function calculateHouseholdIncome(sources, commonAssessmentPeriod = DEFAU
       isDuplicate,
       isPartialDuplicate,
       includedInSourceId: parentSourceId,
-      alreadyIncludedElsewhere: isDuplicate || isPartialDuplicate,
+      alreadyIncludedElsewhere: isDeclaredDuplicate,
+      isDeclaredDuplicate,
 
       isActive: !isInactive,
       inactiveReason: isInactive ? (source.inactiveReason || "ZERO_EARNED_INCOME_DECLARED") : null,
@@ -1146,6 +1145,7 @@ export function calculateHouseholdIncome(sources, commonAssessmentPeriod = DEFAU
     hasProvisionalShortWindowSources,
     hasInventoryReview,
     hasUnresolvedReimbursements,
+    hasUnverifiedDuplicateOverlaps,
 
     annualisationReliability: !canPopulatePrototypeEarnedIncomeBase
       ? "NOT_APPROVED_FOR_CLASSIFICATION"
