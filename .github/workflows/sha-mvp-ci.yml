@@ -6,10 +6,12 @@ on:
       - feat/sha-meeting-readiness-challenge-draft
       - recovery/restore-original-agi-v2.1
       - fix/final-demo-and-integrity
+      - fix/meeting-integrity-remediation
   push:
     branches:
       - recovery/restore-original-agi-v2.1
       - feat/declaration-verification-demo
+      - fix/meeting-integrity-remediation
 
 permissions:
   contents: read
