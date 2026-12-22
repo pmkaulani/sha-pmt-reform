@@ -94,7 +94,7 @@ test("Final Demo & Integrity 3: Observation periods exceeding 12 months are bloc
 // 3. SOURCE-SPECIFIC REIMBURSEMENT MATCHING
 // ─────────────────────────────────────────────────────────────────────────────
 
-test("Final Demo & Integrity 4: Unrelated personal reimbursement does not block unrelated business expenses", () => {
+test("Final Demo & Integrity 4: Unrelated personal reimbursement does not block unrelated business expenses once reviewed, but claim alone stays blocked", () => {
   const sources = [
     {
       id: "biz-1",
@@ -107,12 +107,32 @@ test("Final Demo & Integrity 4: Unrelated personal reimbursement does not block 
       id: "reimb-personal",
       sourceType: "REIMBURSEMENT",
       amountReceivedKsh: 15000,
-      isPersonalReimbursement: true, // Explicitly personal / medical
+      isPersonalReimbursement: true, // Member claim only
       monthsObserved: 12
     }
   ];
 
-  const calc = calculateHouseholdIncome(sources);
+  // Without a separate review decision, member claim alone fails closed
+  const unreviewed = calculateHouseholdIncome(sources);
+  assert.equal(unreviewed.canPopulatePrototypeEarnedIncomeBase, false);
+  assert.equal(unreviewed.hasUnresolvedReimbursements, true);
+  assert.equal(unreviewed.calculationStatus, "BLOCKED_MANUAL_REVIEW");
+
+  // With a separate synthetic personal-reimbursement review decision, business expenses proceed
+  const calc = calculateHouseholdIncome(sources, undefined, {
+    trustedFlowDecisions: {
+      "reimb-personal": {
+        flowId: "reimb-personal",
+        decisionId: "TEST-SYNTH-REIMB-PERSONAL",
+        status: "APPROVED",
+        outcome: "CONFIRM_PERSONAL_NON_EARNED_REIMBURSEMENT",
+        reviewerSubject: "synthetic-test-reviewer",
+        decidedAt: "2026-12-23T08:00:00.000Z",
+        reviewBasis: "Synthetic test fixture confirming non-business medical refund",
+        mode: "DEMONSTRATION_ONLY"
+      }
+    }
+  });
   assert.equal(calc.isValid, true);
   assert.equal(calc.canPopulatePrototypeEarnedIncomeBase, true);
   assert.equal(calc.hasUnresolvedReimbursements, false);
@@ -176,14 +196,20 @@ test("Final Demo & Integrity 6: Duplicate relationships use unverified member-de
 
   const calc = calculateHouseholdIncome(sources);
   assert.equal(calc.isValid, true);
+  assert.equal(calc.hasUnverifiedDuplicateOverlaps, true);
+  assert.equal(calc.canPopulatePrototypeEarnedIncomeBase, false);
   const dupRel = calc.duplicateRelationships[0];
   assert.ok(dupRel);
+  assert.equal(dupRel.status, "PENDING_HUMAN_REVIEW");
+  assert.equal(dupRel.isApplied, false);
+  assert.equal(dupRel.claimedOverlapAmountKsh, 30000);
+  assert.equal(dupRel.appliedOverlapAmountKsh, 0);
   assert.ok(dupRel.reason.includes("Member-declared overlap — unverified pending supporting evidence"));
-  assert.ok(dupRel.treatment.includes("Member-declared overlap (unverified pending supporting evidence)"));
+  assert.ok(dupRel.treatment.includes("unverified and was NOT deducted"));
 
-  const flag = calc.reviewFlags.find(f => f.code === "PARTIAL_DUPLICATE_OVERLAP_DEDUCTED");
+  const flag = calc.reviewFlags.find(f => f.code === "DUPLICATE_OVERLAP_REQUIRES_REVIEW");
   assert.ok(flag);
-  assert.ok(flag.message.includes("Member-declared overlap — unverified pending supporting evidence"));
+  assert.ok(flag.message.includes("has not been deducted"));
 });
 
 // ─────────────────────────────────────────────────────────────────────────────

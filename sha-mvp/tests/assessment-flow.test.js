@@ -147,8 +147,9 @@ test("Criterion 3: multiple income sources can be represented and identified", (
   assert.equal(calc.lines.length, 3);
 
   // Expected monthly net: (240k + 70k + 60k) / 12 = 370k / 12 = 30833.33 -> 30833
+  // Complete 12-month observations preserve the exact annual total (370,000, not 30833 * 12 = 369,996).
   assert.equal(calc.monthlyEarnedNetKsh, 30833);
-  assert.equal(calc.annualisedEarnedNetKsh, 369996);
+  assert.equal(calc.annualisedEarnedNetKsh, 370000);
 });
 
 // ─── 4. SALARIED SOURCES HIDE OPERATING EXPENSES ──────────────────────────────
@@ -285,7 +286,20 @@ test("Criterion 8: other financial flows remain strictly separate from earned in
     },
   ];
 
-  const calc = calculateHouseholdIncome(sources);
+  const calc = calculateHouseholdIncome(sources, undefined, {
+    trustedFlowDecisions: {
+      chama: {
+        flowId: "chama",
+        decisionId: "TEST-SYNTH-CHAMA",
+        status: "APPROVED",
+        outcome: "CONFIRM_CUSTODIAL",
+        reviewerSubject: "synthetic-test-reviewer",
+        decidedAt: "2026-12-23T08:00:00.000Z",
+        reviewBasis: "Synthetic test fixture",
+        mode: "DEMONSTRATION_ONLY",
+      },
+    },
+  });
   assert.equal(calc.isValid, true);
   assert.equal(calc.canPopulatePrototypeEarnedIncomeBase, false);
   assert.equal(calc.calculationStatus, "PROVISIONAL_PENDING_POLICY");

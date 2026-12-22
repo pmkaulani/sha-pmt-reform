@@ -11,6 +11,7 @@
 
 import { validateAssessmentInputs } from "./AlgorithmSimulation.js";
 import { calculateProposedModelVersions } from "./model-versioning.js";
+import { createPreviousCompletedTwelveMonthPeriod } from "./household-income.js";
 
 export const DEMO_REVIEW_STATUSES = {
   AWAITING: "DEMO_AWAITING_REVIEW",
@@ -139,9 +140,9 @@ export function createReviewEvent({
 }) {
   const newStatus = getNextDemoReviewStatus(action);
   const now = new Date();
-  const suffix = typeof crypto !== "undefined" && crypto.randomUUID
-    ? crypto.randomUUID().slice(0, 6).toUpperCase()
-    : Math.random().toString(36).slice(2, 8).toUpperCase();
+  const suffix = globalThis.crypto?.randomUUID?.()
+    ? globalThis.crypto.randomUUID().slice(0, 6).toUpperCase()
+    : String(Date.now()).slice(-6);
 
   const eventId = `LOCAL-REVIEW-EVENT-${now.toISOString().slice(0, 10).replace(/-/g, "")}-${suffix}`;
 
@@ -369,7 +370,7 @@ export function getIllustrativeImpactSimulation(draft) {
  * One-Click Synthetic Meeting Demonstration Challenge
  * Idempotently constructs or retrieves a sample challenge for meeting demonstration.
  */
-export function createSyntheticMeetingDemonstration(existingDrafts = []) {
+export function createSyntheticMeetingDemonstration(existingDrafts = [], asOfDate = new Date()) {
   const existing = existingDrafts.find(d =>
     d.isSyntheticDemoCase || d.draftReference === "LOCAL-DRAFT-20261121-MEETING-SAMPLE"
   );
@@ -377,10 +378,19 @@ export function createSyntheticMeetingDemonstration(existingDrafts = []) {
     return { draft: existing, isNew: false };
   }
 
+  const effectiveAsOf =
+    asOfDate instanceof Date && !Number.isNaN(asOfDate.getTime())
+      ? asOfDate
+      : new Date();
+  const frozenPeriod = createPreviousCompletedTwelveMonthPeriod(effectiveAsOf);
+  const capturedIso = effectiveAsOf.toISOString();
+  const assessmentDate = capturedIso.slice(0, 10);
+
   const syntheticSnapshot = {
     snapshotType: "PROTOTYPE_INPUT_SNAPSHOT",
     disclaimer: "PROTOTYPE INPUT SNAPSHOT — NOT AN OFFICIAL SHA RECORD",
-    capturedAt: "2026-11-21T01:00:00.000Z",
+    capturedAt: capturedIso,
+    commonAssessmentPeriod: { ...frozenPeriod },
     householdSize: 1,
     monthlyNetEarnedIncome: 18000,
     county: "Nairobi",
@@ -428,12 +438,13 @@ export function createSyntheticMeetingDemonstration(existingDrafts = []) {
   };
 
   const syntheticDraft = {
+    // Static sample identifier kept for demo toggle idempotency; active dates/period are dynamically frozen below.
     draftReference: "LOCAL-DRAFT-20261121-MEETING-SAMPLE",
     status: "LOCAL_DRAFT",
-    createdAt: new Date().toISOString(),
+    createdAt: capturedIso,
     isOfficialSubmission: false,
     isSyntheticDemoCase: true,
-    syntheticNotice: "SYNTHETIC DEMONSTRATION DATA — NOT A REAL MEMBER CASE",
+    syntheticNotice: "SYNTHETIC DEMONSTRATION DATA — NOT A REAL MEMBER CASE (IN-MEMORY SESSION ONLY)",
     householdContext: {
       county: "Nairobi",
       householdSize: 1,
@@ -445,9 +456,10 @@ export function createSyntheticMeetingDemonstration(existingDrafts = []) {
     modelParameterSnapshot: { carValue: 350000, urbanCostOfLiving: 12000, fulizaPenalty: 5000, tier1RentCap: 35000, tier2RentCap: 20000, triangulationOffline: false },
     assessment: {
       officialAssessmentReference: "",
-      receivedDate: "2026-11-15",
-      assessmentPeriodStart: "2026-01-01",
-      assessmentPeriodEnd: "2026-12-31",
+      receivedDate: assessmentDate,
+      assessmentPeriodStart: frozenPeriod.startDate,
+      assessmentPeriodEnd: frozenPeriod.endDate,
+      frozenPeriod: { ...frozenPeriod },
       assessedMonthlyContribution: 3162,
       memberRequestedMonthlyContribution: 300
     },

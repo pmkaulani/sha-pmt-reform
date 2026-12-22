@@ -1,6 +1,6 @@
 /**
  * SlideOverview.jsx
- * On-demand modal slide sorter displaying all 11 Main Slides plus Appendices A1 and A2.
+ * On-demand modal slide sorter displaying all 12 Main Slides plus Appendices A1 and A2.
  * Supports Escape closing and returns focus via parent callback.
  */
 import React, { useEffect, useRef } from "react";
@@ -54,7 +54,7 @@ export default function SlideOverview({ activeSlideId, onSelect, onClose, hasRes
         <div className="v3-overview-header">
           <div>
             <div className="v3-slide-eyebrow">Presentation deck index</div>
-            <h2>11 Main Briefing Slides + 2 Appendices</h2>
+            <h2>12 Main Briefing Slides + 2 Appendices</h2>
           </div>
           <button
             type="button"
@@ -78,7 +78,7 @@ export default function SlideOverview({ activeSlideId, onSelect, onClose, hasRes
 
         <div className="v3-overview-footer">
           <span>
-            Slides 09, 11, A1 and A2 unlock once you confirm the declaration on Slide 08.{" "}
+            Slides 10, 12, A1 and A2 unlock once you confirm the declaration on Slide 09.{" "}
             {hasResults ? "Calculation snapshot is currently ready." : "No calculation snapshot run yet."}
           </span>
         </div>

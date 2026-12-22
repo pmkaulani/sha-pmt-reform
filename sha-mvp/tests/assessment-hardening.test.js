@@ -242,7 +242,7 @@ test("Acceptance 8: Reimbursements alongside deducted business expenses require 
   assert.ok(result.reviewFlags.some(f => f.code === "REIMBURSEMENT_RECONCILIATION_REQUIRED"));
 });
 
-test("Acceptance 9: Partial duplicate source deducts only verified overlap amount", () => {
+test("Acceptance 9: Unverified partial duplicate overlap is never deducted automatically and blocks classification", () => {
   const sources = [
     {
       id: "parent-biz",
@@ -258,22 +258,31 @@ test("Acceptance 9: Partial duplicate source deducts only verified overlap amoun
       monthsObserved: 12,
       directCostsKsh: 0,
       includedInSourceId: "parent-biz",
-      overlapAmountKsh: 30000 // Only 30,000 is duplicate; 50,000 is genuine additional income
+      overlapAmountKsh: 30000
     }
   ];
 
   const result = calculateHouseholdIncome(sources);
   assert.equal(result.isValid, true);
-  assert.equal(result.canPopulatePrototypeEarnedIncomeBase, true);
+  assert.equal(result.hasUnverifiedDuplicateOverlaps, true);
+  assert.equal(result.requiresManualReview, true);
+  assert.equal(result.canPopulatePrototypeEarnedIncomeBase, false);
+  assert.equal(result.calculationStatus, "BLOCKED_MANUAL_REVIEW");
+  assert.equal(result.monthlyEarnedNetKsh, null);
+  assert.equal(result.annualisedEarnedNetKsh, null);
 
-  // Parent line: 200,000 / 12 = 16,667
-  // Child line: (80,000 - 30,000) / 12 = 50,000 / 12 = 4,167
-  // Total: 16,667 + 4,167 = 20,834
+  // Full unreduced receipts remain visible in review-only calculation (200k + 80k = 280k)
   assert.equal(result.lines[0].reportedNetKsh, 200000);
-  assert.equal(result.lines[1].overlapAmountKsh, 30000);
-  assert.equal(result.lines[1].reportedNetKsh, 50000);
-  assert.equal(result.monthlyEarnedNetKsh, 20833); // 250,000 / 12 = 20,833.33 -> 20,833
-  assert.equal(result.annualisedEarnedNetKsh, 249996);
+  assert.equal(result.lines[1].claimedOverlapAmountKsh, 30000);
+  assert.equal(result.lines[1].appliedOverlapAmountKsh, 0);
+  assert.equal(result.lines[1].reportedNetKsh, 80000);
+  assert.equal(result.reviewOnlyMonthlyEarnedNetKsh, 23333); // 280,000 / 12 = 23,333.33 -> 23,333
+  assert.equal(result.reviewOnlyAnnualisedEarnedNetKsh, 280000);
+
+  assert.equal(result.duplicateRelationships[0].status, "PENDING_HUMAN_REVIEW");
+  assert.equal(result.duplicateRelationships[0].isApplied, false);
+  assert.equal(result.duplicateRelationships[0].appliedOverlapAmountKsh, 0);
+  assert.equal(result.duplicateRelationships[0].claimedOverlapAmountKsh, 30000);
 });
 
 test("Acceptance 10: KSh 300 minimum contribution floor handling without automatic indigence", () => {

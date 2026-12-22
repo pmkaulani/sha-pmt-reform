@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Printer, CheckCircle2, AlertTriangle, CreditCard, ShieldAlert } from "lucide-react";
+import { STATUTORY_CITATIONS } from "./lib/statutory-citations.js";
 
 function money(val) {
   const n = Number(val);
@@ -227,20 +228,25 @@ export default function ContributionStatementTab({ results, demoPaymentEntries =
           <div>
             <div style={{ fontSize: 11, fontWeight: 600, color: "#64748B", textTransform: "uppercase" }}>Prototype Tier Classification</div>
             <div style={{ fontSize: 14, fontWeight: 700, color: next.minimumContributionFloorApplied ? "#059669" : "#0284C7" }}>
-              {next.minimumContributionFloorApplied ? "Minimum Contribution Assessment (Reg. 17(2) Minimum Rule: KSh 300 Floor)" : `Standard Assessment Tier (${next.tier || "Standard"})`}
+              {next.minimumContributionFloorApplied ? `Minimum Contribution Assessment (${STATUTORY_CITATIONS.nonSalariedFloor} Minimum Rule: KSh ${STATUTORY_CITATIONS.monthlyFloorKsh} Floor)` : `Standard Assessment Tier (${next.tier || "Standard"})`}
             </div>
           </div>
           <div>
-            <div style={{ fontSize: 11, fontWeight: 600, color: "#64748B", textTransform: "uppercase" }}>Evaluated Monthly Contribution</div>
+            <div style={{ fontSize: 11, fontWeight: 600, color: "#64748B", textTransform: "uppercase" }}>Authoritative Annual &amp; Monthly Equivalent</div>
             <div style={{ fontSize: 16, fontWeight: 800, color: next.minimumContributionFloorApplied ? "#059669" : "#0F172A" }}>
-              KSh {money(monthlyDue)}/mo
+              KSh {money(next.contributionCalculation?.authoritativeAnnualContribution ?? (next.minimumContributionFloorApplied ? 3600 : next.contributionCalculation?.annualContributionAtRate ?? monthlyDue * 12))}/yr
+            </div>
+            <div style={{ fontSize: 12, fontWeight: 700, color: "#0F172A" }}>
+              {next.contributionCalculation?.isMonthlyEquivalentRounded
+                ? `≈ KSh ${money(monthlyDue)}/mo (exact KSh ${Number(next.contributionCalculation.exactMonthlyEquivalent).toFixed(2)}/mo)`
+                : `KSh ${money(monthlyDue)}/mo`}
             </div>
             <div style={{ fontSize: 10, color: d.incomeAssessmentSnapshot?.hasProvisionalShortWindowSources ? "#DC2626" : "#64748B", fontWeight: d.incomeAssessmentSnapshot?.hasProvisionalShortWindowSources ? 600 : 400 }}>
               {d.incomeAssessmentSnapshot?.hasProvisionalShortWindowSources
                 ? "Provisional extrapolation (non-binding)"
                 : d.incomeAssessmentSnapshot?.requiresPolicyDecision
                 ? "Provisional pending policy (non-binding)"
-                : "Unverified model assumption"}
+                : "Unverified model assumption · In-memory only"}
             </div>
           </div>
         </div>
@@ -298,9 +304,16 @@ export default function ContributionStatementTab({ results, demoPaymentEntries =
                     <tr key={lIdx}>
                       <td style={{ fontWeight: 600 }}>{ln.label}</td>
                       <td>
-                        <span style={{ fontSize: 10, padding: "2px 6px", borderRadius: 4, background: ln.bucket === "EARNED" ? "#ECFDF5" : "#FEF3C7", color: ln.bucket === "EARNED" ? "#065F46" : "#92400E" }}>
-                          {ln.bucket === "EARNED" ? (ln.countedInEarnedIncome ? "Counted in Earned Base" : "Excluded (Duplicate)") : ln.bucket}
+                        <span style={{ fontSize: 10, padding: "2px 6px", borderRadius: 4, background: ln.bucket === "EARNED" ? "#ECFDF5" : ln.requiresFlowReview ? "#FEE2E2" : "#FEF3C7", color: ln.bucket === "EARNED" ? "#065F46" : ln.requiresFlowReview ? "#991B1B" : "#92400E" }}>
+                          {ln.bucket === "EARNED"
+                            ? (ln.isDeclaredDuplicate
+                                ? "Declared overlap (Pending review)"
+                                : (ln.countedInEarnedIncome ? "Counted in Earned Base" : "Excluded"))
+                            : (ln.classificationCode || ln.bucket)}
                         </span>
+                        {ln.treatmentExplanation && (
+                          <div style={{ fontSize: 10, color: "#64748B", marginTop: 2 }}>{ln.treatmentExplanation}</div>
+                        )}
                       </td>
                       <td style={{ color: "#64748B", fontSize: 12 }}>{ln.observationMonths} months {ln.isSeasonal ? "(Seasonal)" : ""}</td>
                       <td style={{ textAlign: "right" }}>{money(ln.totalReceivedKsh)}</td>
@@ -398,7 +411,7 @@ export default function ContributionStatementTab({ results, demoPaymentEntries =
               </div>
             )}
             <div style={{ fontSize: 12, color: "#475569" }}>
-              Statutory Contribution Reference (Regulation 17(1) & 17(2), read with Regulation 21): <strong>2.75% of evaluated income</strong> (KSh 300/mo minimum floor for non-salaried households) → <strong>KSh {money(monthlyDue)}/mo</strong>
+              Statutory Contribution Reference ({STATUTORY_CITATIONS.nonSalariedContribution}, read with {STATUTORY_CITATIONS.meansTesting}): <strong>{STATUTORY_CITATIONS.annualRatePct} of evaluated income</strong> = <strong>KSh {money(next.contributionCalculation?.authoritativeAnnualContribution ?? (next.minimumContributionFloorApplied ? 3600 : next.contributionCalculation?.annualContributionAtRate ?? monthlyDue * 12))}/yr</strong> ({next.contributionCalculation?.isMonthlyEquivalentRounded ? `≈ KSh ${money(monthlyDue)}/mo approx.` : `KSh ${money(monthlyDue)}/mo`}; KSh {STATUTORY_CITATIONS.monthlyFloorKsh}/mo minimum floor).
             </div>
           </div>
         </div>
@@ -417,7 +430,7 @@ export default function ContributionStatementTab({ results, demoPaymentEntries =
 
         {/* Prototype Legal Notice */}
         <div style={{ borderTop: "1px dashed #CBD5E1", paddingTop: 12, fontSize: 11, color: "#64748B", lineHeight: 1.5 }}>
-          <strong>PROTOTYPE DEMONSTRATION NOTICE:</strong> This document is an illustrative output produced solely for technical demonstration and policy evaluation of the proposed AGI rules engine. While the 2.75% annual rate and KSh 300/mo floor reflect statutory reference parameters under Regulation 17(1) & (2) of the Social Health Insurance Regulations, 2024 (Legal Notice No. 49 of 2024) for non-salaried households, this prototype does NOT implement or represent the official means-testing instrument established under Regulation 21(6) and the Fifth Schedule ('Means Testing'). Note: Applying the KSh 300 minimum contribution rule under Regulation 17(2) does not constitute a determination of indigence or an approval for financial assistance under Regulation 18. All income estimations, illustrative deductions, and model rules are research assumptions that require validation against SHA's official instrument, parameters, and administrative implementation. It is NOT an official determination, statement, demand note, or invoice issued by the Social Health Authority (SHA) of Kenya. Official premiums, determinations, and appeals must be processed exclusively through SHA's authorized channels (*147# or afyayangu.go.ke).
+          <strong>PROTOTYPE DEMONSTRATION NOTICE:</strong> This document is an illustrative output produced solely for technical demonstration and policy evaluation of the proposed AGI rules engine. While the {STATUTORY_CITATIONS.annualRatePct} annual rate and KSh {STATUTORY_CITATIONS.monthlyFloorKsh}/mo floor reflect statutory reference parameters under {STATUTORY_CITATIONS.nonSalariedContribution} of the {STATUTORY_CITATIONS.regulationsTitle} ({STATUTORY_CITATIONS.legalNotice}) for non-salaried households, this prototype does NOT implement or represent the official means-testing instrument under {STATUTORY_CITATIONS.meansTesting}. Note: Applying the KSh {STATUTORY_CITATIONS.monthlyFloorKsh} minimum contribution rule under {STATUTORY_CITATIONS.nonSalariedFloor} does not constitute a determination of indigence or an approval for financial assistance under {STATUTORY_CITATIONS.financialAssistance}. All income estimations, illustrative deductions, and model rules are research assumptions that require validation against SHA's official instrument, parameters, and administrative implementation. It is NOT an official determination, statement, demand note, or invoice issued by the Social Health Authority (SHA) of Kenya. Official premiums, determinations, and appeals must be processed exclusively through SHA's authorized channels (*147# or afyayangu.go.ke).
         </div>
       </div>
 

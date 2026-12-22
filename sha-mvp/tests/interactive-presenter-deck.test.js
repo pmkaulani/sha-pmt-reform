@@ -33,10 +33,10 @@ import { formatV3TextStatement } from "../src/presentation/v3-statement-formatte
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-test("Deck structure: 11 main slides + 2 appendices with stable IDs and presenter notes", () => {
-  assert.equal(MAIN_SLIDES.length, 11);
+test("Deck structure: 12 main slides + 2 appendices with stable IDs and presenter notes", () => {
+  assert.equal(MAIN_SLIDES.length, 12);
   assert.equal(APPENDIX_SLIDES.length, 2);
-  assert.equal(ALL_DECK_SLIDES.length, 13);
+  assert.equal(ALL_DECK_SLIDES.length, 14);
 
   assert.deepEqual(
     MAIN_SLIDES.map((s) => s.id),
@@ -48,12 +48,16 @@ test("Deck structure: 11 main slides + 2 appendices with stable IDs and presente
       "living",
       "income",
       "other",
+      "verification",
       "review",
       "logic",
       "methods",
       "receipt"
     ]
   );
+  const ids = MAIN_SLIDES.map((s) => s.id);
+  assert.ok(ids.indexOf("verification") < ids.indexOf("review"));
+  assert.ok(ids.indexOf("review") < ids.indexOf("logic"));
   assert.equal(APPENDIX_SLIDES[0].id, "correction");
   assert.equal(APPENDIX_SLIDES[0].number, "A1");
   assert.equal(APPENDIX_SLIDES[1].id, "complaint");
@@ -89,7 +93,7 @@ test("Deck keyboard navigation: advances, rewinds, respects Appendix boundary, a
   });
   assert.deepEqual(resolveDeckKeyAction({ key: "End", activeSlideId: "intro" }), {
     type: "GO_MAIN",
-    index: 10,
+    index: 11,
     slideId: "receipt"
   });
   assert.deepEqual(resolveDeckKeyAction({ key: "Home", activeSlideId: "receipt" }), {
@@ -101,19 +105,19 @@ test("Deck keyboard navigation: advances, rewinds, respects Appendix boundary, a
   // Does not jump into Appendix A1 when pressing Next on last main slide
   assert.deepEqual(resolveDeckKeyAction({ key: "ArrowRight", activeSlideId: "receipt" }), {
     type: "GO_MAIN",
-    index: 10,
+    index: 11,
     slideId: "receipt"
   });
   // From Appendix A1, Left returns to last main slide; Right stays null
   assert.deepEqual(resolveDeckKeyAction({ key: "ArrowLeft", activeSlideId: "correction" }), {
     type: "GO_MAIN",
-    index: 10,
+    index: 11,
     slideId: "receipt"
   });
   assert.equal(resolveDeckKeyAction({ key: "ArrowRight", activeSlideId: "correction" }), null);
   assert.deepEqual(resolveDeckKeyAction({ key: "ArrowLeft", activeSlideId: "complaint" }), {
     type: "GO_MAIN",
-    index: 10,
+    index: 11,
     slideId: "receipt"
   });
   assert.equal(resolveDeckKeyAction({ key: "ArrowRight", activeSlideId: "complaint" }), null);
@@ -538,7 +542,7 @@ test("All presentation slides use dedicated 16:9 fit rules and presenter documen
 
   for (const id of [
     "intro", "question", "scenario", "household", "living",
-    "income", "other", "review", "logic", "methods"
+    "income", "other", "verification", "review", "logic", "methods"
   ]) {
     assert.ok(
       cssSource.includes('.v3-slide[data-slide-id="' + id + '"]'),
@@ -578,7 +582,7 @@ test("Contribution and payment labels are unambiguous in the presentation deck",
 });
 
 
-test("Slides remain scrollable and the complete receipt is visible on slide 11", () => {
+test("Slides remain scrollable and the complete receipt is visible on slide 12", () => {
   const presentationSource = fs.readFileSync(
     path.join(__dirname, "../src/presentation/PresentationV3.jsx"),
     "utf8"
@@ -604,7 +608,7 @@ test("Slides remain scrollable and the complete receipt is visible on slide 11",
   assert.ok(statementDocumentSource.includes("Other money and cash-flow context"));
   assert.ok(statementDocumentSource.includes("Declared information and verification status"));
   assert.ok(statementDocumentSource.includes("AGI reconciliation and contribution calculation"));
-  assert.ok(statementDocumentSource.includes("Financial assistance · Regulation 19"));
+  assert.ok(statementDocumentSource.includes("STATUTORY_CITATIONS.financialAssistance"));
   assert.ok(statementDocumentSource.includes("Amount actually paid"));
   assert.match(cssSource, /\.v3-slide\s*\{[^}]*overflow-y:\s*auto\s*!important/s);
   assert.match(cssSource, /\.v3-slide\[data-slide-id="receipt"\]\s*\{[^}]*overflow-y:\s*auto\s*!important/s);

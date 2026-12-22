@@ -141,7 +141,7 @@ test("3. Missing periods and invalid observation dates are rejected", () => {
 
 // ─── 3. DUPLICATE RELATIONSHIP SAFEGUARDS ──────────────────────────────────────
 
-test("4. Duplicate relationships: includedInSourceId correctly identifies parent source without double counting", () => {
+test("4. Duplicate relationships: unverified overlap claim is tracked, never deducted, and blocks classification", () => {
   const result = calculateHouseholdIncome([
     source({
       id: "shop-main",
@@ -158,12 +158,20 @@ test("4. Duplicate relationships: includedInSourceId correctly identifies parent
   ]);
 
   assert.equal(result.isValid, true);
-  assert.equal(result.monthlyEarnedNetKsh, 15000);
+  assert.equal(result.hasUnverifiedDuplicateOverlaps, true);
+  assert.equal(result.requiresManualReview, true);
+  assert.equal(result.canPopulatePrototypeEarnedIncomeBase, false);
+  assert.equal(result.calculationStatus, "BLOCKED_MANUAL_REVIEW");
+  assert.equal(result.monthlyEarnedNetKsh, null);
+  assert.equal(result.reviewOnlyMonthlyEarnedNetKsh, 25000);
   assert.equal(result.duplicateRelationships.length, 1);
   assert.equal(result.duplicateRelationships[0].childSourceId, "shop-mobile-receipts");
   assert.equal(result.duplicateRelationships[0].parentSourceId, "shop-main");
+  assert.equal(result.duplicateRelationships[0].status, "PENDING_HUMAN_REVIEW");
+  assert.equal(result.duplicateRelationships[0].appliedOverlapAmountKsh, 0);
+  assert.equal(result.duplicateRelationships[0].claimedOverlapAmountKsh, 120000);
 
-  const dupFlag = result.reviewFlags.find(f => f.code === "DUPLICATE_SOURCE_NOT_COUNTED");
+  const dupFlag = result.reviewFlags.find(f => f.code === "DUPLICATE_OVERLAP_REQUIRES_REVIEW");
   assert.ok(dupFlag);
   assert.match(dupFlag.message, /shop-main/);
 });
@@ -262,7 +270,8 @@ test("8. Reimbursement and expense double-counting safeguard flags potential off
     }),
   ]);
 
-  assert.equal(result.monthlyNonEarnedFlowsKsh, 2500); // 30,000 / 12
+  assert.equal(result.monthlyNonEarnedFlowsKsh, 0);
+  assert.equal(result.monthlyAmbiguousFlowsKsh, 2500); // Unreviewed reimbursement held in ambiguous/pending bucket without double-counting
   const offsetFlag = result.reviewFlags.find(f => f.code === "REIMBURSEMENT_RECONCILIATION_REQUIRED");
   assert.ok(offsetFlag, "Reimbursement reconciliation flag must be raised when expenses and reimbursements co-occur");
   assert.equal(result.hasUnresolvedReimbursements, true);
@@ -319,11 +328,31 @@ test("remittances remain visible in policy review bucket and do not enter earned
   assert.equal(result.monthlyPolicyReviewResourcesKsh, 5000);
 });
 
-test("group funds are classified as fiduciary flow and not earner's personal income", () => {
-  const result = calculateHouseholdIncome([
+test("group funds are classified as fiduciary flow when confirmed custodial and blocked when unreviewed", () => {
+  const sources = [
     source({ id: "shop", amountReceivedKsh: 180000 }),
     source({ id: "chama", sourceType: "GROUP_FUNDS", amountReceivedKsh: 240000 }),
-  ]);
+  ];
+
+  const unreviewed = calculateHouseholdIncome(sources);
+  assert.equal(unreviewed.calculationStatus, "BLOCKED_MANUAL_REVIEW");
+  assert.equal(unreviewed.monthlyEarnedNetKsh, null);
+  assert.equal(unreviewed.monthlyAmbiguousFlowsKsh, 20000);
+
+  const result = calculateHouseholdIncome(sources, undefined, {
+    trustedFlowDecisions: {
+      chama: {
+        flowId: "chama",
+        decisionId: "TEST-SYNTH-CHAMA-330",
+        status: "APPROVED",
+        outcome: "CONFIRM_CUSTODIAL",
+        reviewerSubject: "synthetic-test-reviewer",
+        decidedAt: "2026-12-23T08:00:00.000Z",
+        reviewBasis: "Synthetic test fixture",
+        mode: "DEMONSTRATION_ONLY",
+      },
+    },
+  });
 
   assert.equal(result.monthlyEarnedNetKsh, 15000);
   assert.equal(result.monthlyFiduciaryFlowsKsh, 20000);
@@ -344,12 +373,25 @@ test("one-month loan or chama flow does not block calculation of valid earned in
   assert.equal(loanResult.monthlyNonEarnedFlowsKsh, 10000);
   assert.equal(loanResult.requiresManualReview, false);
 
-  // Household with a 12-month business, a 1-month loan, and a 1-month chama flow
+  // Household with a 12-month business, a 1-month loan, and a reviewed 1-month chama flow
   const multiFlowResult = calculateHouseholdIncome([
     source({ id: "business", sourceType: "SELF_EMPLOYMENT", amountReceivedKsh: 360000, monthsObserved: 12 }),
     source({ id: "loan", sourceType: "LOAN_PROCEEDS", amountReceivedKsh: 5000, monthsObserved: 1 }),
     source({ id: "chama", sourceType: "GROUP_FUNDS", amountReceivedKsh: 3000, monthsObserved: 1 }),
-  ]);
+  ], undefined, {
+    trustedFlowDecisions: {
+      chama: {
+        flowId: "chama",
+        decisionId: "TEST-SYNTH-CHAMA-359",
+        status: "APPROVED",
+        outcome: "CONFIRM_CUSTODIAL",
+        reviewerSubject: "synthetic-test-reviewer",
+        decidedAt: "2026-12-23T08:00:00.000Z",
+        reviewBasis: "Synthetic test fixture",
+        mode: "DEMONSTRATION_ONLY",
+      },
+    },
+  });
 
   assert.equal(multiFlowResult.isValid, true);
   assert.equal(multiFlowResult.canPopulatePrototypeEarnedIncomeBase, true);

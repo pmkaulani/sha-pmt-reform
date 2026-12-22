@@ -15,82 +15,183 @@
  * and legal approval before operational use.
  */
 
+import { STATUTORY_CITATIONS } from "./statutory-citations.js";
+import {
+  FLOW_GUARD_STATUS,
+  FLOW_GUARD_REASON,
+  evaluateCustodialFlow,
+  evaluateReimbursementFlow,
+} from "./flow-classification-guard.js";
+
+export const MAX_PLAUSIBLE_SOURCE_RECEIPTS_KSH = 100_000_000;
+
+export const FLOW_CLASSIFICATION_BOUNDARY_NOTE =
+  "M-Pesa or bank transaction descriptions alone do not establish economic nature. Custodial funds, internal transfers, loans, savings withdrawals, investment returns, remittances, and ambiguous flows are separated and referred for manual or SHA policy review rather than auto-treated as earned income.";
+
 export const INCOME_SOURCE_RULES = Object.freeze({
   EMPLOYMENT_WAGES: {
     label: "Employment / regular wages",
     bucket: "EARNED",
+    classificationCode: "EARNED_INCOME",
     costsAllowed: false,
-    description: "Salaried or contracted regular wages with or without pay slip."
+    economicNature: "Earned wage or salaried work",
+    earnedBaseTreatment: "INCLUDED_IN_EARNED_BASE",
+    description: "Salaried or contracted regular wages with or without pay slip.",
+    treatmentDescription: "Enters the proposed earned-income base; direct business operating deductions do not apply."
   },
 
   CASUAL_LABOUR: {
     label: "Casual / daily labour",
     bucket: "EARNED",
+    classificationCode: "EARNED_INCOME",
     costsAllowed: false,
-    description: "Day-wage, piece-rate, or seasonal manual work."
+    economicNature: "Earned day-wage or piece-rate manual work",
+    earnedBaseTreatment: "INCLUDED_IN_EARNED_BASE",
+    description: "Day-wage, piece-rate, or seasonal manual work.",
+    treatmentDescription: "Enters the proposed earned-income base over its observed period."
   },
 
   SELF_EMPLOYMENT: {
     label: "Self-employment / small business",
     bucket: "EARNED",
+    classificationCode: "EARNED_INCOME",
     costsAllowed: true,
-    description: "Micro-enterprise, retail shop, kiosk, market trade, artisan."
+    economicNature: "Active trade, micro-enterprise, or self-employment",
+    earnedBaseTreatment: "INCLUDED_IN_EARNED_BASE",
+    description: "Micro-enterprise, retail shop, kiosk, market trade, artisan.",
+    treatmentDescription: "Enters the proposed earned-income base after deducting documented COGS and allowable operating expenses."
   },
 
   AGRICULTURE: {
     label: "Agriculture / livestock activity",
     bucket: "EARNED",
+    classificationCode: "EARNED_INCOME",
     costsAllowed: true,
-    description: "Crop farming, dairy, pastoral livestock, horticulture."
+    economicNature: "Seasonal farming, dairy, or livestock enterprise",
+    earnedBaseTreatment: "INCLUDED_IN_EARNED_BASE",
+    description: "Crop farming, dairy, pastoral livestock, horticulture.",
+    treatmentDescription: "Enters the proposed earned-income base only when a full 12-month seasonal observation window is declared."
   },
 
   RENTAL_INCOME: {
     label: "Rental income",
     bucket: "EARNED",
+    classificationCode: "EARNED_INCOME",
     costsAllowed: true,
-    description: "Income derived from leased rooms, land, or properties."
+    economicNature: "Net earnings from leased property or rooms",
+    earnedBaseTreatment: "INCLUDED_IN_EARNED_BASE",
+    description: "Income derived from leased rooms, land, or properties.",
+    treatmentDescription: "Enters the proposed earned-income base after deducting documented maintenance and operating costs."
   },
 
   OTHER_EARNED: {
     label: "Other earned income",
     bucket: "EARNED",
+    classificationCode: "EARNED_INCOME",
     costsAllowed: true,
-    description: "Other reported active economic earnings."
+    economicNature: "Other active economic earnings",
+    earnedBaseTreatment: "INCLUDED_IN_EARNED_BASE",
+    description: "Other reported active economic earnings.",
+    treatmentDescription: "Enters the proposed earned-income base net of allowable operating expenses."
   },
 
   REMITTANCES: {
     label: "Family / diaspora remittances",
     bucket: "POLICY_REVIEW",
+    classificationCode: "REMITTANCE_OR_ASSISTANCE",
     costsAllowed: false,
-    description: "Transfers from relatives or diaspora support."
+    economicNature: "Unilateral household support transfers from relatives or diaspora",
+    earnedBaseTreatment: "POLICY_REVIEW_REQUIRED",
+    description: "Transfers from relatives or diaspora support.",
+    treatmentDescription: "Excluded from active business/work earnings and held in a separate Policy Review bucket; requires an explicit SHA policy rule rather than being silently grouped with earned income."
   },
 
   SOCIAL_ASSISTANCE: {
     label: "Social assistance / support",
     bucket: "POLICY_REVIEW",
+    classificationCode: "REMITTANCE_OR_ASSISTANCE",
     costsAllowed: false,
-    description: "Inua Jamii, cash transfers, NGO or church assistance."
+    economicNature: "Public, NGO, or faith-based social protection cash transfers",
+    earnedBaseTreatment: "POLICY_REVIEW_REQUIRED",
+    description: "Inua Jamii, cash transfers, NGO or church assistance.",
+    treatmentDescription: "Excluded from active earnings and flagged under LN 49/2024 Reg. 19/21 policy review; requires formal SHA policy determination."
+  },
+
+  INVESTMENT_RETURNS: {
+    label: "Investment returns / dividends / interest",
+    bucket: "POLICY_REVIEW",
+    classificationCode: "INVESTMENT_RETURNS",
+    costsAllowed: false,
+    economicNature: "Returns, dividends, or interest on capital or chama/SACCO shares",
+    earnedBaseTreatment: "POLICY_REVIEW_REQUIRED",
+    description: "Dividends, interest, chama share-out surplus, or capital returns.",
+    treatmentDescription: "Held outside active earned wages/trade income and flagged for SHA policy classification on passive capital returns."
+  },
+
+  INTERNAL_TRANSFER: {
+    label: "Internal household transfer",
+    bucket: "NON_EARNED_FLOW",
+    classificationCode: "INTERNAL_TRANSFER",
+    costsAllowed: false,
+    economicNature: "Movement of existing money between accounts owned by the same household",
+    earnedBaseTreatment: "EXCLUDED_NON_EARNED",
+    description: "Transfer between the household's own bank, M-Pesa, or wallet accounts.",
+    treatmentDescription: "Excluded from the earned-income base because moving existing household funds between own accounts does not generate new earnings."
+  },
+
+  SAVINGS_MOVEMENT: {
+    label: "Savings contribution / withdrawal",
+    bucket: "NON_EARNED_FLOW",
+    classificationCode: "SAVINGS_MOVEMENT",
+    costsAllowed: false,
+    economicNature: "Deposit or withdrawal of existing household savings (including own chama principal)",
+    earnedBaseTreatment: "EXCLUDED_NON_EARNED",
+    description: "Withdrawal of member's own savings principal or chama savings payout (excluding surplus returns).",
+    treatmentDescription: "Excluded from earned income because withdrawing saved principal returns existing funds. Any dividend or interest surplus must be recorded separately."
   },
 
   LOAN_PROCEEDS: {
     label: "Loan proceeds",
     bucket: "NON_EARNED_FLOW",
+    classificationCode: "LOAN_PROCEEDS",
     costsAllowed: false,
-    description: "Borrowed capital from SACCO, bank, M-Shwari, or Fuliza."
+    economicNature: "Borrowed capital creating a repayment obligation",
+    earnedBaseTreatment: "EXCLUDED_NON_EARNED",
+    description: "Borrowed capital from SACCO, bank, M-Shwari, or Fuliza.",
+    treatmentDescription: "Excluded from earned income because borrowed funds carry an obligation to repay."
   },
 
   REIMBURSEMENT: {
     label: "Refunds / reimbursements",
     bucket: "NON_EARNED_FLOW",
+    classificationCode: "REIMBURSEMENT",
     costsAllowed: false,
-    description: "Repayment of out-of-pocket costs incurred on behalf of others."
+    economicNature: "Repayment of out-of-pocket costs incurred on behalf of another person",
+    earnedBaseTreatment: "EXCLUDED_NON_EARNED",
+    description: "Repayment of out-of-pocket costs incurred on behalf of others.",
+    treatmentDescription: "Excluded from earned income only after confirming the underlying outlay was not also deducted as a business operating expense."
   },
 
   GROUP_FUNDS: {
     label: "Chama / group funds held for others",
     bucket: "FIDUCIARY_FLOW",
+    classificationCode: "CUSTODIAL_FUNDS",
     costsAllowed: false,
-    description: "Merry-go-round, table banking, or welfare fund custodial balances."
+    economicNature: "Custodial money held on behalf of other members without beneficial ownership",
+    earnedBaseTreatment: "EXCLUDED_CUSTODIAL",
+    description: "Merry-go-round, table banking, or welfare fund custodial balances held for others.",
+    treatmentDescription: "Excluded from personal earned income when verified as third-party custodial balances. Unverified or mixed chama receipts require manual review."
+  },
+
+  AMBIGUOUS_TRANSFER: {
+    label: "Ambiguous / unclassified transfer or chama receipt",
+    bucket: "PENDING_CLASSIFICATION",
+    classificationCode: "AMBIGUOUS_FLOW",
+    costsAllowed: false,
+    economicNature: "Receipt whose M-Pesa, bank, or cash description alone does not establish economic nature",
+    earnedBaseTreatment: "PENDING_CLASSIFICATION_REVIEW",
+    description: "Unclassified mobile-money transfer, bank deposit, or mixed chama receipt awaiting clarification.",
+    treatmentDescription: "Neither automatically included nor automatically excluded. Manual human review and SHA policy clarification are required before classification."
   },
 });
 
@@ -211,16 +312,21 @@ export function createPreviousCompletedTwelveMonthPeriod(asOfDate = new Date()) 
     windowMonths: 12,
     label: `Previous 12 completed months (${startStr} to ${endStr})`,
     basis: "COMPLETED_CALENDAR_YEAR_WINDOW",
-    timezone: "Africa/Nairobi"
+    timezone: "Africa/Nairobi",
+    enforceReferenceWindow: true
   });
 }
 
+const INITIAL_TWELVE_MONTH_PERIOD = createPreviousCompletedTwelveMonthPeriod();
+
 export const DEFAULT_COMMON_ASSESSMENT_PERIOD = Object.freeze({
-  windowMonths: 12,
-  label: "Previous 12 completed months",
-  basis: "COMPLETED_CALENDAR_YEAR_WINDOW",
-  startDate: "2025-11-01",
-  endDate: "2026-10-31"
+  windowMonths: INITIAL_TWELVE_MONTH_PERIOD.windowMonths,
+  label: INITIAL_TWELVE_MONTH_PERIOD.label,
+  basis: INITIAL_TWELVE_MONTH_PERIOD.basis,
+  timezone: INITIAL_TWELVE_MONTH_PERIOD.timezone,
+  startDate: INITIAL_TWELVE_MONTH_PERIOD.startDate,
+  endDate: INITIAL_TWELVE_MONTH_PERIOD.endDate,
+  enforceReferenceWindow: true
 });
 
 const roundKsh = (value) => Math.round(value);
@@ -344,6 +450,20 @@ export function checkIncomePeriodAlignment(sources, commonAssessmentPeriod = nul
 
   if (commonAssessmentPeriod?.enforceReferenceWindow && commonAssessmentPeriod.startDate && commonAssessmentPeriod.endDate) {
     for (const src of datedSources) {
+      const calcMonths = calculateMonthsFromDates(src.observationStartDate, src.observationEndDate);
+      if (calcMonths !== null && calcMonths > 12) {
+        // Extended (>12-month) periods are blocked separately with BLOCKED_EXTENDED_OBSERVATION_PERIOD.
+        continue;
+      }
+      if (
+        calcMonths !== null &&
+        calcMonths < 12 &&
+        src.observationStartDate >= commonAssessmentPeriod.startDate &&
+        src.observationEndDate <= commonAssessmentPeriod.endDate
+      ) {
+        // Partial windows inside the current reference period route to SHORT_WINDOW_PROVISIONAL / SEASONAL_INCOMPLETE.
+        continue;
+      }
       if (src.observationStartDate !== commonAssessmentPeriod.startDate || src.observationEndDate !== commonAssessmentPeriod.endDate) {
         return `Earned-income sources (${src.observationStartDate} to ${src.observationEndDate}) do not align with the common assessment reference period (${commonAssessmentPeriod.startDate} to ${commonAssessmentPeriod.endDate}).`;
       }
@@ -366,7 +486,11 @@ function calculateBusinessExpenseTotals(source, itemisedExpenses) {
   const openingStockKsh = readAmount(source.openingStockKsh);
   const closingStockKsh = readAmount(source.closingStockKsh);
 
-  if (stockPurchasesKsh === 0) {
+  if (
+    stockPurchasesKsh === 0 &&
+    openingStockKsh === null &&
+    closingStockKsh === null
+  ) {
     return {
       isResolved: true,
       stockPurchasesKsh: 0,
@@ -378,7 +502,7 @@ function calculateBusinessExpenseTotals(source, itemisedExpenses) {
     };
   }
 
-  // Do not silently deduct every purchase where stock remains unsold.
+  // Inventory balances must be complete.
   if (openingStockKsh === null || closingStockKsh === null) {
     return {
       isResolved: false,
@@ -452,7 +576,7 @@ export function resolveEffectiveIncomeSources(incomeSources = [], hasNoEarnedInc
  * - Duplicate relationships via `includedInSourceId` and `overlapAmountKsh`
  * - Non-circular references
  */
-export function validateIncomeSources(sources, commonAssessmentPeriod = null) {
+export function validateIncomeSources(sources, commonAssessmentPeriod = null, options = {}) {
   const errors = [];
 
   if (!Array.isArray(sources) || sources.length === 0) {
@@ -460,6 +584,16 @@ export function validateIncomeSources(sources, commonAssessmentPeriod = null) {
       isValid: false,
       errors: ["At least one income or financial-flow source is required."],
     };
+  }
+
+  const allMarkedInactive = sources.every((s) => s && s.isActive === false);
+  const hasExplicitZeroDeclaration =
+    options?.hasNoEarnedIncome === true ||
+    sources.some((s) => s && s.inactiveReason === "ZERO_EARNED_INCOME_DECLARED");
+  if (allMarkedInactive && !hasExplicitZeroDeclaration) {
+    errors.push(
+      "All income sources are marked inactive without an explicit zero-earned-income declaration."
+    );
   }
 
   if (commonAssessmentPeriod) {
@@ -550,11 +684,20 @@ export function validateIncomeSources(sources, commonAssessmentPeriod = null) {
       if (!rule.costsAllowed) {
         errors.push(`${prefix}: Operating costs are not permitted for ${rule.label}.`);
       } else {
+        const seenExpenseIds = new Set();
         source.expenses.forEach((exp, expIdx) => {
           const expPrefix = `${prefix} Expense ${expIdx + 1}`;
           if (!exp || typeof exp !== "object") {
             errors.push(`${expPrefix}: Invalid expense record.`);
             return;
+          }
+          const expId = exp.id !== undefined && exp.id !== null ? String(exp.id).trim() : "";
+          if (expId) {
+            if (seenExpenseIds.has(expId)) {
+              errors.push(`${expPrefix}: Duplicate expense identifier '${expId}'.`);
+            } else {
+              seenExpenseIds.add(expId);
+            }
           }
           if (!OPERATING_EXPENSE_CATEGORIES[exp.category]) {
             errors.push(`${expPrefix}: Invalid expense category '${exp.category}'.`);
@@ -657,8 +800,8 @@ export function validateIncomeSources(sources, commonAssessmentPeriod = null) {
  * Enforces period alignment, duplicate deduction safeguards, expense itemisation,
  * stock accounting (COGS), and reimbursement reconciliation.
  */
-export function calculateHouseholdIncome(sources, commonAssessmentPeriod = DEFAULT_COMMON_ASSESSMENT_PERIOD) {
-  const validation = validateIncomeSources(sources, commonAssessmentPeriod);
+export function calculateHouseholdIncome(sources, commonAssessmentPeriod = DEFAULT_COMMON_ASSESSMENT_PERIOD, options = {}) {
+  const validation = validateIncomeSources(sources, commonAssessmentPeriod, options);
 
   if (!validation.isValid) {
     return {
@@ -676,8 +819,12 @@ export function calculateHouseholdIncome(sources, commonAssessmentPeriod = DEFAU
       monthlyPolicyReviewResourcesKsh: null,
       monthlyNonEarnedFlowsKsh: null,
       monthlyFiduciaryFlowsKsh: null,
+      monthlyAmbiguousFlowsKsh: null,
       requiresManualReview: false,
       requiresPolicyDecision: false,
+      hasAmbiguousFlows: false,
+      hasUnverifiedDuplicateOverlaps: false,
+      flowClassificationBoundaryNote: FLOW_CLASSIFICATION_BOUNDARY_NOTE,
       calculationVersion: "household-income-ledger-v1.2",
     };
   }
@@ -690,6 +837,7 @@ export function calculateHouseholdIncome(sources, commonAssessmentPeriod = DEFAU
       calculationStatus: "BLOCKED_PERIOD_ALIGNMENT",
       canPopulatePrototypeEarnedIncomeBase: false,
       requiresManualReview: true,
+      hasUnverifiedDuplicateOverlaps: false,
       monthlyEarnedNetKsh: null,
       reviewOnlyMonthlyEarnedNetKsh: null,
       annualisedEarnedNetKsh: null,
@@ -706,12 +854,28 @@ export function calculateHouseholdIncome(sources, commonAssessmentPeriod = DEFAU
   }
 
   let monthlyEarnedTotal = 0;
+  let annualEarnedNetTotal = 0;
+  let hasIncompleteAnnualCoverage = false;
   let monthlyPolicyReviewTotal = 0;
   let monthlyNonEarnedTotal = 0;
   let monthlyFiduciaryTotal = 0;
+  let monthlyAmbiguousFlowsTotal = 0;
 
   let requiresManualReview = false;
   let requiresPolicyDecision = false;
+  let hasUnverifiedDuplicateOverlaps = false;
+  let hasAmbiguousFlows = false;
+  let hasUnresolvedReimbursements = false;
+
+  // Separate trusted review decisions (never read from member-submitted source objects).
+  const trustedFlowDecisions =
+    options &&
+    typeof options === "object" &&
+    options.trustedFlowDecisions &&
+    typeof options.trustedFlowDecisions === "object" &&
+    !Array.isArray(options.trustedFlowDecisions)
+      ? options.trustedFlowDecisions
+      : null;
 
   const reviewFlags = [];
   const duplicateRelationships = [];
@@ -748,9 +912,12 @@ export function calculateHouseholdIncome(sources, commonAssessmentPeriod = DEFAU
     let inventoryReviewRequired = false;
 
     if (rule.costsAllowed) {
-      if (Array.isArray(source.expenses) && source.expenses.length > 0) {
-        itemisedExpenses = source.expenses.map(e => ({
-          id: e.id || `exp-${Math.random().toString(36).slice(2, 6)}`,
+      const hasItemisedExpenses = Array.isArray(source.expenses) && source.expenses.length > 0;
+      const hasInventoryBalances = openingStockKsh !== null || closingStockKsh !== null;
+
+      if (hasItemisedExpenses || hasInventoryBalances) {
+        itemisedExpenses = (Array.isArray(source.expenses) ? source.expenses : []).map(e => ({
+          id: e.id || `exp-${globalThis.crypto?.randomUUID?.() || Date.now()}`,
           category: e.category,
           categoryLabel: OPERATING_EXPENSE_CATEGORIES[e.category]?.label || e.category,
           amountKsh: Number(e.amountKsh || 0),
@@ -760,7 +927,7 @@ export function calculateHouseholdIncome(sources, commonAssessmentPeriod = DEFAU
 
         const hasStockPurchases = itemisedExpenses.some(e => e.category === "STOCK_PURCHASES");
 
-        if (hasStockPurchases || openingStockKsh !== null || closingStockKsh !== null) {
+        if (hasStockPurchases || hasInventoryBalances) {
           const expenseTotals = calculateBusinessExpenseTotals(source, itemisedExpenses);
           stockPurchasesKsh = expenseTotals.stockPurchasesKsh;
           costOfGoodsSoldKsh = expenseTotals.costOfGoodsSoldKsh;
@@ -774,13 +941,56 @@ export function calculateHouseholdIncome(sources, commonAssessmentPeriod = DEFAU
               code: "INVENTORY_RECONCILIATION_REQUIRED",
               sourceId: source.id,
               message: expenseTotals.unresolvedReason === "MISSING_INVENTORY_VALUES"
-                ? `${rule.label} declared stock purchases of KSh ${stockPurchasesKsh.toLocaleString()} but opening or closing inventory values were not provided. Cost of goods sold cannot be verified; manual inventory review required.`
+                ? `${rule.label} declared ${stockPurchasesKsh > 0 ? `stock purchases of KSh ${stockPurchasesKsh.toLocaleString()}` : "inventory balances"} without complete opening and closing inventory values. Cost of goods sold cannot be verified; manual inventory review required.`
                 : `${rule.label} declared closing stock exceeding opening stock plus stock purchases. Cost of goods sold cannot be negative.`
             });
           }
         } else {
           costs = itemisedExpenses.reduce((sum, e) => sum + (e.isAllowablePrototype ? e.amountKsh : 0), 0);
           otherOperatingCostsKsh = costs;
+        }
+
+        const seenExpenseSignatures = new Set();
+        for (const exp of itemisedExpenses) {
+          const descNorm = String(exp.description || "").trim().toLowerCase();
+          if (descNorm && exp.amountKsh > 0) {
+            const sig = `${exp.category}|${exp.amountKsh}|${descNorm}`;
+            if (seenExpenseSignatures.has(sig)) {
+              requiresManualReview = true;
+              reviewFlags.push({
+                code: "DUPLICATE_EXPENSE_ENTRY",
+                sourceId: source.id,
+                message: `${rule.label} has duplicate identical expense entries (${exp.category}: KSh ${exp.amountKsh.toLocaleString()} — "${exp.description}"). Confirm this is not double-counted.`
+              });
+              break;
+            }
+            seenExpenseSignatures.add(sig);
+          }
+        }
+
+        if (
+          source.directCostsKsh !== undefined &&
+          source.directCostsKsh !== null &&
+          String(source.directCostsKsh).trim() !== ""
+        ) {
+          const declaredDirect = readAmount(source.directCostsKsh);
+          const itemisedTotal = itemisedExpenses.reduce((sum, e) => sum + e.amountKsh, 0);
+          const expectedCompareTotal = hasInventoryBalances && costOfGoodsSoldKsh !== null
+            ? costs
+            : itemisedTotal;
+          if (
+            declaredDirect !== null &&
+            declaredDirect > 0 &&
+            Math.abs(declaredDirect - itemisedTotal) > 1 &&
+            Math.abs(declaredDirect - expectedCompareTotal) > 1
+          ) {
+            requiresManualReview = true;
+            reviewFlags.push({
+              code: "COST_BREAKDOWN_DISCREPANCY",
+              sourceId: source.id,
+              message: `${rule.label} declared total direct costs of KSh ${declaredDirect.toLocaleString()}, which differs from calculated business costs (KSh ${expectedCompareTotal.toLocaleString()}). Manual reconciliation required.`
+            });
+          }
         }
       } else if (source.directCostsKsh !== undefined && source.directCostsKsh !== null) {
         costs = Number(source.directCostsKsh);
@@ -802,19 +1012,28 @@ export function calculateHouseholdIncome(sources, commonAssessmentPeriod = DEFAU
     // Inactive handling (e.g. zero-earned-income declared while retaining draft records)
     const isInactive = source.isActive === false;
 
-    // Duplicate relationship handling (`includedInSourceId` takes precedence over legacy boolean)
+    // A duplicate declaration is a claim, not an approved deduction.
+    // Never allow a member-provided isVerified: true flag to bypass human review.
+    let isDeclaredDuplicate = false;
     let isDuplicate = false;
     let isPartialDuplicate = false;
     let parentSourceId = null;
     let duplicateOverlapAmountKsh = 0;
     let countedReceivedKsh = received;
 
-    if (source.includedInSourceId) {
-      parentSourceId = String(source.includedInSourceId).trim();
-      const parentSource = sourceMap.get(parentSourceId);
-      const parentLabel = parentSource
-        ? (INCOME_SOURCE_RULES[parentSource.sourceType]?.label || parentSource.sourceType)
-        : parentSourceId;
+    const hasDuplicateClaim =
+      Boolean(source.includedInSourceId) || source.alreadyIncludedElsewhere === true;
+
+    const parentName =
+      source.includedInSourceId && sourceMap.has(String(source.includedInSourceId).trim())
+        ? `${INCOME_SOURCE_RULES[sourceMap.get(String(source.includedInSourceId).trim()).sourceType]?.label || String(source.includedInSourceId).trim()} (ID: ${String(source.includedInSourceId).trim()})`
+        : "another declared source";
+
+    if (hasDuplicateClaim) {
+      isDeclaredDuplicate = true;
+      parentSourceId = source.includedInSourceId
+        ? String(source.includedInSourceId).trim()
+        : null;
 
       const hasDeclaredOverlap =
         source.overlapAmountKsh !== undefined &&
@@ -822,44 +1041,47 @@ export function calculateHouseholdIncome(sources, commonAssessmentPeriod = DEFAU
         String(source.overlapAmountKsh).trim() !== "";
 
       duplicateOverlapAmountKsh = hasDeclaredOverlap
-        ? (readAmount(source.overlapAmountKsh) ?? received)
+        ? (readAmount(source.overlapAmountKsh) ?? 0)
         : received;
 
-      if (duplicateOverlapAmountKsh >= received) {
-        isDuplicate = true;
-        isPartialDuplicate = false;
-        countedReceivedKsh = 0;
-        duplicateRelationships.push({
-          childSourceId: source.id,
-          duplicateSourceId: source.id,
-          duplicateSourceLabel: rule.label,
-          parentSourceId: parentSourceId,
-          parentSourceLabel: parentLabel,
-          overlapAmountKsh: received,
-          isPartial: false,
-          treatment: "Full duplicate: entire source excluded from earned income.",
-          reason: "Member-declared overlap — unverified pending supporting evidence (100% duplicate)"
-        });
-      } else {
-        isDuplicate = false;
-        isPartialDuplicate = true;
-        countedReceivedKsh = Math.max(0, received - duplicateOverlapAmountKsh);
-        duplicateRelationships.push({
-          childSourceId: source.id,
-          duplicateSourceId: source.id,
-          duplicateSourceLabel: rule.label,
-          parentSourceId: parentSourceId,
-          parentSourceLabel: parentLabel,
-          overlapAmountKsh: duplicateOverlapAmountKsh,
-          isPartial: true,
-          treatment: `Deducted Member-declared overlap (unverified pending supporting evidence) of KSh ${duplicateOverlapAmountKsh.toLocaleString()}; remaining KSh ${countedReceivedKsh.toLocaleString()} counted.`,
-          reason: "Member-declared overlap — unverified pending supporting evidence"
-        });
-      }
-    } else if (source.alreadyIncludedElsewhere === true) {
-      isDuplicate = true;
-      duplicateOverlapAmountKsh = received;
-      countedReceivedKsh = 0;
+      hasUnverifiedDuplicateOverlaps = true;
+      requiresManualReview = true;
+
+      // Never subtract an unverified overlap.
+      countedReceivedKsh = received;
+
+      const parentSource = parentSourceId ? sourceMap.get(parentSourceId) : null;
+      const parentLabel = parentSource
+        ? (INCOME_SOURCE_RULES[parentSource.sourceType]?.label || parentSource.sourceType)
+        : parentSourceId;
+
+      isPartialDuplicate = duplicateOverlapAmountKsh < received;
+      isDuplicate = duplicateOverlapAmountKsh >= received;
+
+      duplicateRelationships.push({
+        childSourceId: source.id,
+        duplicateSourceId: source.id,
+        duplicateSourceLabel: rule.label,
+        parentSourceId,
+        parentSourceLabel: parentLabel,
+        claimedOverlapAmountKsh: roundKsh(duplicateOverlapAmountKsh),
+        overlapAmountKsh: roundKsh(duplicateOverlapAmountKsh),
+        appliedOverlapAmountKsh: 0,
+        isPartial: isPartialDuplicate,
+        status: "PENDING_HUMAN_REVIEW",
+        isApplied: false,
+        treatment: `Declared overlap of KSh ${Math.round(duplicateOverlapAmountKsh).toLocaleString()} is unverified and was NOT deducted (KSh 0 applied; full KSh ${Math.round(received).toLocaleString()} retained in review-only calculation pending human reconciliation).`,
+        reason: "Member-declared overlap — unverified pending supporting evidence"
+      });
+
+      reviewFlags.push({
+        code: "DUPLICATE_OVERLAP_REQUIRES_REVIEW",
+        sourceId: source.id,
+        parentSourceId,
+        claimedOverlapAmountKsh: roundKsh(duplicateOverlapAmountKsh),
+        appliedOverlapAmountKsh: 0,
+        message: `The declared overlap has not been deducted for ${rule.label} (ID: ${source.id}) against ${parentName}. Human reconciliation is required before classification.`
+      });
     }
 
     const reportedNet = countedReceivedKsh - costs;
@@ -872,46 +1094,97 @@ export function calculateHouseholdIncome(sources, commonAssessmentPeriod = DEFAU
     if (isInactive) {
       // Inactive sources are preserved in ledger output but NOT counted
       countedInEarnedIncome = false;
-    } else if (rule.bucket === "EARNED" && !isDuplicate) {
+    } else if (rule.bucket === "EARNED") {
       monthlyEarnedTotal += monthlyNet;
+      annualEarnedNetTotal += reportedNet;
+      if (months !== 12) {
+        hasIncompleteAnnualCoverage = true;
+      }
       countedInEarnedIncome = true;
     }
 
-    const parentName = parentSourceId && sourceMap.has(parentSourceId)
-      ? `${INCOME_SOURCE_RULES[sourceMap.get(parentSourceId).sourceType]?.label || parentSourceId} (ID: ${parentSourceId})`
-      : "another declared source";
-
-    if (isDuplicate) {
-      reviewFlags.push({
-        code: "DUPLICATE_SOURCE_NOT_COUNTED",
-        sourceId: source.id,
-        parentSourceId: parentSourceId,
-        message: `${rule.label} (ID: ${source.id}) was identified as already included in ${parentName}. It was not added to the earned income base.`,
-      });
-    } else if (isPartialDuplicate) {
-      reviewFlags.push({
-        code: "PARTIAL_DUPLICATE_OVERLAP_DEDUCTED",
-        sourceId: source.id,
-        parentSourceId: parentSourceId,
-        message: `${rule.label} (ID: ${source.id}) declared a partial overlap of KSh ${duplicateOverlapAmountKsh.toLocaleString()} with ${parentName}. Member-declared overlap — unverified pending supporting evidence. Only the unshared amount (KSh ${countedReceivedKsh.toLocaleString()}) was counted in the assessment.`,
-      });
-    }
+    let flowClassificationReviewRequired = false;
+    let flowTreatment = null;
+    const flowLookupId = String(source.id ?? source.sourceId ?? "").trim();
+    const trustedDecision =
+      trustedFlowDecisions &&
+      flowLookupId &&
+      Object.prototype.hasOwnProperty.call(trustedFlowDecisions, flowLookupId)
+        ? trustedFlowDecisions[flowLookupId]
+        : null;
 
     if (!isInactive) {
-      if (rule.bucket === "POLICY_REVIEW") {
+      if (source.sourceType === "GROUP_FUNDS") {
+        flowTreatment = evaluateCustodialFlow(source, trustedDecision);
+        if (flowTreatment.requiresFlowReview) {
+          flowClassificationReviewRequired = true;
+          monthlyAmbiguousFlowsTotal += monthlyReceived;
+          requiresManualReview = true;
+          hasAmbiguousFlows = true;
+
+          reviewFlags.push({
+            code: flowTreatment.reason,
+            flowId: source.id,
+            sourceId: source.id,
+            status: "BLOCKED_MANUAL_REVIEW",
+            memberClaimIgnored: flowTreatment.memberClaimIgnored === true,
+            message:
+              flowTreatment.reason === FLOW_GUARD_REASON.CUSTODIAL_UNCONFIRMED
+                ? `${rule.label} (ID: ${source.id}) includes a member custodial verification claim that has not been confirmed by an authorised review decision. This receipt is awaiting classification review before the assessment can be finalised.`
+                : `${rule.label} (ID: ${source.id}) requires classification review before the assessment can be finalised. Selecting a group-funds category is a member declaration, not independent verification.`,
+          });
+        } else {
+          monthlyFiduciaryTotal += monthlyReceived;
+        }
+      } else if (source.sourceType === "REIMBURSEMENT") {
+        totalReportedReimbursements += received;
+        flowTreatment = evaluateReimbursementFlow(source, trustedDecision);
+        if (flowTreatment.requiresFlowReview) {
+          flowClassificationReviewRequired = true;
+          hasUnresolvedReimbursements = true;
+          monthlyAmbiguousFlowsTotal += monthlyReceived;
+          requiresManualReview = true;
+          hasAmbiguousFlows = true;
+
+          reviewFlags.push({
+            code: flowTreatment.reason,
+            flowId: source.id,
+            sourceId: source.id,
+            status: "BLOCKED_MANUAL_REVIEW",
+            memberClaimIgnored: flowTreatment.memberClaimIgnored === true,
+            requiresExpenseReconciliation: flowTreatment.requiresExpenseReconciliation === true,
+            message:
+              flowTreatment.reason === FLOW_GUARD_REASON.BUSINESS_REIMBURSEMENT
+                ? `Reimbursement '${rule.label}' (ID: ${source.id}) is classified as a business expense reimbursement and requires expense reconciliation before final classification.`
+                : flowTreatment.reason === FLOW_GUARD_REASON.REIMBURSEMENT_UNCONFIRMED
+                  ? `Reimbursement '${rule.label}' (ID: ${source.id}) carries a member personal-reimbursement claim without an independent review decision. This receipt is awaiting classification review.`
+                  : `Reimbursement '${rule.label}' (ID: ${source.id}) requires classification review before it can be excluded from the assessment.`,
+          });
+        } else {
+          monthlyNonEarnedTotal += monthlyReceived;
+        }
+      } else if (rule.bucket === "PENDING_CLASSIFICATION") {
+        flowClassificationReviewRequired = true;
+        monthlyAmbiguousFlowsTotal += monthlyReceived;
+        requiresManualReview = true;
+        hasAmbiguousFlows = true;
+
+        reviewFlags.push({
+          code: "FLOW_CLASSIFICATION_REQUIRES_REVIEW",
+          sourceId: source.id,
+          message: `${rule.label} (ID: ${source.id}) has not been established as custodial, savings principal, loan, transfer, or earned income. An M-Pesa or bank description alone does not prove economic nature; manual review and SHA policy clarification are required before classification.`,
+        });
+      } else if (rule.bucket === "POLICY_REVIEW") {
         monthlyPolicyReviewTotal += monthlyReceived;
         requiresPolicyDecision = true;
 
         reviewFlags.push({
           code: "TRANSFER_TREATMENT_REQUIRES_POLICY",
           sourceId: source.id,
-          message: `${rule.label} is displayed separately. Its treatment in the final means-testing income definition requires an approved SHA policy rule.`,
+          message: `${rule.label} is displayed separately (${rule.classificationCode}). Its treatment in the final means-testing income definition requires an approved SHA policy rule.`,
         });
       } else if (rule.bucket === "NON_EARNED_FLOW") {
         monthlyNonEarnedTotal += monthlyReceived;
-        if (source.sourceType === "REIMBURSEMENT") {
-          totalReportedReimbursements += received;
-        }
       } else if (rule.bucket === "FIDUCIARY_FLOW") {
         monthlyFiduciaryTotal += monthlyReceived;
       }
@@ -922,7 +1195,9 @@ export function calculateHouseholdIncome(sources, commonAssessmentPeriod = DEFAU
     let periodStatus = "FULL_ANNUAL";
 
     if (!isInactive) {
-      if (inventoryReviewRequired) {
+      if (flowClassificationReviewRequired) {
+        periodStatus = "FLOW_CLASSIFICATION_REQUIRED";
+      } else if (inventoryReviewRequired) {
         periodStatus = "INVENTORY_RECONCILIATION_REQUIRED";
       } else if (months > 12) {
         periodStatus = "BLOCKED_EXTENDED_OBSERVATION_PERIOD";
@@ -967,6 +1242,15 @@ export function calculateHouseholdIncome(sources, commonAssessmentPeriod = DEFAU
         }
       }
 
+      if (rule.bucket === "EARNED" && received > MAX_PLAUSIBLE_SOURCE_RECEIPTS_KSH) {
+        requiresManualReview = true;
+        reviewFlags.push({
+          code: "IMPLAUSIBLE_INCOME_VALUE",
+          sourceId: source.id,
+          message: `${rule.label} reported receipts of KSh ${received.toLocaleString()}, exceeding the prototype plausibility threshold (KSh ${MAX_PLAUSIBLE_SOURCE_RECEIPTS_KSH.toLocaleString()}). Manual review required.`
+        });
+      }
+
       if (rule.bucket === "EARNED" && reportedNet < 0) {
         requiresManualReview = true;
         reviewFlags.push({
@@ -979,11 +1263,48 @@ export function calculateHouseholdIncome(sources, commonAssessmentPeriod = DEFAU
       periodStatus = "INACTIVE_RECORD";
     }
 
+    const earnedBaseTreatment = isInactive
+      ? "EXCLUDED_INACTIVE"
+      : rule.bucket === "EARNED"
+        ? (isDeclaredDuplicate ? "INCLUDED_PENDING_OVERLAP_REVIEW" : "INCLUDED_IN_EARNED_BASE")
+        : flowTreatment
+          ? flowTreatment.earnedBaseTreatment
+          : flowClassificationReviewRequired
+            ? "PENDING_CLASSIFICATION_REVIEW"
+            : (rule.earnedBaseTreatment || "EXCLUDED_NON_EARNED");
+
+    const treatmentExplanation = flowTreatment
+      ? (flowTreatment.requiresFlowReview
+          ? `Awaiting classification review (${flowTreatment.reason}): member-declared status cannot exclude receipts without an independent review decision.`
+          : `Reviewed non-earned/custodial flow (${flowTreatment.reviewDecisionId}) — excluded from earned-income base.`)
+      : flowClassificationReviewRequired
+        ? "Pending manual review: cannot automatically include or exclude until economic nature (custodial vs savings payout vs return vs earnings) is established."
+        : (rule.treatmentDescription || rule.description);
+
     return {
       sourceId: source.id,
       sourceType: source.sourceType,
       label: rule.label,
-      bucket: rule.bucket,
+      bucket: flowClassificationReviewRequired ? "PENDING_CLASSIFICATION" : rule.bucket,
+      classificationCode:
+        flowTreatment?.classificationCode ||
+        (flowClassificationReviewRequired
+          ? "AMBIGUOUS_FLOW"
+          : (rule.classificationCode || source.sourceType)),
+      economicNature: rule.economicNature || rule.description,
+      earnedBaseTreatment,
+      treatmentExplanation,
+      entersEarnedIncomeBase: countedInEarnedIncome,
+      requiresFlowReview: flowClassificationReviewRequired,
+      flowReviewStatus: flowTreatment?.status ?? null,
+      flowReviewReason: flowTreatment?.reason ?? null,
+      memberClaimIgnored: flowTreatment?.memberClaimIgnored === true,
+      reviewDecisionId: flowTreatment?.reviewDecisionId ?? null,
+      reviewerSubject: flowTreatment?.reviewerSubject ?? null,
+      decidedAt: flowTreatment?.decidedAt ?? null,
+      reviewBasis: flowTreatment?.reviewBasis ?? null,
+      verificationProvenance:
+        flowTreatment?.verificationProvenance ?? (source.provenance || "MEMBER_DECLARED_UNVERIFIED"),
       observationMonths: months,
       observationStartDate: source.observationStartDate || null,
       observationEndDate: source.observationEndDate || null,
@@ -1001,6 +1322,8 @@ export function calculateHouseholdIncome(sources, commonAssessmentPeriod = DEFAU
       otherOperatingCostsKsh: roundKsh(otherOperatingCostsKsh),
 
       overlapAmountKsh: duplicateOverlapAmountKsh > 0 ? roundKsh(duplicateOverlapAmountKsh) : null,
+      claimedOverlapAmountKsh: duplicateOverlapAmountKsh > 0 ? roundKsh(duplicateOverlapAmountKsh) : null,
+      appliedOverlapAmountKsh: 0,
       countedReceivedKsh: roundKsh(countedReceivedKsh),
 
       averageMonthlyReceivedKsh: roundKsh(monthlyReceived),
@@ -1008,10 +1331,12 @@ export function calculateHouseholdIncome(sources, commonAssessmentPeriod = DEFAU
       averageMonthlyNetKsh: roundKsh(monthlyNet),
 
       countedInEarnedIncome,
+      isDeclaredDuplicate,
       isDuplicate,
       isPartialDuplicate,
+      duplicateReviewStatus: isDeclaredDuplicate ? "PENDING_HUMAN_REVIEW" : null,
       includedInSourceId: parentSourceId,
-      alreadyIncludedElsewhere: isDuplicate || isPartialDuplicate,
+      alreadyIncludedElsewhere: isDeclaredDuplicate,
 
       isActive: !isInactive,
       inactiveReason: isInactive ? (source.inactiveReason || "ZERO_EARNED_INCOME_DECLARED") : null,
@@ -1022,19 +1347,22 @@ export function calculateHouseholdIncome(sources, commonAssessmentPeriod = DEFAU
   });
 
   // Safeguard: Source-specific reimbursement double-counting check
-  let hasUnresolvedReimbursements = false;
-  const reimbursementLines = lines.filter(l => l.sourceType === "REIMBURSEMENT");
+  // Never trust a member-supplied isPersonalReimbursement or reimbursementCategory
+  // flag as proof; only a validated non-earned personal review decision clears this check.
+  const reimbursementLines = lines.filter(l => l.sourceType === "REIMBURSEMENT" && l.isActive);
   const earnedLinesWithExpenses = lines.filter(l => l.isActive && l.bucket === "EARNED" && l.totalReportedCostsKsh > 0);
 
   if (reimbursementLines.length > 0 && earnedLinesWithExpenses.length > 0) {
     reimbursementLines.forEach(rLine => {
+      if (
+        rLine.flowReviewStatus === FLOW_GUARD_STATUS.APPROVED &&
+        rLine.earnedBaseTreatment === "EXCLUDE_REVIEWED_PERSONAL_REIMBURSEMENT"
+      ) {
+        return; // Confirmed via trusted review decision as personal non-earned reimbursement
+      }
+
       const rawSource = sourceMap.get(rLine.sourceId);
       const targetSourceId = rawSource?.targetSourceId || rawSource?.reimbursementTargetSourceId;
-      const isPersonal = rawSource?.isPersonalReimbursement === true || rawSource?.reimbursementCategory === "PERSONAL";
-
-      if (isPersonal) {
-        return; // Personal reimbursement does not conflict with business expenses
-      }
 
       if (targetSourceId) {
         const targetLine = lines.find(l => l.sourceId === String(targetSourceId).trim());
@@ -1047,6 +1375,15 @@ export function calculateHouseholdIncome(sources, commonAssessmentPeriod = DEFAU
             targetSourceId: targetSourceId,
             message: `Reimbursement '${rLine.label}' (ID: ${rLine.sourceId}) is linked to business source '${targetLine.label}' (ID: ${targetSourceId}) with deducted operating expenses of KSh ${targetLine.totalReportedCostsKsh.toLocaleString()}. Confirm whether any reimbursed expense was already deducted.`
           });
+        } else {
+          hasUnresolvedReimbursements = true;
+          rLine.periodStatus = "REIMBURSEMENT_RECONCILIATION_REQUIRED";
+          reviewFlags.push({
+            code: "REIMBURSEMENT_RECONCILIATION_REQUIRED",
+            sourceId: rLine.sourceId,
+            targetSourceId: targetSourceId,
+            message: `Reimbursement '${rLine.label}' (ID: ${rLine.sourceId}) coexists with deducted business operating expenses. Reconciliation is required before this assessment can proceed.`
+          });
         }
       } else {
         // Target source is unspecified while business expenses exist
@@ -1055,7 +1392,7 @@ export function calculateHouseholdIncome(sources, commonAssessmentPeriod = DEFAU
         reviewFlags.push({
           code: "REIMBURSEMENT_RECONCILIATION_REQUIRED",
           sourceId: rLine.sourceId,
-          message: "Reported reimbursements coexist with deducted business operating expenses, but no specific target source was linked. Confirm whether any reimbursed expense has already been deducted before this income assessment can proceed."
+          message: "Reported reimbursements coexist with deducted business operating expenses, but no confirmed personal-reimbursement review or target expense reconciliation exists. Manual reconciliation is required."
         });
       }
     });
@@ -1083,15 +1420,24 @@ export function calculateHouseholdIncome(sources, commonAssessmentPeriod = DEFAU
     !hasInventoryReview &&
     !hasUnresolvedReimbursements &&
     !hasExtendedPeriod &&
-    !requiresPolicyDecision;
+    !requiresPolicyDecision &&
+    !hasUnverifiedDuplicateOverlaps &&
+    !hasAmbiguousFlows;
 
   const reviewOnlyMonthlyEarnedNetKsh = roundKsh(monthlyEarnedTotal);
+  const reviewOnlyAnnualisedEarnedNetKsh = hasIncompleteAnnualCoverage
+    ? roundKsh(reviewOnlyMonthlyEarnedNetKsh * 12)
+    : roundKsh(annualEarnedNetTotal);
 
   const monthlyEarnedNetKsh = canPopulatePrototypeEarnedIncomeBase
     ? reviewOnlyMonthlyEarnedNetKsh
     : null;
 
-  let calculationStatus = "CALCULATED_STANDARD";
+  const hasOnlyExplicitZeroEarned =
+    lines.some(line => line.inactiveReason === "ZERO_EARNED_INCOME_DECLARED") &&
+    lines.every(line => line.bucket !== "EARNED" || !line.isActive);
+
+  let calculationStatus = hasOnlyExplicitZeroEarned ? "CALCULATED_EXPLICIT_ZERO_EARNED" : "CALCULATED_STANDARD";
 
   if (hasExtendedPeriod) {
     calculationStatus = "BLOCKED_EXTENDED_OBSERVATION_PERIOD";
@@ -1125,19 +1471,19 @@ export function calculateHouseholdIncome(sources, commonAssessmentPeriod = DEFAU
     annualisedEarnedNetKsh:
       monthlyEarnedNetKsh === null
         ? null
-        : roundKsh(monthlyEarnedNetKsh * 12),
+        : reviewOnlyAnnualisedEarnedNetKsh,
 
-    reviewOnlyAnnualisedEarnedNetKsh:
-      roundKsh(reviewOnlyMonthlyEarnedNetKsh * 12),
+    reviewOnlyAnnualisedEarnedNetKsh,
 
     monthlyPolicyReviewResourcesKsh: roundKsh(monthlyPolicyReviewTotal),
     monthlyNonEarnedFlowsKsh: roundKsh(monthlyNonEarnedTotal),
     monthlyFiduciaryFlowsKsh: roundKsh(monthlyFiduciaryTotal),
+    monthlyAmbiguousFlowsKsh: roundKsh(monthlyAmbiguousFlowsTotal),
 
     requiresManualReview,
     requiresPolicyDecision,
     policyDecisionSummary: requiresPolicyDecision
-      ? "Transfers and social assistance require approved SHA policy rules regarding means-testing inclusion or exclusion."
+      ? "Transfers and social assistance require approved SHA policy rules regarding means-testing inclusion or exclusion (including remittances and investment returns)."
       : null,
 
     reviewFlags,
@@ -1146,6 +1492,9 @@ export function calculateHouseholdIncome(sources, commonAssessmentPeriod = DEFAU
     hasProvisionalShortWindowSources,
     hasInventoryReview,
     hasUnresolvedReimbursements,
+    hasUnverifiedDuplicateOverlaps,
+    hasAmbiguousFlows,
+    flowClassificationBoundaryNote: FLOW_CLASSIFICATION_BOUNDARY_NOTE,
 
     annualisationReliability: !canPopulatePrototypeEarnedIncomeBase
       ? "NOT_APPROVED_FOR_CLASSIFICATION"
@@ -1199,20 +1548,21 @@ export function createZeroEarnedIncomeAssessment(commonAssessmentPeriod = null) 
     hasProvisionalShortWindowSources: false,
     hasInventoryReview: false,
     hasUnresolvedReimbursements: false,
+    hasUnverifiedDuplicateOverlaps: false,
     annualisationReliability: "EXPLICIT_ZERO_ANNUAL_ESTIMATE",
     allowableCostsPolicyNotice: "Operating expense rules reflect research assumptions. Official deduction allowances require SHA approval.",
     reimbursementReconciliationNotice: "No reimbursements reported.",
     calculationScope: "PROTOTYPE_EARNED_INCOME_SUBTOTAL_ONLY",
-    disclaimer: "Household explicitly declared zero earned income from active livelihoods. Under statutory rules (Regulation 17(2), formerly cited as Regulation 18(2)), the minimum contribution rule of KSh 300/mo applies. This minimum contribution does not constitute a determination of indigence or an approval for financial assistance under Regulation 18 (formerly cited as Regulation 19)."
+    disclaimer: `Household explicitly declared zero earned income from active livelihoods. Under statutory rules (${STATUTORY_CITATIONS.nonSalariedFloor}), the minimum contribution rule of KSh 300/mo applies. This minimum contribution does not constitute a determination of indigence or an approval for financial assistance under ${STATUTORY_CITATIONS.financialAssistance}.`
   };
 }
 
 /**
  * Reproduces the exact household income calculation from a saved snapshot.
  */
-export function reproduceHouseholdIncome(snapshot, commonAssessmentPeriod = null) {
+export function reproduceHouseholdIncome(snapshot, commonAssessmentPeriod = null, options = {}) {
   if (snapshot && typeof snapshot === "object" && snapshot.hasDeclaredNoEarnedIncome === true) {
     return createZeroEarnedIncomeAssessment(commonAssessmentPeriod);
   }
-  return calculateHouseholdIncome(snapshot, commonAssessmentPeriod);
+  return calculateHouseholdIncome(snapshot, commonAssessmentPeriod, options);
 }

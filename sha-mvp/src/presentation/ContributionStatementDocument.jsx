@@ -1,4 +1,5 @@
 import React from "react";
+import { STATUTORY_CITATIONS } from "../lib/statutory-citations.js";
 
 function amount(value, moneyNum) {
   return moneyNum(Number(value) || 0);
@@ -20,7 +21,7 @@ export default function ContributionStatementDocument({ receipt, results, format
   const household = receipt.household || {};
   const contribution = receipt.contribution || {};
   const reconciliation = receipt.reconciliation || {};
-  const periodMonths = Math.max(1, Number(receipt.commonAssessmentPeriod?.months) || 12);
+  const periodMonths = Math.max(1, Number(receipt.commonAssessmentPeriod?.windowMonths ?? receipt.commonAssessmentPeriod?.months) || 12);
   const periodLabel = receipt.commonAssessmentPeriod?.label || "Declared observation period";
   const earned = receipt.incomeLines || [];
   const other = receipt.otherLines || [];
@@ -70,17 +71,28 @@ export default function ContributionStatementDocument({ receipt, results, format
 
       <section className="v3-statement-contribution">
         <div>
-          <span className="v3-statement-label">Calculated prototype contribution</span>
+          <span className="v3-statement-label">
+            {receipt.requiresManualReview || receipt.hasUnverifiedDuplicateOverlaps || receipt.hasInventoryReview || receipt.hasUnresolvedReimbursements || receipt.hasAmbiguousFlows
+              ? "Review-only prototype figure (not approved for classification)"
+              : "Authoritative calculated annual contribution"}
+          </span>
           <div className="v3-statement-contribution-value">
-            {formatKsh(contribution.finalMonthlyEquivalent)} <small>per month</small>
+            {formatKsh(
+              contribution.authoritativeAnnualContribution ??
+                contribution.illustrativeAnnualEquivalent
+            )}{" "}
+            <small>per year</small>
           </div>
           <span className="v3-statement-contribution-note">
-            Illustrative annual equivalent: {formatKsh(contribution.illustrativeAnnualEquivalent)}
+            {contribution.isMonthlyEquivalentRounded
+              ? `Approximate monthly equivalent: ~${formatKsh(contribution.finalMonthlyEquivalent)}/mo (exact: KSh ${Number(contribution.exactMonthlyEquivalent).toFixed(2)}/mo · do not multiply rounded monthly by 12)`
+              : `Exact monthly equivalent: ${formatKsh(contribution.finalMonthlyEquivalent)}/mo`}
+            {receipt.declarationFingerprint ? ` · Local change-detector ID: ${receipt.declarationFingerprint}` : ""}
           </span>
         </div>
         <div className="v3-statement-contribution-basis">
-          <span>Rate: 2.75% · Regulation 18(1)</span>
-          <span>Minimum: KSh 300/month · Regulation 18(2)</span>
+          <span>Rate: {STATUTORY_CITATIONS.annualRatePct} · {STATUTORY_CITATIONS.nonSalariedRate}</span>
+          <span>Minimum: KSh {STATUTORY_CITATIONS.monthlyFloorKsh}/month · {STATUTORY_CITATIONS.nonSalariedFloor}</span>
           <span>Floor {contribution.minimumContributionFloorApplied ? "applied" : "not applied"}</span>
         </div>
       </section>
@@ -152,8 +164,12 @@ export default function ContributionStatementDocument({ receipt, results, format
                     <StatementRow label="Total reported business costs" monthly={"(" + amount(line.costsKsh / months, moneyNum) + ")"} total={"(" + amount(line.costsKsh, moneyNum) + ")"} emphasis="subtotal" />
                   )}
                   <StatementRow label="Net earned income" monthly={amount(line.monthlyNetKsh, moneyNum)} total={amount(line.netForObservationPeriodKsh, moneyNum)} emphasis="final" />
-                  {(line.isDuplicate || line.isPartialDuplicate) && (
-                    <StatementRow label="Duplicate / overlap review" monthly="Manual review" total={formatKsh(line.overlapKsh)} />
+                  {(line.isDeclaredDuplicate || line.isDuplicate || line.isPartialDuplicate) && (
+                    <StatementRow
+                      label="Declared overlap (pending human review · KSh 0 deducted)"
+                      monthly="Pending review"
+                      total={formatKsh(line.claimedOverlapKsh ?? line.overlapKsh)}
+                    />
                   )}
                 </tbody>
               </table>
@@ -176,18 +192,18 @@ export default function ContributionStatementDocument({ receipt, results, format
       <section className="v3-statement-section">
         <div className="v3-statement-section-heading">
           <span>03</span>
-          <div><h3>Other money and cash-flow context</h3><p>Recorded separately; not counted as earned income in this ledger</p></div>
+          <div><h3>Other money and cash-flow context</h3><p>Categorised by economic nature; M-Pesa/bank descriptions alone do not prove income or exclusion</p></div>
         </div>
         {other.length ? (
           <table className="v3-statement-table">
-            <thead><tr><th>Source / description</th><th>Classification</th><th>Monthly amount</th><th>Earned-income treatment</th></tr></thead>
+            <thead><tr><th>Source / description</th><th>Classification</th><th>Amount in period</th><th>Earned-income treatment</th></tr></thead>
             <tbody>
               {other.map((line, index) => (
                 <tr key={line.sourceId || index}>
                   <td>{line.label || line.sourceType || "Other money"}</td>
-                  <td>{bucketLabel(line.bucket)}</td>
-                  <td className="num">{formatKsh(line.monthlyNetKsh)}</td>
-                  <td>Excluded from earned-income total</td>
+                  <td>{bucketLabel(line.classificationCode || line.bucket)}</td>
+                  <td className="num">{formatKsh(line.grossReceivedKsh ?? line.monthlyNetKsh)}</td>
+                  <td>{line.treatmentExplanation || (line.requiresFlowReview ? "Pending manual classification review" : "Excluded from earned-income base")}</td>
                 </tr>
               ))}
             </tbody>
@@ -231,15 +247,37 @@ export default function ContributionStatementDocument({ receipt, results, format
             ))}
             <StatementRow label="Pre-floor adjusted income" total={formatKsh(reconciliation.preFloorAdjustedGrossIncome)} />
             <StatementRow label="Adjusted Gross Income (AGI)" total={formatKsh(reconciliation.adjustedGrossIncomeKsh)} emphasis="subtotal" />
-            <StatementRow label="Contribution at 2.75% · Regulation 18(1)" total={formatKsh(contribution.annualContributionAtRate)} />
-            <StatementRow label="Monthly equivalent before minimum floor" total={formatKsh(contribution.monthlyEquivalentBeforeFloor)} />
-            <StatementRow label="Minimum monthly floor · Regulation 18(2)" total={formatKsh(contribution.minimumMonthlyFloor ?? 300)} />
-            <StatementRow label="Final illustrative monthly contribution" total={formatKsh(contribution.finalMonthlyEquivalent)} emphasis="final" />
-            <StatementRow label="Illustrative annual equivalent" total={formatKsh(contribution.illustrativeAnnualEquivalent)} />
+            <StatementRow label={`Contribution at ${STATUTORY_CITATIONS.annualRatePct} · ${STATUTORY_CITATIONS.nonSalariedRate}`} total={formatKsh(contribution.annualContributionAtRate)} />
+            <StatementRow
+              label="Monthly equivalent before minimum floor (exact)"
+              total={
+                Number.isInteger(contribution.monthlyEquivalentBeforeFloor)
+                  ? formatKsh(contribution.monthlyEquivalentBeforeFloor)
+                  : `KSh ${Number(contribution.monthlyEquivalentBeforeFloor || 0).toFixed(2)}`
+              }
+            />
+            <StatementRow label={`Minimum monthly floor · ${STATUTORY_CITATIONS.nonSalariedFloor}`} total={formatKsh(contribution.minimumMonthlyFloor ?? STATUTORY_CITATIONS.monthlyFloorKsh)} />
+            <StatementRow
+              label="Authoritative annual contribution"
+              total={formatKsh(contribution.authoritativeAnnualContribution ?? contribution.illustrativeAnnualEquivalent)}
+              emphasis="final"
+            />
+            <StatementRow
+              label={
+                contribution.isMonthlyEquivalentRounded
+                  ? `Approximate monthly equivalent (~rounded from KSh ${Number(contribution.exactMonthlyEquivalent || 0).toFixed(2)}/mo)`
+                  : "Monthly equivalent"
+              }
+              total={
+                contribution.isMonthlyEquivalentRounded
+                  ? `~${formatKsh(contribution.finalMonthlyEquivalent)} / mo`
+                  : `${formatKsh(contribution.finalMonthlyEquivalent)} / mo`
+              }
+            />
           </tbody>
         </table>
         <div className="v3-statement-assistance">
-          <strong>Financial assistance · Regulation 19</strong>
+          <strong>Financial assistance · {STATUTORY_CITATIONS.financialAssistance}</strong>
           <span>Status: {bucketLabel(receipt.financialAssistanceStatus)}</span>
           {(receipt.financialAssistanceReviewReasons || []).length > 0 && (
             <ul>{receipt.financialAssistanceReviewReasons.map((reason, index) => <li key={index}>{reason}</li>)}</ul>
@@ -249,9 +287,9 @@ export default function ContributionStatementDocument({ receipt, results, format
 
       <section className="v3-statement-payment">
         <div>
-          <span className="v3-statement-label">Payment status</span>
-          <strong>Not paid</strong>
-          <span>This is a calculated research output, not a payment receipt.</span>
+          <span className="v3-statement-label">Payment &amp; session storage status</span>
+          <strong>Not paid · In-memory browser session only</strong>
+          <span>This is a calculated research output, not a payment receipt. Refreshing the browser clears session declarations, corrections, complaints, and review records.</span>
         </div>
         <div>
           <span className="v3-statement-label">Payment initiated</span>

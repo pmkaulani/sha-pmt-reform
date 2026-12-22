@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { ChevronDown, ChevronUp } from "lucide-react";
+import { STATUTORY_CITATIONS } from "../lib/statutory-citations.js";
 
 export default function ContributionExplainer({ S = {} }) {
   const [expanded, setExpanded] = useState(false);
@@ -22,7 +23,7 @@ export default function ContributionExplainer({ S = {} }) {
           <strong>B. Counted Earned Income:</strong> Resolved earned-income ledger observed over a 12-month window with stock purchases and documented business expenses deducted.
         </div>
         <div>
-          <strong>C. Contribution Calculation:</strong> Statutory 2.75% rate applied to evaluated annual AGI, compared against the Regulation 17(2) minimum floor of KSh 300/month.
+          <strong>C. Contribution Calculation:</strong> Statutory {STATUTORY_CITATIONS.annualRatePct} rate applied to evaluated annual AGI, compared against the {STATUTORY_CITATIONS.nonSalariedFloor} minimum floor of KSh {STATUTORY_CITATIONS.monthlyFloorKsh}/month.
         </div>
       </div>
 
@@ -49,19 +50,22 @@ export default function ContributionExplainer({ S = {} }) {
         </button>
 
         {expanded && (
-          <div style={{ marginTop: 8, fontSize: 11, color: muted, lineHeight: 1.5 }}>
+          <div style={{ marginTop: 8, fontSize: 12, color: muted, lineHeight: 1.5 }}>
             <ul style={{ paddingLeft: 18, margin: 0 }}>
               <li>
-                <strong>Regulation 17(1):</strong> Annual contribution for non-salaried households is calculated at 2.75% of income determined by means testing under Regulation 21.
+                <strong>{STATUTORY_CITATIONS.salaried}:</strong> Governs salaried households (2.75% of gross salary, minimum KSh 300 per month).
               </li>
               <li>
-                <strong>Regulation 17(2):</strong> The monthly contribution for non-salaried households cannot be less than KSh 300 per month.
+                <strong>{STATUTORY_CITATIONS.nonSalariedRate}:</strong> Annual contribution for non-salaried households is calculated at {STATUTORY_CITATIONS.annualRatePct} of income determined by means testing under {STATUTORY_CITATIONS.meansTesting}.
               </li>
               <li>
-                <strong>Regulation 18:</strong> Governs the separate process for identifying indigent households requiring financial assistance. Paying the KSh 300 floor does not determine indigence.
+                <strong>{STATUTORY_CITATIONS.nonSalariedFloor}:</strong> The monthly contribution for non-salaried households cannot be less than KSh {STATUTORY_CITATIONS.monthlyFloorKsh} per month.
               </li>
               <li>
-                <strong>Regulation 21:</strong> Governs means-testing instruments, scoring criteria, and administrative verification parameters.
+                <strong>{STATUTORY_CITATIONS.financialAssistance}:</strong> Governs the separate process for identifying indigent households requiring financial assistance. Paying the KSh {STATUTORY_CITATIONS.monthlyFloorKsh} floor does not determine indigence.
+              </li>
+              <li>
+                <strong>{STATUTORY_CITATIONS.meansTesting}:</strong> Governs means-testing instruments, scoring criteria, and administrative verification parameters.
               </li>
             </ul>
           </div>

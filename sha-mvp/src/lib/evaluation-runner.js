@@ -48,7 +48,7 @@ export function runEvaluation({
   subgroupField = null,
   minSubgroupSize = 5
 } = {}) {
-  const runId = `eval-run-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
+  const runId = `eval-run-${globalThis.crypto?.randomUUID?.() || Date.now()}`;
   const timestamp = new Date().toISOString();
 
   // 1. Resolve and validate Model

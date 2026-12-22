@@ -264,7 +264,7 @@ export default function OfficerReviewTab({
       <div style={{ padding: "12px 16px", background: "#FEF2F2", border: "1px solid #FECACA", borderRadius: 8, display: "flex", gap: 12, alignItems: "center" }}>
         <ShieldAlert size={20} color="#DC2626" style={{ flexShrink: 0 }} />
         <div style={{ fontSize: 13, color: "#991B1B", lineHeight: 1.5 }}>
-          <strong>PROTOTYPE DEMONSTRATION ONLY:</strong> This workspace is not connected to SHA staff systems. No official case is created, updated, approved, or closed here.
+          <strong>PROTOTYPE DEMONSTRATION ONLY (IN-MEMORY SESSION):</strong> This workspace is not connected to SHA staff systems. All challenge queues, annotations, and simulated officer recommendations exist in local browser memory only (reset on page refresh) and do NOT represent official SHA decisions or case approvals.
         </div>
       </div>
 

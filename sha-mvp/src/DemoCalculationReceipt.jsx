@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import "./presentation/assessment-statement.css";
 import { buildReceiptViewModel } from "./presentation/receipt-view-model.js";
 import { recalculateCorrectedSource } from "./presentation/recalculate-correction.js";
+import { STATUTORY_CITATIONS } from "./lib/statutory-citations.js";
 import { Copy, Check, FileText } from "lucide-react";
 
 function money(val) {
@@ -125,7 +126,9 @@ export default function DemoCalculationReceipt({ results, adminParams = {}, S = 
     const classification = receipt.household.classification || "Standard Assessment Tier";
 
     const monthlyContrib = money(receipt.contribution.finalMonthlyEquivalent);
-    const annualContrib = money(receipt.contribution.illustrativeAnnualEquivalent);
+    const authAnnual = receipt.contribution.authoritativeAnnualContribution ?? receipt.contribution.illustrativeAnnualEquivalent;
+    const annualContrib = money(authAnnual);
+    const isMonthlyRounded = receipt.contribution.isMonthlyEquivalentRounded === true;
 
     const grossAnnual = money(receipt.totals.totalGrossAnnualKsh);
     const grossMonthly = money(receipt.totals.totalGrossMonthlyKsh);
@@ -157,7 +160,7 @@ Member Profile:    ${profile.padEnd(42)} County: ${county}
 Household Size:    ${hhSize.padEnd(42)} Classification: ${classification}
 ${dividerSingle}
 EVALUATED MONTHLY CONTRIBUTION:  KSh ${monthlyContrib} / month  (KSh ${annualContrib} / year)
-Statutory Basis: Regulation 17(1) & (2) of Legal Notice No. 49 of 2024 (2.75% of Evaluated AGI)
+Statutory Basis: ${STATUTORY_CITATIONS.nonSalariedContribution} of ${STATUTORY_CITATIONS.legalNotice} (${STATUTORY_CITATIONS.annualRatePct} of Evaluated AGI)
 ${dividerDouble}
 
 1. DECLARED HOUSEHOLD NET EARNED INCOME BASE
@@ -189,7 +192,7 @@ ${dividerSingle}
   ----------------------------------------------------
   FINAL ADJUSTED GROSS INCOME (AGI):       KSh ${agi}
   
-  Statutory Rate (Regulation 17(1)):       2.75%
+  Statutory Rate (${STATUTORY_CITATIONS.nonSalariedRate}):       2.75%
   Evaluated Annual Premium:                KSh ${annualPrem}
   ----------------------------------------------------
   EVALUATED MONTHLY CONTRIBUTION:          KSh ${monthlyContrib} / month
@@ -212,8 +215,8 @@ Payment Frequency:    ${payFreq}
 Status:               UNVERIFIED_DEMO_RECORD (Client-side simulation)
 ${dividerDouble}
 PROTOTYPE LEGAL NOTICE: Illustrative output produced solely for technical demonstration under
-Regulation 17(1) & (2) of LN 49/2024 (formerly cited as Regulation 18(1) & (2)). Does not constitute an official SHA demand note or tax invoice.
-Applying the KSh 300 floor does not constitute an indigent subsidy determination under Regulation 18.`;
+${STATUTORY_CITATIONS.nonSalariedContribution} of ${STATUTORY_CITATIONS.legalNotice}. Does not constitute an official SHA demand note or tax invoice.
+Applying the KSh ${STATUTORY_CITATIONS.monthlyFloorKsh} floor does not constitute an indigent subsidy determination under ${STATUTORY_CITATIONS.financialAssistance}.`;
   };
 
   const copyTextStatement = () => {
@@ -325,25 +328,27 @@ Applying the KSh 300 floor does not constitute an indigent subsidy determination
       <div className="statement-summary-bar">
         <div className="statement-summary-main">
           <div className="statement-summary-label">
-            EVALUATED MONTHLY CONTRIBUTION
+            AUTHORITATIVE ANNUAL CONTRIBUTION {receipt.contribution.isMonthlyEquivalentRounded ? "& APPROX. MONTHLY EQUIVALENT" : ""}
           </div>
           <div className="statement-summary-figure">
             <span className="statement-summary-monthly">
-              KSh {money(receipt.contribution.finalMonthlyEquivalent)} / month
+              KSh {money(receipt.contribution.authoritativeAnnualContribution ?? receipt.contribution.illustrativeAnnualEquivalent)} / year
             </span>
             <span className="statement-summary-annual">
-              (KSh {money(receipt.contribution.illustrativeAnnualEquivalent)} / year)
+              ({receipt.contribution.isMonthlyEquivalentRounded
+                ? `≈ KSh ${money(receipt.contribution.finalMonthlyEquivalent)}/mo · exact KSh ${Number(receipt.contribution.exactMonthlyEquivalent).toFixed(2)}/mo`
+                : `KSh ${money(receipt.contribution.finalMonthlyEquivalent)} / month`})
             </span>
           </div>
           <div className="statement-summary-note">
-            Statutory Basis: Regulation 17(1) & (2) of Legal Notice No. 49 of 2024 (2.75% of Evaluated AGI; formerly cited as Regulation 18(1) & (2)).
+            Statutory Basis: {STATUTORY_CITATIONS.nonSalariedContribution} of {STATUTORY_CITATIONS.legalNotice} ({STATUTORY_CITATIONS.annualRatePct} of Evaluated AGI). {receipt.contribution.roundingNote || ""}
           </div>
         </div>
 
         <div>
           {receipt.contribution.minimumContributionFloorApplied ? (
             <span className="statement-summary-badge" style={{ background: "#fef3c7", color: "#92400e", borderColor: "#fde68a" }}>
-              Regulation 17(2) Minimum Floor Applied (KSh 300)
+              {STATUTORY_CITATIONS.nonSalariedFloor} Minimum Floor Applied (KSh {STATUTORY_CITATIONS.monthlyFloorKsh})
             </span>
           ) : (
             <span className="statement-summary-badge">
@@ -442,7 +447,7 @@ Applying the KSh 300 floor does not constitute an indigent subsidy determination
 
             {receipt.otherLines.length > 0 && (
               <div className="statement-note-box" style={{ background: "#fffbeb", borderColor: "#fde68a", color: "#92400e", marginTop: 8 }}>
-                <strong>Excluded Financial Flows ({receipt.otherLines.length} recorded):</strong> Transfers, loans, reimbursements, and chama group funds are <strong>strictly excluded</strong> from the earned-income base.
+                <strong>Separately Classified Financial Flows ({receipt.otherLines.length} recorded):</strong> Custodial chama balances held for others, internal transfers, loans, and savings principal withdrawals are excluded from earned income; remittances, social assistance, investment returns, and ambiguous/unverified receipts require explicit SHA policy or manual classification review rather than automatic treatment.
               </div>
             )}
           </section>
@@ -454,7 +459,7 @@ Applying the KSh 300 floor does not constitute an indigent subsidy determination
             <div className="statement-section-heading">
               <span>2. HOUSEHOLD LIVING ADJUSTMENTS & ALLOWANCES</span>
               <span className="statement-section-heading-note">
-                Experimental prototype assumptions · Not statutory Regulation 17 deductions
+                Experimental prototype assumptions · Not statutory {STATUTORY_CITATIONS.nonSalaried} deductions
               </span>
             </div>
 
@@ -582,28 +587,32 @@ Applying the KSh 300 floor does not constitute an indigent subsidy determination
                     <td>Evaluated AGI under Regulation 21</td>
                   </tr>
                   <tr>
-                    <td>Statutory Rate (Regulation 17(1)):</td>
+                    <td>Statutory Rate ({STATUTORY_CITATIONS.nonSalariedRate}):</td>
                     <td className="num-col" style={{ fontWeight: 600 }}>
-                      2.75%
+                      {STATUTORY_CITATIONS.annualRatePct}
                     </td>
                     <td>Non-salaried statutory rate</td>
                   </tr>
                   <tr>
-                    <td>Evaluated Annual Premium:</td>
-                    <td className="num-col">
-                      KSh {money(receipt.contribution.annualContributionAtRate)}
+                    <td>Authoritative Annual Contribution:</td>
+                    <td className="num-col" style={{ fontWeight: 700 }}>
+                      KSh {money(receipt.contribution.authoritativeAnnualContribution ?? receipt.contribution.illustrativeAnnualEquivalent)}
                     </td>
-                    <td>AGI × 2.75%</td>
+                    <td>{receipt.contribution.minimumContributionFloorApplied ? `${STATUTORY_CITATIONS.nonSalariedFloor} annual floor equiv.` : "AGI × 2.75% (authoritative)"}</td>
                   </tr>
                   <tr className="row-highlight-final">
                     <td>
-                      EVALUATED MONTHLY CONTRIBUTION:
+                      {receipt.contribution.isMonthlyEquivalentRounded
+                        ? "APPROXIMATE MONTHLY EQUIVALENT (ROUNDED):"
+                        : "EVALUATED MONTHLY CONTRIBUTION:"}
                     </td>
                     <td className="num-col" style={{ fontSize: 15 }}>
-                      KSh {money(receipt.contribution.finalMonthlyEquivalent)} / month
+                      {receipt.contribution.isMonthlyEquivalentRounded ? "~" : ""}KSh {money(receipt.contribution.finalMonthlyEquivalent)} / month
                     </td>
                     <td>
-                      (KSh {money(receipt.contribution.illustrativeAnnualEquivalent)} / year)
+                      {receipt.contribution.isMonthlyEquivalentRounded
+                        ? `(exact: KSh ${Number(receipt.contribution.exactMonthlyEquivalent).toFixed(2)}/mo · do not multiply ~KSh ${money(receipt.contribution.finalMonthlyEquivalent)} × 12)`
+                        : `(KSh ${money(receipt.contribution.authoritativeAnnualContribution ?? receipt.contribution.illustrativeAnnualEquivalent)} / year)`}
                     </td>
                   </tr>
                 </tbody>
@@ -1022,7 +1031,7 @@ Applying the KSh 300 floor does not constitute an indigent subsidy determination
                     <td>8</td>
                     <td><strong>Contribution Arithmetic Check</strong></td>
                     <td>Reconciled exact (Diff = 0 · KSh {money(receipt.contribution.finalMonthlyEquivalent)}/mo)</td>
-                    <td>Review calculation steps, 2.75% formula, and Regulation 17(2) floor</td>
+                    <td>Review calculation steps, {STATUTORY_CITATIONS.annualRatePct} formula, and {STATUTORY_CITATIONS.nonSalariedFloor} floor</td>
                     <td style={{ textAlign: "center" }}>
                       <button
                         type="button"
@@ -1042,8 +1051,8 @@ Applying the KSh 300 floor does not constitute an indigent subsidy determination
                             1. Annual Net Earned Base: KSh {money(receipt.reconciliation.annualNetEarnedBase)}<br />
                             2. Cost of Living Allowance: − KSh {money(receipt.colAdjustment.amount)} = KSh {money(receipt.reconciliation.remainingBaseAfterCol)}<br />
                             3. Dependency Allowance: − KSh {money(receipt.depAdjustment.amount)} = KSh {money(receipt.reconciliation.adjustedGrossIncomeKsh)}<br />
-                            4. Statutory Rate (Reg. 17(1)): × 2.75% = KSh {money(receipt.contribution.annualContributionAtRate)} / 12 = KSh {money(receipt.contribution.monthlyEquivalentBeforeFloor)}/mo<br />
-                            5. Statutory Floor (Reg. 17(2)): {receipt.contribution.minimumContributionFloorApplied ? "< KSh 300 → applied KSh 300 floor" : "≥ KSh 300 → standard rate applied"}<br />
+                            4. Statutory Rate ({STATUTORY_CITATIONS.nonSalariedRate}): × 2.75% = KSh {money(receipt.contribution.annualContributionAtRate)} / 12 = KSh {money(receipt.contribution.monthlyEquivalentBeforeFloor)}/mo<br />
+                            5. Statutory Floor ({STATUTORY_CITATIONS.nonSalariedFloor}): {receipt.contribution.minimumContributionFloorApplied ? "< KSh 300 → applied KSh 300 floor" : "≥ KSh 300 → standard rate applied"}<br />
                             6. Final Evaluated Monthly: KSh {money(receipt.contribution.finalMonthlyEquivalent)}/mo
                           </div>
                         </div>
@@ -1108,7 +1117,7 @@ Applying the KSh 300 floor does not constitute an indigent subsidy determination
           FOOTER (Official Regulatory Citations & Research Prototype Notice)
          ───────────────────────────────────────────────────────────────────────────── */}
       <footer className="statement-footer">
-        <strong>PROTOTYPE LEGAL NOTICE:</strong> Illustrative output produced solely for technical demonstration under Regulation 17(1) & (2) of Legal Notice No. 49 of 2024 (formerly cited as Regulation 18(1) & (2)). Does not constitute an official SHA demand note or tax invoice. Applying the KSh 300 floor does not constitute an indigent subsidy determination under Regulation 18 (formerly cited as Regulation 19).
+        <strong>PROTOTYPE LEGAL NOTICE:</strong> Illustrative output produced solely for technical demonstration under {STATUTORY_CITATIONS.nonSalariedContribution} of {STATUTORY_CITATIONS.legalNotice}. Does not constitute an official SHA demand note or tax invoice. Applying the KSh {STATUTORY_CITATIONS.monthlyFloorKsh} floor does not constitute an indigent subsidy determination under {STATUTORY_CITATIONS.financialAssistance}.
       </footer>
     </div>
   );

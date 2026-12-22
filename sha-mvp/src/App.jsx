@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from "react";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell, ReferenceLine } from "recharts";
 import { 
   Radio, Tv, Refrigerator, Laptop, Smartphone, Phone, 
-  Bike, Car, ShieldCheck, Info, CheckCircle2, AlertTriangle, Fingerprint, ChevronDown, Settings
+  Bike, Car, ShieldCheck, Info, CheckCircle2, AlertTriangle, FileText, ChevronDown, Settings
 } from "lucide-react";
 import { calculateCurrentModel, calculateCurrentModelContribution, calculateFraudRisk, analyzeSector, calculateFairnessMetrics, calculateModelOutputDifference, calculateIllustrativeRevenueScenario, PRESETS, createAuditRecord, generateRevenueStressTest, testCurrentModelDisparityByCounty, generateFraudStatistics, generateSyntheticPopulation, calculatePopulationErrorRates, validateAssessmentInputs } from "./lib/AlgorithmSimulation.js";
 import { calculateProposedModelVersions } from "./lib/model-versioning.js";
@@ -25,6 +25,7 @@ import {
 } from "./lib/review-workflow.js";
 import {
   calculateHouseholdIncome,
+  createPreviousCompletedTwelveMonthPeriod,
   createZeroEarnedIncomeAssessment,
   INCOME_SOURCE_RULES,
   OPERATING_EXPENSE_CATEGORIES,
@@ -97,24 +98,24 @@ const S = {
   border: "#E2E8F0", 
   borderUp: "#CBD5E1",
   text: "#0F172A", 
-  muted: "#64748B", 
+  muted: "#475569", 
   faint: "#F1F5F9",
-  sage: "#059669", // Success/Proposed
-  terra: "#DC2626", // Danger/Lasso
-  amber: "#D97706",
+  sage: "#047857", // Success/Proposed (WCAG AA compliant on #FFFFFF and #ECFDF5)
+  terra: "#B91C1C", // Danger/Baseline (WCAG AA compliant on #FFFFFF and #FEF2F2)
+  amber: "#B45309", // WCAG AA compliant both on #FFFBEB and with #FFFFFF text
   sageD: "#ECFDF5", 
   terraD: "#FEF2F2", 
   amberD: "#FFFBEB",
   sageBd: "#A7F3D0", 
   terraBd: "#FECACA", 
   amberBd: "#FDE68A",
-  blue: "#0284C7",
+  blue: "#0369A1",
   blueD: "#F0F9FF",
   blueBd: "#BAE6FD"
 };
 
 function Label({children}) {
-  return <div style={{fontSize:11,fontWeight:600,letterSpacing:"0.5px",textTransform:"uppercase",color:S.muted,marginBottom:6}}>{children}</div>;
+  return <div style={{fontSize:12,fontWeight:600,letterSpacing:"0.4px",textTransform:"uppercase",color:S.muted,marginBottom:6}}>{children}</div>;
 }
 
 function FieldSelect({label,value,onChange,options}) {
@@ -173,11 +174,11 @@ function FieldNumber({label,value,onChange,min=0,max,step=1,note,allowNull=false
         style={{width:"100%",background:S.surface,border:`1px solid ${borderColor}`,borderRadius:6,color:S.text,padding:"10px 14px",fontSize:13,fontWeight:500,fontFamily:"inherit",outline:"none",boxShadow:"0 1px 2px rgba(0,0,0,0.02)",transition:"border-color 0.2s, box-shadow 0.2s"}}
         onFocus={e=>{e.target.style.borderColor=error?S.terra:S.blue;e.target.style.boxShadow=`0 0 0 3px ${error?S.terraD:S.blueD}`;}}
         onBlur={handleBlur} />
-      {error && <div style={{fontSize:11,color:S.terra,marginTop:5,display:"flex",alignItems:"flex-start",gap:4,fontWeight:600}}>
-        <AlertTriangle size={12} style={{marginTop:2,flexShrink:0}}/> <span>{error}</span>
+      {error && <div style={{fontSize:12,color:S.terra,marginTop:5,display:"flex",alignItems:"flex-start",gap:4,fontWeight:600}}>
+        <AlertTriangle size={13} style={{marginTop:2,flexShrink:0}}/> <span>{error}</span>
       </div>}
-      {note&&!error&&<div style={{fontSize:11,color:S.terra,marginTop:5,display:"flex",alignItems:"flex-start",gap:4}}>
-        <AlertTriangle size={12} style={{marginTop:2,flexShrink:0}}/> <span>{note}</span>
+      {note&&!error&&<div style={{fontSize:12,color:S.muted,marginTop:5,lineHeight:1.4}}>
+        <span>{note}</span>
       </div>}
     </div>
   );
@@ -280,12 +281,12 @@ function Toggle({label,value,onChange,hideSpacer,tip}) {
   return (
     <div>
       {!hideSpacer && <Label>&nbsp;</Label>}
-      <div role="switch" aria-checked={value} aria-label={label} style={{display:"flex",justifyContent:"space-between",alignItems:"center",background:S.surface,padding:"9px 14px",borderRadius:6,border:`1px solid ${value?S.text:S.borderUp}`,boxShadow:value?`0 0 0 3px ${S.borderUp}`:"0 1px 2px rgba(0,0,0,0.02)",transition:"all 0.2s"}}>
+      <div role="group" aria-label={label} style={{display:"flex",justifyContent:"space-between",alignItems:"center",background:S.surface,padding:"9px 14px",borderRadius:6,border:`1px solid ${value?S.text:S.borderUp}`,boxShadow:value?`0 0 0 3px ${S.borderUp}`:"0 1px 2px rgba(0,0,0,0.02)",transition:"all 0.2s"}}>
         <div style={{fontSize:13,fontWeight:500,color:S.text,lineHeight:1.4,paddingRight:8}}>{label}{tip && <InfoTip>{tip}</InfoTip>}</div>
         <div style={{display:"flex",gap:4,background:S.faint,padding:4,borderRadius:6,border:`1px solid ${S.border}`}}>
           {["Yes","No"].map(opt=>{
             const active=(opt==="Yes"&&value)||(opt==="No"&&!value);
-            return <button key={opt} onClick={()=>onChange(opt==="Yes")} style={{padding:"4px 12px",borderRadius:4,border:`1px solid ${active?S.text:"transparent"}`,background:active?S.text:"transparent",color:active?"#FFF":S.muted,fontSize:12,fontWeight:active?700:500,cursor:"pointer",fontFamily:"inherit",transition:"all .2s",boxShadow:active?"0 2px 4px rgba(15,23,42,0.3)":"none"}}>{opt}</button>;
+            return <button key={opt} type="button" aria-pressed={active} onClick={()=>onChange(opt==="Yes")} style={{padding:"4px 12px",borderRadius:4,border:`1px solid ${active?S.text:"transparent"}`,background:active?S.text:"transparent",color:active?"#FFF":S.muted,fontSize:12,fontWeight:active?700:500,cursor:"pointer",fontFamily:"inherit",transition:"all .2s",boxShadow:active?"0 2px 4px rgba(15,23,42,0.3)":"none"}}>{opt}</button>;
           })}
         </div>
       </div>
@@ -389,7 +390,7 @@ function FormPanel({d,upd,toggleAsset,step,setStep,onClassify,classifying,hasAck
         <FieldSelect label="County of residence" value={d.county} onChange={v=>upd("county",v)} options={COUNTIES.map(c=>[c,c])}/>
         <div className="grid-2">
           <FieldNumber label="Household size" value={d.householdSize} onChange={v=>upd("householdSize",Math.max(1,Math.round(v)))} min={1} max={15} note="All persons who normally live together and share meals."/>
-          <FieldNumber label="Age of household head" value={d.headAge} onChange={v=>upd("headAge",v)} min={15} max={110}/>
+          <FieldNumber label="Age of household head" value={d.headAge} onChange={v=>upd("headAge",v)} min={15} max={110} note="Age in completed years (15–110)."/>
         </div>
         <div className="grid-2">
           <FieldSelect label="Gender of household head" value={d.headGender} onChange={v=>upd("headGender",v)} options={[["MALE","Male"],["FEMALE","Female"]]}/>
@@ -633,6 +634,8 @@ function FormPanel({d,upd,toggleAsset,step,setStep,onClassify,classifying,hasAck
                     id: `src-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
                     sourceType: earnedEntries.length === 0 ? "SELF_EMPLOYMENT" : "CASUAL_LABOUR",
                     monthsObserved: 12,
+                    observationStartDate: (d.commonAssessmentPeriod || DEFAULT_COMMON_ASSESSMENT_PERIOD).startDate,
+                    observationEndDate: (d.commonAssessmentPeriod || DEFAULT_COMMON_ASSESSMENT_PERIOD).endDate,
                     amountReceivedKsh: 0,
                     directCostsKsh: 0,
                     includedInSourceId: null,
@@ -1120,6 +1123,8 @@ function FormPanel({d,upd,toggleAsset,step,setStep,onClassify,classifying,hasAck
                 id: `src-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
                 sourceType: "REMITTANCES",
                 monthsObserved: 12,
+                observationStartDate: (d.commonAssessmentPeriod || DEFAULT_COMMON_ASSESSMENT_PERIOD).startDate,
+                observationEndDate: (d.commonAssessmentPeriod || DEFAULT_COMMON_ASSESSMENT_PERIOD).endDate,
                 amountReceivedKsh: 0,
                 directCostsKsh: 0,
                 includedInSourceId: null,
@@ -1141,9 +1146,10 @@ function FormPanel({d,upd,toggleAsset,step,setStep,onClassify,classifying,hasAck
               const months = Number(src.monthsObserved || 12);
               const monthlyAvg = months > 0 ? Math.round(received / months) : 0;
               const bucketConfig = {
-                POLICY_REVIEW: { bg: "#FEF3C7", text: "#92400E", label: "Policy Review (Transfers/Support)" },
+                POLICY_REVIEW: { bg: "#FEF3C7", text: "#92400E", label: "Policy Review (Transfers/Returns)" },
                 NON_EARNED_FLOW: { bg: "#F1F5F9", text: "#475569", label: "Non-Earned Financial Flow" },
-                FIDUCIARY_FLOW: { bg: "#EEF2FF", text: "#3730A3", label: "Fiduciary / Group Funds" }
+                FIDUCIARY_FLOW: { bg: "#EEF2FF", text: "#3730A3", label: "Custodial / Group Funds" },
+                PENDING_CLASSIFICATION: { bg: "#FEE2E2", text: "#991B1B", label: "Pending Classification Review" }
               }[rule.bucket] || { bg: "#F1F5F9", text: "#475569", label: rule.bucket };
 
               return (
@@ -1244,8 +1250,8 @@ function FormPanel({d,upd,toggleAsset,step,setStep,onClassify,classifying,hasAck
                           }
                         }}
                         options={[
-                          ["", "Unspecified / General reimbursement (requires review if business expenses exist)"],
-                          ["PERSONAL", "Personal / Medical reimbursement (unrelated to business expenses)"],
+                          ["", "Unspecified / General reimbursement (requires classification & expense reconciliation)"],
+                          ["PERSONAL", "Declared Personal / Medical reimbursement (claim only — awaits review decision)"],
                           ...allSources.filter(s => {
                             const r = INCOME_SOURCE_RULES[s.sourceType];
                             return r?.bucket === "EARNED";
@@ -1256,7 +1262,7 @@ function FormPanel({d,upd,toggleAsset,step,setStep,onClassify,classifying,hasAck
                         ]}
                       />
                       <div style={{fontSize:11,color:S.muted,marginTop:4}}>
-                        Linking to a business source with operating expenses requires reconciliation to confirm no expenses were double-recovered. Unrelated personal reimbursements do not block business expenses.
+                        Selecting personal reimbursement or linking a business source records your declaration only. No reimbursement is excluded without an independent reviewer decision and reconciliation against deducted business expenses.
                       </div>
                     </div>
                   )}
@@ -1329,11 +1335,10 @@ function FormPanel({d,upd,toggleAsset,step,setStep,onClassify,classifying,hasAck
 
                   {/* Guidance Note based on category */}
                   <div style={{marginTop:10,padding:"8px 12px",background:S.faint,borderRadius:6,fontSize:11,color:S.muted,lineHeight:1.4}}>
-                    {src.sourceType === "REMITTANCES" && "Remittances: Support from relatives living in Kenya or abroad. Recorded for policy review regarding household support."}
-                    {src.sourceType === "SOCIAL_ASSISTANCE" && "Social Assistance: Government cash transfers (Inua Jamii, food aid). Flagged for SHA policy determination on statutory subsidy eligibility."}
-                    {src.sourceType === "LOAN_PROCEEDS" && "Loan Proceeds: Borrowed capital (bank loans, Fuliza, digital credit). Debt creates an obligation to repay and is not disposable income."}
-                    {src.sourceType === "REIMBURSEMENT" && "Reimbursements: Expense offsets. Note: ensure reimbursed costs were not already deducted from business earnings."}
-                    {src.sourceType === "GROUP_FUNDS" && "Chama / Group Funds: Table banking and merry-go-round savings held in fiduciary trust are not personal household income."}
+                    {rule.treatmentDescription || rule.description}
+                    <div style={{marginTop:4,fontStyle:"italic"}}>
+                      Boundary: M-Pesa or bank transaction text alone does not establish economic nature.
+                    </div>
                   </div>
 
                   <div style={{marginTop:10,paddingTop:8,borderTop:`1px solid ${S.border}`,display:"flex",justifyContent:"space-between",alignItems:"center",fontSize:12}}>
@@ -1414,10 +1419,11 @@ function FormPanel({d,upd,toggleAsset,step,setStep,onClassify,classifying,hasAck
       {step===3&&(()=>{
         const effectiveSources = resolveEffectiveIncomeSources(d.incomeSources || [], d.hasNoEarnedIncome);
         const hasStructuredSources = Array.isArray(effectiveSources) && effectiveSources.length > 0;
+        const activePeriod = d.commonAssessmentPeriod || DEFAULT_COMMON_ASSESSMENT_PERIOD;
         const liveIncomeSnapshot = hasStructuredSources
-          ? calculateHouseholdIncome(effectiveSources, DEFAULT_COMMON_ASSESSMENT_PERIOD)
+          ? calculateHouseholdIncome(effectiveSources, activePeriod)
           : (d.hasNoEarnedIncome
-              ? createZeroEarnedIncomeAssessment(DEFAULT_COMMON_ASSESSMENT_PERIOD)
+              ? createZeroEarnedIncomeAssessment(activePeriod)
               : {
                   isValid: true,
                   calculationStatus: "CALCULATED_STANDARD",
@@ -1533,11 +1539,13 @@ function FormPanel({d,upd,toggleAsset,step,setStep,onClassify,classifying,hasAck
                     <div key={idx} style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"8px 10px",background:S.surfaceUp,borderRadius:6,fontSize:12,flexWrap:"wrap",gap:6}}>
                       <div>
                         <strong>{line.label}</strong>
-                        {line.isDuplicate && <span style={{marginLeft:6,fontSize:10,color:S.amber,fontWeight:700}}>(Duplicate excluded)</span>}
-                        {line.isPartialDuplicate && <span style={{marginLeft:6,fontSize:10,color:S.blue,fontWeight:700}}>(Partial duplicate deducted)</span>}
+                        {(line.isDeclaredDuplicate || line.isDuplicate || line.isPartialDuplicate) && (
+                          <span style={{marginLeft:6,fontSize:10,color:S.amber,fontWeight:700}}>
+                            (Declared overlap — pending human review)
+                          </span>
+                        )}
                         <div style={{fontSize:11,color:S.muted}}>
                           Gross: KSh {line.totalReceivedKsh.toLocaleString()}
-                          {line.countedReceivedKsh !== undefined && line.countedReceivedKsh !== line.totalReceivedKsh && ` (Counted: KSh ${line.countedReceivedKsh.toLocaleString()})`}
                           {` · Costs: KSh ${line.totalReportedCostsKsh.toLocaleString()} (${line.observationMonths} mo)`}
                         </div>
                         {line.costOfGoodsSoldKsh !== null && (
@@ -1545,15 +1553,15 @@ function FormPanel({d,upd,toggleAsset,step,setStep,onClassify,classifying,hasAck
                             COGS: KSh {line.costOfGoodsSoldKsh.toLocaleString()} (Opening {line.openingStockKsh || 0} + Purchases {line.stockPurchasesKsh || 0} - Closing {line.closingStockKsh || 0})
                           </div>
                         )}
-                        {line.overlapAmountKsh !== null && line.overlapAmountKsh > 0 && (
+                        {(line.claimedOverlapAmountKsh ?? line.overlapAmountKsh ?? 0) > 0 && (
                           <div style={{fontSize:11,color:"#B45309"}}>
-                            Overlap deducted: KSh {line.overlapAmountKsh.toLocaleString()} (Net counted: KSh {line.countedReceivedKsh.toLocaleString()})
+                            Claimed overlap: KSh {(line.claimedOverlapAmountKsh ?? line.overlapAmountKsh).toLocaleString()} (Applied: KSh 0 — human reconciliation required)
                           </div>
                         )}
                       </div>
                       <div style={{textAlign:"right"}}>
-                        <div style={{fontWeight:700,color:line.isDuplicate?S.muted:S.text}}>
-                          {line.isDuplicate ? "Excluded from earned total" : `KSh ${line.averageMonthlyNetKsh.toLocaleString()}/mo`}
+                        <div style={{fontWeight:700,color:line.isDeclaredDuplicate?S.amber:S.text}}>
+                          {`KSh ${line.averageMonthlyNetKsh.toLocaleString()}/mo${line.isDeclaredDuplicate ? " (unverified review only)" : ""}`}
                         </div>
                         <div style={{fontSize:10,color:line.periodStatus==="FULL_ANNUAL"?S.sage:S.amber}}>
                           {line.periodStatus}
@@ -1628,11 +1636,13 @@ function FormPanel({d,upd,toggleAsset,step,setStep,onClassify,classifying,hasAck
                   {(liveIncomeSnapshot?.duplicateRelationships || []).map((dup, idx)=>(
                     <div key={`dup-${idx}`} style={{display:"flex",alignItems:"center",gap:6,fontSize:11,color:"#92400E"}}>
                       <Info size={13} style={{flexShrink:0}}/>
-                      <span><strong>[DUPLICATE_TRACKED]</strong> {dup.duplicateSourceLabel} (ID: {dup.duplicateSourceId}) is linked to {dup.parentSourceLabel} (ID: {dup.parentSourceId}); excluded from earned income to prevent double-counting.</span>
+                      <span>
+                        <strong>[PENDING_HUMAN_REVIEW]</strong> {dup.duplicateSourceLabel} (ID: {dup.duplicateSourceId}) claims KSh {(dup.claimedOverlapAmountKsh ?? dup.overlapAmountKsh ?? 0).toLocaleString()} overlap with {dup.parentSourceLabel || "another source"} (ID: {dup.parentSourceId || "unspecified"}). Applied deduction: KSh {dup.appliedOverlapAmountKsh ?? 0} pending human reconciliation.
+                      </span>
                     </div>
                   ))}
                   {(liveIncomeSnapshot?.reviewFlags || []).map((flag, idx)=>(
-                    <div key={`flag-${idx}`} style={{display:"flex",alignItems:"center",gap:6,fontSize:11,color:flag.code==="DUPLICATE_SOURCE_NOT_COUNTED"?S.muted:flag.code==="TRANSFER_TREATMENT_REQUIRES_POLICY"?"#B45309":"#B91C1C"}}>
+                    <div key={`flag-${idx}`} style={{display:"flex",alignItems:"center",gap:6,fontSize:11,color:flag.code==="TRANSFER_TREATMENT_REQUIRES_POLICY"?"#B45309":"#B91C1C"}}>
                       <AlertTriangle size={13} style={{flexShrink:0}}/>
                       <span><strong>[{flag.code}]</strong> {flag.message}</span>
                     </div>
@@ -2583,7 +2593,8 @@ export default function SHADemo() {
     applyPresentationScenarioSeed(DEFAULT_SCENARIO, {
       ...DEFAULTS,
       ...(SCENARIOS[DEFAULT_SCENARIO]?.d || {}),
-      activeScenario: DEFAULT_SCENARIO
+      activeScenario: DEFAULT_SCENARIO,
+      commonAssessmentPeriod: createPreviousCompletedTwelveMonthPeriod()
     })
   );
   const [step,setStep]=useState(0);
@@ -2650,7 +2661,12 @@ export default function SHADemo() {
 
   const loadScenario=(name)=>{
     setActiveScenario(name);
-    const base = { ...DEFAULTS, ...SCENARIOS[name].d, activeScenario: name };
+    const base = {
+      ...DEFAULTS,
+      ...SCENARIOS[name].d,
+      activeScenario: name,
+      commonAssessmentPeriod: createPreviousCompletedTwelveMonthPeriod()
+    };
     setInputs(applyPresentationScenarioSeed(name, base));
     setHasAcknowledgedDemo(true);
     setFormError(null);
@@ -2661,7 +2677,11 @@ export default function SHADemo() {
 
   const selectCustomScenario = () => {
     setActiveScenario("Custom");
-    setInputs({ ...DEFAULTS, activeScenario: "Custom" });
+    setInputs({
+      ...DEFAULTS,
+      activeScenario: "Custom",
+      commonAssessmentPeriod: createPreviousCompletedTwelveMonthPeriod()
+    });
     setResults(null);
     setStep(0);
     setFormError(null);
@@ -2771,7 +2791,11 @@ export default function SHADemo() {
   };
 
   const classify=(onComplete)=>{
-    let assessmentInputs = { ...inputs };
+    const frozenPeriod = inputs.commonAssessmentPeriod || createPreviousCompletedTwelveMonthPeriod();
+    let assessmentInputs = {
+      ...inputs,
+      commonAssessmentPeriod: frozenPeriod
+    };
     let incomeAssessment = null;
 
     if (inputs.hasNoEarnedIncome) {
@@ -2787,7 +2811,7 @@ export default function SHADemo() {
     ) {
       incomeAssessment = calculateHouseholdIncome(
         effectiveSources,
-        DEFAULT_COMMON_ASSESSMENT_PERIOD
+        frozenPeriod
       );
 
       if (!incomeAssessment.isValid) {
@@ -2821,7 +2845,7 @@ export default function SHADemo() {
       assessmentInputs = {
         ...assessmentInputs,
         monthlyNetEarnedIncome: 0,
-        incomeAssessmentSnapshot: createZeroEarnedIncomeAssessment(),
+        incomeAssessmentSnapshot: createZeroEarnedIncomeAssessment(frozenPeriod),
         assessmentInputMode: "ZERO_DECLARED",
       };
     } else {
@@ -2839,6 +2863,7 @@ export default function SHADemo() {
           calculationStatus: "DEMO_DIRECT_ENTRY",
           canPopulatePrototypeEarnedIncomeBase: true,
           isDemoDirectEntry: true,
+          commonAssessmentPeriod: frozenPeriod,
           monthlyEarnedNetKsh: assessmentInputs.monthlyNetEarnedIncome || 0,
           annualisedEarnedNetKsh: (assessmentInputs.monthlyNetEarnedIncome || 0) * 12,
         },
@@ -3061,11 +3086,14 @@ export default function SHADemo() {
               <ShieldCheck size={20}/>
             </div>
             <div>
-              <div style={{fontFamily:"'Inter',sans-serif",fontSize:18,fontWeight:700,color:S.text,letterSpacing:"-0.3px"}}>SHA Algorithm Reform</div>
-              <div style={{fontSize:12,color:S.muted,marginTop:2,fontWeight:500}}>Social Health Authority · Means Testing Instrument</div>
+              <div style={{fontFamily:"'Inter',sans-serif",fontSize:18,fontWeight:700,color:S.text,letterSpacing:"-0.3px"}}>Household Contribution Research Prototype</div>
+              <div style={{fontSize:12,color:S.muted,marginTop:2,fontWeight:500}}>Independent Means-Testing Exploration · Not an official SHA tool</div>
             </div>
           </div>
           <div style={{display:"flex",gap:12,alignItems:"center",flexWrap:"wrap"}}>
+            <span style={{fontSize:12,fontWeight:700,padding:"5px 10px",borderRadius:6,background:S.amberD,border:`1px solid ${S.amberBd}`,color:S.amber,whiteSpace:"nowrap"}}>
+              Synthetic research prototype · Not official SHA
+            </span>
             {/* View Mode Toggle */}
             <div style={{display:"flex",background:S.faint,padding:3,borderRadius:8,border:`1px solid ${S.border}`}}>
               <button
@@ -3259,10 +3287,10 @@ export default function SHADemo() {
                     </div>
                     <div style={{fontSize:11,color:S.muted,marginBottom:8,lineHeight:1.4}}>Maximum allowable rent deduction for Tier 2 satellite cities.</div>
                     <input type="range" min="5000" max="60000" step="1000" value={adminParams.tier2RentCap} onChange={e=>setAdminParams(p=>({...p,tier2RentCap:parseInt(e.target.value)}))} style={{width:"100%"}}/>
-                    <div style={{display:"flex",justifyContent:"space-between",fontSize:10,color:S.borderUp,marginTop:4}}><span>KSh 5K</span><span>KSh 60K</span></div>
+                    <div style={{display:"flex",justifyContent:"space-between",fontSize:12,color:S.muted,marginTop:4}}><span>KSh 5K</span><span>KSh 60K</span></div>
                   </div>
                 </div>
-                <div style={{marginTop:16,padding:10,background:S.amberD,borderRadius:6,border:`1px solid ${S.amberBd}`,fontSize:11,color:S.amber,display:"flex",gap:6,alignItems:"flex-start",lineHeight:1.4}}>
+                <div style={{marginTop:16,padding:10,background:S.amberD,borderRadius:6,border:`1px solid ${S.amberBd}`,fontSize:12,color:S.amber,display:"flex",gap:6,alignItems:"flex-start",lineHeight:1.4}}>
                   <AlertTriangle size={14} style={{flexShrink:0,marginTop:1}}/>
                   <span>Changes apply on the next calculation run.</span>
                 </div>
@@ -3276,7 +3304,7 @@ export default function SHADemo() {
             {!results&&!classifying&&(
               <div className="empty-state-wrapper">
                 <div className="empty-state-card">
-                  <Fingerprint size={48} color={S.blue} style={{marginBottom:24,opacity:0.8}}/>
+                  <FileText size={48} color={S.blue} style={{marginBottom:24,opacity:0.85}}/>
                   <div style={{fontFamily:"'Inter',sans-serif",fontSize:24,fontWeight:700,color:S.text,marginBottom:12}}>Awaiting Assessment Data</div>
                   <div style={{fontSize:15,color:S.muted,lineHeight:1.6}}>Select an example household or enter data manually. Complete the review stage and confirm details to generate the itemised calculation receipt.</div>
                 </div>

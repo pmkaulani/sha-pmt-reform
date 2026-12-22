@@ -1,6 +1,6 @@
 /**
  * PresentationV3.jsx
- * 11-Slide Interactive Research Presentation Deck + Appendix A1
+ * 12-Slide Interactive Research Presentation Deck + Appendices A1 & A2
  * Layered directly over shared App state and the live calculation engine.
  */
 import React, { useMemo, useState, useEffect, useRef } from "react";
@@ -21,6 +21,11 @@ import {
   getIncomeSourceUiRules
 } from "../lib/assessment-flow.js";
 import { validateAssessmentInputs } from "../lib/AlgorithmSimulation.js";
+import {
+  createDeclarationVerificationRecord,
+  checkDeclarationVerificationStatus,
+  DECLARATION_VERIFICATION_DISCLAIMER
+} from "../lib/declaration-verification.js";
 import { buildReceiptViewModel } from "./receipt-view-model.js";
 import { recalculateCorrectedSource } from "./recalculate-correction.js";
 import {
@@ -150,6 +155,21 @@ export default function PresentationV3({
   const [copiedStatement, setCopiedStatement] = useState(false);
   const [showFullStatement, setShowFullStatement] = useState(false);
   const [showAssetsEditor, setShowAssetsEditor] = useState(false);
+  const [verifiedDeclarationRecord, setVerifiedDeclarationRecord] = useState(null);
+  const assetsDialogRef = useRef(null);
+  const fullStatementDialogRef = useRef(null);
+
+  useEffect(() => {
+    if (showAssetsEditor) {
+      assetsDialogRef.current?.focus?.();
+    }
+  }, [showAssetsEditor]);
+
+  useEffect(() => {
+    if (showFullStatement) {
+      fullStatementDialogRef.current?.focus?.();
+    }
+  }, [showFullStatement]);
 
   // Presenter overlay state
   const [showDeckNotes, setShowDeckNotes] = useState(false);
@@ -227,14 +247,25 @@ export default function PresentationV3({
   );
 
   const hasStructuredSources = effectiveSources.length > 0;
+  const assessmentPeriod = inputs.commonAssessmentPeriod || DEFAULT_COMMON_ASSESSMENT_PERIOD;
+
+  const verificationStatus = useMemo(
+    () =>
+      checkDeclarationVerificationStatus(verifiedDeclarationRecord, {
+        inputs,
+        commonAssessmentPeriod: assessmentPeriod,
+        adminParams
+      }),
+    [verifiedDeclarationRecord, inputs, assessmentPeriod, adminParams]
+  );
 
   // Live household income ledger preview (calculation engine runs only after Review confirmation)
   const liveIncomeSnapshot = useMemo(() => {
     if (hasStructuredSources) {
-      return calculateHouseholdIncome(effectiveSources, DEFAULT_COMMON_ASSESSMENT_PERIOD);
+      return calculateHouseholdIncome(effectiveSources, assessmentPeriod);
     }
     if (inputs.hasNoEarnedIncome) {
-      return createZeroEarnedIncomeAssessment(DEFAULT_COMMON_ASSESSMENT_PERIOD);
+      return createZeroEarnedIncomeAssessment(assessmentPeriod);
     }
     const monthly = Number(inputs.monthlyNetEarnedIncome || 0);
     return {
@@ -262,7 +293,7 @@ export default function PresentationV3({
       assessmentInputMode: "PROFILE_ONLY_DEMO",
       calculationVersion: "household-income-ledger-v1.2"
     };
-  }, [hasStructuredSources, effectiveSources, inputs.hasNoEarnedIncome, inputs.monthlyNetEarnedIncome]);
+  }, [hasStructuredSources, effectiveSources, assessmentPeriod, inputs.hasNoEarnedIncome, inputs.monthlyNetEarnedIncome]);
 
   const inputValidation = useMemo(() => {
     const previewInputs = {
@@ -330,6 +361,7 @@ export default function PresentationV3({
   useEffect(() => {
     setShowFullStatement(false);
     setShowAssetsEditor(false);
+    setVerifiedDeclarationRecord(null);
     resetComplaintForm();
   }, [activeScenario]);
 
@@ -393,6 +425,7 @@ export default function PresentationV3({
         correctedAmountReceivedKsh: grossTrimmed === "" ? null : Number(grossTrimmed),
         correctedCostsKsh: costsModified ? Number(costsTrimmed) : null,
         explanation: correctionReason || "Corrected household declaration",
+        evidenceRef: correctionEvidenceRef,
         adminParams: results.adminParamsSnapshot || adminParams
       });
       return { error: null, output };
@@ -406,6 +439,7 @@ export default function PresentationV3({
     correctedGrossInput,
     correctedCostsInput,
     correctionReason,
+    correctionEvidenceRef,
     adminParams
   ]);
 
@@ -497,6 +531,8 @@ export default function PresentationV3({
 
     setComplaintSubmission({
       reference: `DEMO-CR-${Date.now().toString(36).toUpperCase()}`,
+      status: "LOCAL_COMPLAINT_AWAITING_REVIEW",
+      isOfficialSubmission: false,
       receiptReference: receipt?.reference || "No statement reference",
       memberName: receipt?.household?.headName || headName || "Household",
       issueLabel: issue?.label || "Other statement issue",
@@ -626,7 +662,7 @@ export default function PresentationV3({
     <div className="v3-gate-card">
       <div className="v3-slide-eyebrow">Confirmation required before computation</div>
       <h2 className="v3-slide-subtitle">
-        Confirm the household declaration on Slide 08 before viewing {screenTitle.toLowerCase()}.
+        Confirm the household declaration on Slide 09 before viewing {screenTitle.toLowerCase()}.
       </h2>
       <p className="v3-slide-copy" style={{ fontSize: 16 }}>
         Nothing is computed until the room reviews the entered household profile, living context,
@@ -635,7 +671,7 @@ export default function PresentationV3({
       </p>
       <div className="v3-slide-actions">
         <button type="button" className="v3-btn" onClick={() => navigate("review")}>
-          Go to Review declaration (08)
+          Go to Review declaration (09)
         </button>
         {!isBlockedReview && (
           <button
@@ -1367,11 +1403,23 @@ export default function PresentationV3({
                 const opening = Number(src.openingStockKsh) || 0;
                 const purchases = getStockPurchases(src);
                 const closing = Number(src.closingStockKsh) || 0;
+                const hasMissingStockBalance =
+                  showInventory &&
+                  (src.openingStockKsh === "" ||
+                    src.openingStockKsh === null ||
+                    src.openingStockKsh === undefined ||
+                    src.closingStockKsh === "" ||
+                    src.closingStockKsh === null ||
+                    src.closingStockKsh === undefined);
+                const hasInvalidClosingStock =
+                  showInventory &&
+                  !hasMissingStockBalance &&
+                  opening + purchases - closing < 0;
                 const inventoryNeedsReview =
                   showInventory &&
-                  Number(purchases) > 0 &&
-                  Boolean(matchedLine) &&
-                  matchedLine.costOfGoodsSoldKsh === null;
+                  (hasMissingStockBalance ||
+                    hasInvalidClosingStock ||
+                    (Boolean(matchedLine) && matchedLine.costOfGoodsSoldKsh === null));
                 const cogs = showInventory
                   ? inventoryNeedsReview
                     ? null
@@ -1715,9 +1763,11 @@ export default function PresentationV3({
                             <span>Cost of goods sold</span>
                             <strong>{inventoryNeedsReview ? "Pending stock review" : formatKsh(cogs)}</strong>
                             <small>
-                              {inventoryNeedsReview
-                                ? "Enter the opening and closing stock values before this cost can be confirmed."
-                                : `${formatKsh(opening)} opening stock + ${formatKsh(purchases)} stock purchases minus ${formatKsh(closing)} closing stock`}
+                              {hasInvalidClosingStock
+                                ? "Closing stock cannot exceed opening stock plus purchases."
+                                : inventoryNeedsReview
+                                  ? "Enter the opening and closing stock values before this cost can be confirmed."
+                                  : `${formatKsh(opening)} opening stock + ${formatKsh(purchases)} stock purchases minus ${formatKsh(closing)} closing stock`}
                             </small>
                           </div>
                         )}
@@ -1774,8 +1824,8 @@ export default function PresentationV3({
                         sourceType: "CASUAL_LABOUR",
                         label: "Additional earned income",
                         monthsObserved: 12,
-                        observationStartDate: DEFAULT_COMMON_ASSESSMENT_PERIOD.startDate,
-                        observationEndDate: DEFAULT_COMMON_ASSESSMENT_PERIOD.endDate,
+                        observationStartDate: assessmentPeriod.startDate,
+                        observationEndDate: assessmentPeriod.endDate,
                         amountReceivedKsh: 0,
                         directCostsKsh: 0,
                         expenses: []
@@ -1806,8 +1856,8 @@ export default function PresentationV3({
                         sourceType: "SELF_EMPLOYMENT",
                         label: "Live entered trade or enterprise",
                         monthsObserved: 12,
-                        observationStartDate: DEFAULT_COMMON_ASSESSMENT_PERIOD.startDate,
-                        observationEndDate: DEFAULT_COMMON_ASSESSMENT_PERIOD.endDate,
+                        observationStartDate: assessmentPeriod.startDate,
+                        observationEndDate: assessmentPeriod.endDate,
                         amountReceivedKsh: 0,
                         directCostsKsh: 0,
                         openingStockKsh: 0,
@@ -2067,8 +2117,8 @@ export default function PresentationV3({
                         sourceType: "GROUP_FUNDS",
                         label: "Other declared cash flow",
                         monthsObserved: 12,
-                        observationStartDate: DEFAULT_COMMON_ASSESSMENT_PERIOD.startDate,
-                        observationEndDate: DEFAULT_COMMON_ASSESSMENT_PERIOD.endDate,
+                        observationStartDate: assessmentPeriod.startDate,
+                        observationEndDate: assessmentPeriod.endDate,
                         amountReceivedKsh: 0,
                         directCostsKsh: 0,
                         expenses: []
@@ -2084,11 +2134,14 @@ export default function PresentationV3({
                     {otherMoneyEntries.map(({ src, originalIndex }, flowIndex) => {
                       const rule = INCOME_SOURCE_RULES[src.sourceType] || {};
                       const bucketExplanation =
-                        rule.bucket === "FIDUCIARY_FLOW"
+                        rule.treatmentDescription ||
+                        (rule.bucket === "FIDUCIARY_FLOW"
                           ? "Custodial funds held for other group members; not personal earned income."
                           : rule.bucket === "POLICY_REVIEW"
-                            ? "Transfer recorded separately; its treatment requires an explicit policy decision."
-                            : "Loan, reimbursement or other non-earned flow; kept outside the earned-income total.";
+                            ? "Transfer or capital return recorded separately; its treatment requires an explicit SHA policy decision."
+                            : rule.bucket === "PENDING_CLASSIFICATION"
+                              ? "Ambiguous receipt; neither auto-included nor auto-excluded — requires manual classification review."
+                              : "Loan, internal transfer, savings withdrawal, or reimbursement; kept outside the earned-income total.");
                       return (
                         <div className="v3-other-flow-item" key={src.id || originalIndex}>
                           <div className="v3-other-flow-heading">
@@ -2200,6 +2253,106 @@ export default function PresentationV3({
               <button type="button" className="v3-btn" onClick={() => navigate("income")}>
                 ← Earned income
               </button>
+              <button type="button" className="v3-btn primary" onClick={() => navigate("verification")}>
+                Declaration verification →
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* ════════════════════════════════════════════════════════════════
+            SLIDE 08 · DECLARATION VERIFICATION & CHANGE DETECTOR
+           ════════════════════════════════════════════════════════════════ */}
+        {screen === "verification" && (
+          <div className="v3-slide-body">
+            <div className="v3-slide-header">
+              <div>
+                <div className="v3-slide-eyebrow">08 / Declaration verification &amp; change detection</div>
+                <h1 className="v3-slide-title">Check declaration integrity before formal review.</h1>
+              </div>
+              <span
+                className={`v3-review-check ${
+                  verificationStatus.status === "INVALIDATED_BY_SUBSEQUENT_EDIT"
+                    ? "error"
+                    : verificationStatus.isMatch
+                      ? ""
+                      : "warn"
+                }`}
+              >
+                {verificationStatus.status === "MATCHES_CONFIRMED_DECLARATION"
+                  ? "Snapshot confirmed (local)"
+                  : verificationStatus.status === "INVALIDATED_BY_SUBSEQUENT_EDIT"
+                    ? "Edited after confirmation"
+                    : "Awaiting local confirmation"}
+              </span>
+            </div>
+
+            <div className="v3-verification-grid">
+              <div className="v3-verification-card">
+                <div className="v3-slide-eyebrow">External verification boundary</div>
+                <h2>No live external registry is connected</h2>
+                <p>
+                  This prototype does <strong>not</strong> connect to SHA, KRA, NTSA, Lands Registry,
+                  commercial banks, or M-Pesa APIs. Any discrepancy or overlap declared by the household
+                  remains unverified pending human review.
+                </p>
+                <div className="v3-review-line">
+                  <span>Assessment period (frozen)</span>
+                  <b>{assessmentPeriod.startDate} to {assessmentPeriod.endDate}</b>
+                </div>
+                <div className="v3-review-line">
+                  <span>Duplicate overlap claims</span>
+                  <b>
+                    {liveIncomeSnapshot.hasUnverifiedDuplicateOverlaps
+                      ? `${(liveIncomeSnapshot.duplicateRelationships || []).length} pending human review (KSh 0 deducted)`
+                      : "None declared"}
+                  </b>
+                </div>
+              </div>
+
+              <div className="v3-verification-card">
+                <div className="v3-slide-eyebrow">Local demonstration change detector</div>
+                <h2>Deterministic snapshot fingerprint</h2>
+                <div className="v3-verification-fingerprint">
+                  <span>Current fingerprint</span>
+                  <strong>{verificationStatus.currentFingerprint}</strong>
+                </div>
+                {verificationStatus.verifiedFingerprint && (
+                  <div className="v3-review-line">
+                    <span>Confirmed fingerprint</span>
+                    <b>{verificationStatus.verifiedFingerprint}</b>
+                  </div>
+                )}
+                <p>{verificationStatus.reason}</p>
+                <p className="v3-verification-disclaimer">
+                  <strong>Important:</strong> {DECLARATION_VERIFICATION_DISCLAIMER} Stored in browser memory for this session only (resets on page refresh). Production integrity requires server-side authenticated records with HMAC or digital signature controls.
+                </p>
+                <div style={{ marginTop: 12 }}>
+                  <button
+                    type="button"
+                    className="v3-btn primary"
+                    onClick={() =>
+                      setVerifiedDeclarationRecord(
+                        createDeclarationVerificationRecord({
+                          inputs,
+                          commonAssessmentPeriod: assessmentPeriod,
+                          adminParams
+                        })
+                      )
+                    }
+                  >
+                    {verificationStatus.isMatch
+                      ? "Re-confirm declaration fingerprint"
+                      : "Confirm declaration snapshot"}
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div className="v3-slide-actions">
+              <button type="button" className="v3-btn" onClick={() => navigate("other")}>
+                ← Other money
+              </button>
               <button type="button" className="v3-btn primary" onClick={() => navigate("review")}>
                 Review declaration →
               </button>
@@ -2208,13 +2361,13 @@ export default function PresentationV3({
         )}
 
         {/* ════════════════════════════════════════════════════════════════
-            SLIDE 08 · REVIEW DECLARATION
+            SLIDE 09 · REVIEW DECLARATION
            ════════════════════════════════════════════════════════════════ */}
         {screen === "review" && (
           <div className="v3-slide-body">
             <div className="v3-slide-header">
               <div>
-                <div className="v3-slide-eyebrow">08 / Declaration review &amp; confirmation</div>
+                <div className="v3-slide-eyebrow">09 / Declaration review &amp; confirmation</div>
                 <h1 className="v3-slide-title">Confirm the declaration before calculating.</h1>
               </div>
               <span
@@ -2365,8 +2518,8 @@ export default function PresentationV3({
             </div>
 
             <div className="v3-slide-actions">
-              <button type="button" className="v3-btn" onClick={() => navigate("other")}>
-                ← Other money
+              <button type="button" className="v3-btn" onClick={() => navigate("verification")}>
+                ← Declaration verification
               </button>
               <button
                 type="button"
@@ -2381,13 +2534,13 @@ export default function PresentationV3({
         )}
 
         {/* ════════════════════════════════════════════════════════════════
-            SLIDE 09 · CALCULATION & EXPLANATION
+            SLIDE 10 · CALCULATION & EXPLANATION
            ════════════════════════════════════════════════════════════════ */}
         {screen === "logic" && (
           <div className="v3-slide-body">
             <div className="v3-slide-header">
               <div>
-                <div className="v3-slide-eyebrow">09 / Calculation</div>
+                <div className="v3-slide-eyebrow">10 / Calculation</div>
                 <h1 className="v3-slide-title">From confirmed declaration to contribution.</h1>
               </div>
               {receipt && (
@@ -2405,14 +2558,23 @@ export default function PresentationV3({
               <>
                 <div className="v3-calculation-result">
                   <div>
-                    <span>FINAL ILLUSTRATIVE CONTRIBUTION</span>
-                    <strong>{formatKsh(receipt.contribution.finalMonthlyEquivalent)}</strong>
-                    <small>per month · research calculation only</small>
+                    <span>AUTHORITATIVE ANNUAL CONTRIBUTION</span>
+                    <strong>
+                      {formatKsh(
+                        receipt.contribution.authoritativeAnnualContribution ??
+                          receipt.contribution.illustrativeAnnualEquivalent
+                      )}
+                    </strong>
+                    <small>
+                      {receipt.contribution.isMonthlyEquivalentRounded
+                        ? `≈ ${formatKsh(receipt.contribution.finalMonthlyEquivalent)}/mo (exact ${Number(receipt.contribution.exactMonthlyEquivalent).toFixed(2)}/mo · do not multiply ~${formatKsh(receipt.contribution.finalMonthlyEquivalent)} × 12)`
+                        : `${formatKsh(receipt.contribution.finalMonthlyEquivalent)} per month · research calculation only`}
+                    </small>
                   </div>
                   <p>
                     This result is not guessed from household assets. It follows from the
                     household's recorded earned income, allowable costs, the resulting AGI,
-                    and the statutory contribution rate and minimum.
+                    and the statutory contribution rate and minimum. {receipt.contribution.roundingNote || ""}
                   </p>
                 </div>
 
@@ -2500,8 +2662,14 @@ export default function PresentationV3({
                       </div>
                     </div>
                     <div className="v3-calculation-step-value v3-calculation-step-value--final">
-                      <span>Monthly contribution</span>
-                      <strong>{formatKsh(receipt.contribution.finalMonthlyEquivalent)}</strong>
+                      <span>{receipt.contribution.isMonthlyEquivalentRounded ? "Approx. monthly equivalent" : "Monthly contribution"}</span>
+                      <strong>
+                        {receipt.contribution.isMonthlyEquivalentRounded ? "~" : ""}
+                        {formatKsh(receipt.contribution.finalMonthlyEquivalent)}
+                      </strong>
+                      {receipt.contribution.isMonthlyEquivalentRounded && (
+                        <small>Exact: KSh {Number(receipt.contribution.exactMonthlyEquivalent).toFixed(2)}/mo</small>
+                      )}
                     </div>
                   </section>
                 </div>
@@ -2524,13 +2692,13 @@ export default function PresentationV3({
         )}
 
         {/* ════════════════════════════════════════════════════════════════
-            SLIDE 10 · METHOD COMPARISON (DARK CONTRAST SLIDE)
+            SLIDE 11 · METHOD COMPARISON (DARK CONTRAST SLIDE)
            ════════════════════════════════════════════════════════════════ */}
         {screen === "methods" && (
           <div className="v3-slide-body">
             <div className="v3-slide-header">
               <div>
-                <div className="v3-slide-eyebrow v3-eyebrow--gold">10 / Method comparison</div>
+                <div className="v3-slide-eyebrow v3-eyebrow--gold">11 / Method comparison</div>
                 <h1 className="v3-slide-title">
                   Two instruments. Different questions. Different evidence.
                 </h1>
@@ -2587,7 +2755,7 @@ export default function PresentationV3({
                     </>
                   ) : (
                     <>
-                      <b>Preview earned base:</b> {formatKsh(liveNetAnnual)}/yr. Confirm on Slide 08
+                      <b>Preview earned base:</b> {formatKsh(liveNetAnnual)}/yr. Confirm on Slide 09
                       for locked output.
                     </>
                   )}
@@ -2621,7 +2789,7 @@ export default function PresentationV3({
         )}
 
         {/* ════════════════════════════════════════════════════════════════
-            SLIDE 11 · ITEMISED CONTRIBUTION STATEMENT
+            SLIDE 12 · ITEMISED CONTRIBUTION STATEMENT
            ════════════════════════════════════════════════════════════════ */}
         {screen === "receipt" && (
           <div className="v3-slide-body v3-receipt-slide" id="v3-receipt">
@@ -2631,7 +2799,7 @@ export default function PresentationV3({
               <>
                 <div className="v3-slide-header">
                   <div>
-                    <div className="v3-slide-eyebrow">11 / Itemised member contribution statement</div>
+                    <div className="v3-slide-eyebrow">12 / Itemised member contribution statement</div>
                     <h1 className="v3-slide-title">The full calculation, in a statement you can inspect.</h1>
                     <p className="v3-slide-copy v3-receipt-slide-copy">
                       {receipt.reference} · {receipt.date} · {receipt.model.version}
@@ -2730,7 +2898,7 @@ export default function PresentationV3({
                 <h1 className="v3-slide-title">Revise the record without erasing history.</h1>
               </div>
               <button type="button" className="v3-btn" onClick={() => navigate("receipt")}>
-                ← Return to Statement (11)
+                ← Return to Statement (12)
               </button>
             </div>
 
@@ -2867,30 +3035,59 @@ export default function PresentationV3({
                         <b>{formatKsh(receipt.reconciliation.adjustedGrossIncomeKsh)}</b>
                       </div>
                       <div className="v3-review-line">
-                        <span>Monthly</span>
-                        <b>{formatKsh(receipt.contribution.finalMonthlyEquivalent)}</b>
+                        <span>Annual (authoritative)</span>
+                        <b>
+                          {formatKsh(
+                            receipt.contribution.authoritativeAnnualContribution ??
+                              receipt.contribution.illustrativeAnnualEquivalent
+                          )}
+                        </b>
+                      </div>
+                      <div className="v3-review-line">
+                        <span>Monthly equiv.</span>
+                        <b>
+                          {receipt.contribution.isMonthlyEquivalentRounded ? "~" : ""}
+                          {formatKsh(receipt.contribution.finalMonthlyEquivalent)}
+                        </b>
                       </div>
                     </div>
 
                     <div className="v3-correction-pane new">
-                      <h3>Revised clone</h3>
+                      <h3>Revised clone (local preview)</h3>
                       {correctionPreview.output ? (
                         <>
                           <div className="v3-review-line">
-                            <span>Gross</span>
-                            <b>{formatKsh(correctionPreview.output.comparison.correctedSourceAmount)}</b>
+                            <span>Correction ref</span>
+                            <b>{correctionPreview.output.correctionReference}</b>
                           </div>
                           <div className="v3-review-line">
-                            <span>Costs</span>
-                            <b>{formatKsh(correctionPreview.output.comparison.correctedSourceCosts)}</b>
+                            <span>Status</span>
+                            <b>Awaiting human review (not approved · in-memory session only)</b>
+                          </div>
+                          <div className="v3-review-line">
+                            <span>Household gross</span>
+                            <b>{formatKsh(correctionPreview.output.comparison.revisedTotalGross)}</b>
+                          </div>
+                          <div className="v3-review-line">
+                            <span>Household costs</span>
+                            <b>{formatKsh(correctionPreview.output.comparison.revisedTotalCosts)}</b>
                           </div>
                           <div className="v3-review-line">
                             <span>AGI</span>
                             <b>{formatKsh(correctionPreview.output.comparison.revisedAGI)}</b>
                           </div>
                           <div className="v3-review-line">
-                            <span>Monthly</span>
+                            <span>Annual (auth.)</span>
                             <b>
+                              {formatKsh(
+                                correctionPreview.output.comparison.revisedAuthoritativeAnnualContribution
+                              )}
+                            </b>
+                          </div>
+                          <div className="v3-review-line">
+                            <span>Monthly equiv.</span>
+                            <b>
+                              {correctionPreview.output.comparison.revisedIsMonthlyEquivalentRounded ? "~" : ""}
                               {formatKsh(correctionPreview.output.comparison.revisedMonthlyContribution)}
                               {correctionPreview.output.comparison.monthlyDifference !== 0 && (
                                 <span style={{ marginLeft: 5 }}>
@@ -2900,6 +3097,12 @@ export default function PresentationV3({
                               )}
                             </b>
                           </div>
+                          {correctionPreview.output.evidenceRef && (
+                            <div className="v3-review-line">
+                              <span>Evidence ref</span>
+                              <b>{correctionPreview.output.evidenceRef}</b>
+                            </div>
+                          )}
                         </>
                       ) : (
                         <p style={{ fontSize: 13, color: "var(--sha-muted)" }}>
@@ -2942,7 +3145,7 @@ export default function PresentationV3({
                 </p>
               </div>
               <button type="button" className="v3-btn" onClick={() => navigate("receipt")}>
-                ← Return to Statement (11)
+                ← Return to Statement (12)
               </button>
             </div>
 
@@ -2970,7 +3173,7 @@ export default function PresentationV3({
                     <div className="v3-complaint-confirmation-heading">
                       <span>DEMONSTRATION COMPLAINT RECORD</span>
                       <h2>Your complaint has been recorded in this demo.</h2>
-                      <p>This is a local presentation record only. It has not been sent to SHA or any complaints office.</p>
+                      <p>This is a local in-memory presentation record only (clears on browser refresh). It has not been sent to SHA or any complaints office.</p>
                     </div>
                     <div className="v3-complaint-reference">
                       <span>Demonstration reference</span>
@@ -3109,6 +3312,8 @@ export default function PresentationV3({
       </DeckShell>
       {showAssetsEditor && (
         <div
+          ref={assetsDialogRef}
+          tabIndex={-1}
           className="v3-context-dialog v3-no-print"
           role="dialog"
           aria-modal="true"
@@ -3206,7 +3411,7 @@ export default function PresentationV3({
         </div>
       )}
       {showFullStatement && results?.next && receipt && (
-        <div className="v3-statement-dialog v3-no-print" role="dialog" aria-modal="true" aria-label="Complete itemised member contribution statement" tabIndex={-1}
+        <div ref={fullStatementDialogRef} className="v3-statement-dialog v3-no-print" role="dialog" aria-modal="true" aria-label="Complete itemised member contribution statement" tabIndex={-1}
           onKeyDown={(event) => { event.stopPropagation(); if (event.key === "Escape") setShowFullStatement(false); }}>
           <header className="v3-statement-dialog-toolbar">
             <div><span className="v3-slide-eyebrow">Complete statement · {receipt.reference}</span><strong>{headName} · {receipt.date}</strong></div>

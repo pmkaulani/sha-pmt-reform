@@ -18,6 +18,7 @@ import {
   validateChallengeData,
   createNormalizedChallengeDraft
 } from "./lib/appeal-workflow.js";
+import { DEFAULT_COMMON_ASSESSMENT_PERIOD } from "./lib/household-income.js";
 
 const GROUNDS = [
   ["household_details", "Household or dependant details are incorrect"],
@@ -133,9 +134,13 @@ export default function AppealPreparationTab({
   const [officialAssessmentRef, setOfficialAssessmentRef] = useState(
     ""
   );
+  const initialPeriod =
+    results?.next?.incomeAssessmentSnapshot?.commonAssessmentPeriod ||
+    results?.d?.commonAssessmentPeriod ||
+    DEFAULT_COMMON_ASSESSMENT_PERIOD;
   const [receivedDate, setReceivedDate] = useState(new Date().toISOString().slice(0, 10));
-  const [periodStart, setPeriodStart] = useState("2026-01-01");
-  const [periodEnd, setPeriodEnd] = useState("2026-12-31");
+  const [periodStart, setPeriodStart] = useState(initialPeriod.startDate);
+  const [periodEnd, setPeriodEnd] = useState(initialPeriod.endDate);
   const [assessedMonthly, setAssessedMonthly] = useState(
     ""
   );
@@ -450,7 +455,7 @@ export default function AppealPreparationTab({
       <div style={{ padding: "14px 16px", background: "#FEF2F2", border: "1px solid #FECACA", borderRadius: 8, display: "flex", gap: 12, alignItems: "center" }}>
         <ShieldAlert size={20} color="#DC2626" style={{ flexShrink: 0 }} />
         <div style={{ fontSize: 13, color: "#991B1B", lineHeight: 1.5 }}>
-          <strong>PROTOTYPE BOUNDARY — LOCAL DEMONSTRATION ONLY:</strong> Saving or downloading this statement does NOT transmit data to the Social Health Authority, does NOT open an official case, and does NOT commence a statutory appeal window.
+          <strong>PROTOTYPE BOUNDARY — LOCAL IN-MEMORY DEMONSTRATION ONLY:</strong> Saving or downloading this statement stores records in browser memory for this session only (cleared on page refresh), does NOT transmit data to the Social Health Authority, does NOT open an official case, and does NOT commence a statutory appeal window.
         </div>
       </div>
 

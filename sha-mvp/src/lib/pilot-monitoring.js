@@ -171,7 +171,7 @@ export function createPilotIncidentRecord({
   }
 
   return {
-    incidentId: `inc-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
+    incidentId: `inc-${globalThis.crypto?.randomUUID?.() || Date.now()}`,
     dateDetected: new Date().toISOString(),
     category,
     severity,

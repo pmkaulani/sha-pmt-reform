@@ -220,7 +220,7 @@ export function recordInstitutionalApproval({
     : status;
 
   return {
-    approvalId: `appr-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
+    approvalId: `appr-${globalThis.crypto?.randomUUID?.() || Date.now()}`,
     status: effectiveStatus,
     isSyntheticDemo: Boolean(isSyntheticDemo),
     approverRole,

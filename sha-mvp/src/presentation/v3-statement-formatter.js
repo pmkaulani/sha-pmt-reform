@@ -6,6 +6,9 @@
  * and `receipt` view model without altering or fabricating any values.
  */
 
+import { DEFAULT_COMMON_ASSESSMENT_PERIOD } from "../lib/household-income.js";
+import { STATUTORY_CITATIONS } from "../lib/statutory-citations.js";
+
 export const DWELLING_LABELS = Object.freeze({
   BUNGALOW: "Bungalow",
   APARTMENT: "Flat / Apartment",
@@ -168,12 +171,9 @@ export function formatV3TextStatement(results, receipt) {
       : "Not stated";
   const headText = d.headAge ? `${genderLabel}, ${d.headAge} years` : genderLabel;
 
-  const obsStart = receipt.commonAssessmentPeriod?.startDate || "2025-11-01";
-  const obsEnd = receipt.commonAssessmentPeriod?.endDate || "2026-10-31";
-  const obsPeriodText =
-    obsStart === "2025-11-01" && obsEnd === "2026-10-31"
-      ? "01 Nov 2025 – 31 Oct 2026"
-      : `${obsStart} – ${obsEnd}`;
+  const obsStart = receipt.commonAssessmentPeriod?.startDate || DEFAULT_COMMON_ASSESSMENT_PERIOD.startDate;
+  const obsEnd = receipt.commonAssessmentPeriod?.endDate || DEFAULT_COMMON_ASSESSMENT_PERIOD.endDate;
+  const obsPeriodText = `${obsStart} – ${obsEnd}`;
 
   const ref = receipt.reference || "DEMO-WANJIRU-RETAIL-001";
   const dateLabel = receipt.date || "Not recorded";
@@ -181,7 +181,12 @@ export function formatV3TextStatement(results, receipt) {
   const ledgerVersion = receipt.model?.ledgerVersion || null;
 
   const monthlyContrib = receipt.contribution.finalMonthlyEquivalent;
-  const annualContrib = receipt.contribution.illustrativeAnnualEquivalent;
+  const authoritativeAnnualContrib =
+    receipt.contribution.authoritativeAnnualContribution ??
+    (receipt.contribution.minimumContributionFloorApplied
+      ? receipt.contribution.floorAnnualEquivalent ?? monthlyContrib * 12
+      : receipt.contribution.annualContributionAtRate);
+  const isRoundedMonthly = receipt.contribution.isMonthlyEquivalentRounded === true;
 
   const dwellingLabel = formatEnumLabel(d.dwellingType, DWELLING_LABELS);
   const ownershipLabel = formatEnumLabel(d.ownershipStatus, OWNERSHIP_LABELS).toLowerCase();
@@ -212,9 +217,11 @@ export function formatV3TextStatement(results, receipt) {
     "Document Status: RESEARCH PROTOTYPE — NOT AN OFFICIAL SHA ASSESSMENT",
     DASH,
     centred(
-      `CALCULATED PROTOTYPE CONTRIBUTION: ${formatKsh(monthlyContrib)} PER MONTH · ${formatKsh(
-        annualContrib
-      )} PER YEAR`
+      isRoundedMonthly
+        ? `AUTHORITATIVE ANNUAL CONTRIBUTION: ${formatKsh(authoritativeAnnualContrib)} PER YEAR · APPROX. MONTHLY EQUIVALENT: ~${formatKsh(monthlyContrib)}/MO`
+        : `CALCULATED PROTOTYPE CONTRIBUTION: ${formatKsh(monthlyContrib)} PER MONTH · ${formatKsh(
+            authoritativeAnnualContrib
+          )} PER YEAR`
     ),
     DASH,
     "",
@@ -331,10 +338,6 @@ export function formatV3TextStatement(results, receipt) {
   }
 
   // Section 03: Other money and contextual financial information
-  const structuredOther =
-    receipt.otherLines.length > 0
-      ? receipt.otherLines.map((l) => `${l.label}: ${formatKsh(l.grossReceivedKsh)}`).join("; ")
-      : "No flow record";
   const remitVal =
     d.diasporaRemittances > 0 ? `${formatKsh(d.diasporaRemittances)} / month` : "KSh 0 reported";
   const aidVal = d.receivesAid ? "Yes (reported)" : "Not reported";
@@ -347,9 +350,22 @@ export function formatV3TextStatement(results, receipt) {
   lines.push(DASH);
   lines.push(tableRow("Information item", "Reported value", "Treatment"));
   lines.push(DASH);
-  lines.push(tableRow("Family / diaspora remittances", remitVal, "Policy review category"));
-  lines.push(tableRow("Social assistance", aidVal, "Policy review category"));
-  lines.push(tableRow("Loans / reimbursements / group funds", structuredOther, "Separately classified"));
+  if (receipt.otherLines.length > 0) {
+    receipt.otherLines.forEach((l) => {
+      const flowTreatment = l.requiresFlowReview
+        ? "Pending manual review"
+        : l.bucket === "POLICY_REVIEW"
+          ? "SHA policy review"
+          : l.bucket === "FIDUCIARY_FLOW"
+            ? "Custodial — excluded"
+            : "Non-earned — excluded";
+      lines.push(tableRow(`${l.label || l.sourceType}`, formatKsh(l.grossReceivedKsh), flowTreatment));
+    });
+  } else {
+    lines.push(tableRow("Custodial / transfers / loans / savings", "No flow record", "Separately classified"));
+  }
+  lines.push(tableRow("Family / diaspora remittances (profile)", remitVal, "Policy review category"));
+  lines.push(tableRow("Social assistance (profile)", aidVal, "Policy review category"));
   lines.push(tableRow("M-PESA transaction activity", mpesaVal, "Context only"));
   lines.push(tableRow("Average retained balance", balVal, "Liquidity context only"));
   lines.push(tableRow("Reported household assets", assetsDisplay, "Asset context only"));
@@ -365,6 +381,7 @@ export function formatV3TextStatement(results, receipt) {
       )
     );
   }
+  lines.push("M-PESA or bank descriptions alone do not prove economic nature; unclear flows require review.");
   lines.push("M-PESA activity and retained balances are NOT added to the earned-income base.");
   lines.push("No live KRA, NTSA, bank or mobile-network verification was connected.");
 
@@ -465,10 +482,10 @@ export function formatV3TextStatement(results, receipt) {
   lines.push("07. NON-SALARIED CONTRIBUTION CALCULATION");
   lines.push(DASH);
   lines.push(kvLine("Adjusted Gross Income:", formatKsh(rec.adjustedGrossIncomeKsh)));
-  lines.push(kvLine("Annual contribution rate (Regulation 18(1)):", "2.75%"));
+  lines.push(kvLine(`Annual contribution rate (${STATUTORY_CITATIONS.nonSalariedRate}):`, STATUTORY_CITATIONS.annualRatePct));
   lines.push(
     kvLine(
-      `Annual contribution = ${formatKsh(rec.adjustedGrossIncomeKsh)} × 0.0275 =`,
+      `Annual contribution = ${formatKsh(rec.adjustedGrossIncomeKsh)} × ${STATUTORY_CITATIONS.annualRate} =`,
       formatKsh(c.annualContributionAtRate)
     )
   );
@@ -478,15 +495,25 @@ export function formatV3TextStatement(results, receipt) {
       monthlyRawStr
     )
   );
-  lines.push(kvLine("Minimum monthly floor (Regulation 18(2)):", "KSh 300"));
+  lines.push(kvLine(`Minimum monthly floor (${STATUTORY_CITATIONS.nonSalariedFloor}):`, `KSh ${STATUTORY_CITATIONS.monthlyFloorKsh}`));
   lines.push(
     `Floor test: ${monthlyRawStr} ${
       c.minimumContributionFloorApplied ? "<" : ">"
     } KSh 300 — minimum floor ${c.minimumContributionFloorApplied ? "APPLIED" : "NOT applied"}`
   );
   lines.push(DASH);
-  lines.push(kvLine("FINAL ILLUSTRATIVE MONTHLY CONTRIBUTION:", formatKsh(c.finalMonthlyEquivalent)));
-  lines.push(kvLine("ILLUSTRATIVE ANNUAL CONTRIBUTION:", formatKsh(c.illustrativeAnnualEquivalent)));
+  lines.push(kvLine("AUTHORITATIVE ANNUAL CONTRIBUTION:", formatKsh(authoritativeAnnualContrib)));
+  lines.push(
+    kvLine(
+      isRoundedMonthly ? "APPROXIMATE MONTHLY EQUIVALENT (ROUNDED):" : "FINAL ILLUSTRATIVE MONTHLY CONTRIBUTION:",
+      isRoundedMonthly ? `~${formatKsh(c.finalMonthlyEquivalent)} (exact: ${monthlyRawStr})` : formatKsh(c.finalMonthlyEquivalent)
+    )
+  );
+  if (isRoundedMonthly) {
+    lines.push(
+      `Rounding note: ${formatKsh(authoritativeAnnualContrib)}/year ÷ 12 = ${monthlyRawStr}/mo (displayed as ~${formatKsh(c.finalMonthlyEquivalent)}/mo). Do not multiply ${formatKsh(c.finalMonthlyEquivalent)} × 12.`
+    );
+  }
   lines.push(DASH);
 
   // Section 08: Evidence, Review and Reconciliation Status
@@ -517,8 +544,8 @@ export function formatV3TextStatement(results, receipt) {
   );
   lines.push(
     `Duplicate / overlap checks: ${
-      receipt.duplicateRelationships?.length > 0
-        ? `${receipt.duplicateRelationships.length} duplicate/overlap relationship(s) tracked`
+      receipt.hasUnverifiedDuplicateOverlaps || receipt.duplicateRelationships?.length > 0
+        ? `${receipt.duplicateRelationships.length} declared overlap claim(s) PENDING HUMAN REVIEW (KSh 0 deducted)`
         : "No blocking ledger flag"
     }`
   );
@@ -553,8 +580,8 @@ export function formatV3TextStatement(results, receipt) {
   lines.push("data. It is not an official SHA assessment, demand note, invoice, statement of account or payment");
   lines.push("receipt. The declared-income AGI v1.1 is not SHA’s operational Proxy Means Testing Instrument.");
   lines.push("Operating-cost treatment and experimental deductions require formal policy and legal validation.");
-  lines.push("Regulation 18 governs non-salaried household contributions (2.75% and KSh 300 monthly minimum);");
-  lines.push("Regulation 19 concerns financial assistance; Regulation 21 governs means testing. The KSh 300");
+  lines.push(`${STATUTORY_CITATIONS.nonSalaried} governs non-salaried household contributions (${STATUTORY_CITATIONS.annualRatePct} and KSh ${STATUTORY_CITATIONS.monthlyFloorKsh} monthly minimum);`);
+  lines.push(`${STATUTORY_CITATIONS.financialAssistance} concerns financial assistance; ${STATUTORY_CITATIONS.meansTesting} governs means testing. The KSh ${STATUTORY_CITATIONS.monthlyFloorKsh}`);
   lines.push("minimum contribution does not itself establish indigence or approval for financial assistance.");
   lines.push("");
   lines.push(

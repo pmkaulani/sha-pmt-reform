@@ -3,12 +3,15 @@ name: SHA PMT prototype checks
 on:
   pull_request:
     branches:
+      - master
       - feat/sha-meeting-readiness-challenge-draft
       - recovery/restore-original-agi-v2.1
       - fix/final-demo-and-integrity
   push:
     branches:
+      - master
       - recovery/restore-original-agi-v2.1
+      - fix/final-demo-and-integrity
 
 permissions:
   contents: read

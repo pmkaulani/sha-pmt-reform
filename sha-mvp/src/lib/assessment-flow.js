@@ -78,9 +78,13 @@ export const SOURCE_KIND_BY_TYPE = Object.freeze({
   OTHER_EARNED: "other_earned",
   REMITTANCES: "remittance",
   SOCIAL_ASSISTANCE: "social_assistance",
+  INVESTMENT_RETURNS: "investment_returns",
+  INTERNAL_TRANSFER: "internal_transfer",
+  SAVINGS_MOVEMENT: "savings_movement",
   LOAN_PROCEEDS: "loan_proceeds",
   REIMBURSEMENT: "reimbursement",
   GROUP_FUNDS: "group_funds",
+  AMBIGUOUS_TRANSFER: "ambiguous_transfer",
 });
 
 /**
@@ -289,6 +293,8 @@ export function buildAssessmentReview({
     ],
 
     requiresManualReview: Boolean(snapshot.requiresManualReview),
+    hasUnverifiedDuplicateOverlaps: Boolean(snapshot.hasUnverifiedDuplicateOverlaps),
+    canPopulatePrototypeEarnedIncomeBase: snapshot.canPopulatePrototypeEarnedIncomeBase !== false,
     requiresPolicyDecision: Boolean(snapshot.requiresPolicyDecision),
     isProvisionalPolicyPending: Boolean(snapshot.requiresPolicyDecision),
     policyDecisionSummary: snapshot.policyDecisionSummary ?? (

@@ -1,13 +1,13 @@
 // SHA Means-Testing Evaluation - v2.1 prototype rules engine
 // The 2.75% contribution rate and KSh 300 monthly floor are statutory reference parameters
-// for non-salaried households under Regulation 17(1) & (2) of the Social Health Insurance (General) Regulations, 2024 (Legal Notice No. 49 of 2024).
+// for non-salaried households under Regulation 18(1) & (2) of the Social Health Insurance (General) Regulations, 2024 (Legal Notice No. 49 of 2024).
 // Means testing is conducted pursuant to Regulation 21 using the criteria and mechanisms set out under the Regulations.
 // Note: While the Regulations set out an urban/rural means-testing framework, complete operational parameters,
 // coefficients, variable encodings, and production implementation details have not been fully disclosed.
 // Current income estimations, illustrative deductions, and calculation rules are research prototype assumptions
 // that require validation against SHA's official instrument, model parameters, and administrative implementation.
-// Regulation 18 governs households in need of financial assistance (indigent households); applying the KSh 300
-// minimum contribution under Regulation 17(2) does not constitute a statutory indigence determination.
+// Regulation 19 governs households in need of financial assistance (indigent households); applying the KSh 300
+// minimum contribution under Regulation 18(2) does not constitute a statutory indigence determination.
 //
 // IMPORTANT (audit v2, read before citing this file to a technical reviewer):
 // This entire module is a deterministic rules engine (if/else + fixed
@@ -21,6 +21,91 @@
 // the formulas below guarantee by construction.
 
 import { hashMsisdn } from './hash.js';
+import { DEFAULT_COMMON_ASSESSMENT_PERIOD } from './household-income.js';
+import { createDeclarationVerificationRecord } from './declaration-verification.js';
+import { STATUTORY_CITATIONS } from './statutory-citations.js';
+
+export const MAX_MONTHLY_EARNED_INCOME_KSH = 1_000_000_000;
+export const MAX_ANNUAL_INCOME_KSH = MAX_MONTHLY_EARNED_INCOME_KSH * 12;
+
+function getAssets(d) {
+  return Array.isArray(d?.assets) ? d.assets : [];
+}
+
+function parseStrictFiniteNumber(raw) {
+  if (typeof raw === 'number') {
+    return Number.isFinite(raw) ? raw : null;
+  }
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!/^[+-]?(?:\d+(?:\.\d+)?|\.\d+)$/.test(trimmed)) {
+      return null;
+    }
+    const parsed = Number(trimmed);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  return null;
+}
+
+function computeContributionSchedule(annualIncome) {
+  const contributionRate = STATUTORY_CITATIONS.annualRate;
+  const minimumMonthlyContribution = STATUTORY_CITATIONS.monthlyFloorKsh;
+  const annualContributionAtRate = annualIncome * contributionRate;
+  const monthlyEquivalentBeforeFloor = annualContributionAtRate / 12;
+  const roundedMonthlyEquivalentBeforeFloor = Math.round(monthlyEquivalentBeforeFloor);
+  const minimumContributionFloorApplied = monthlyEquivalentBeforeFloor < minimumMonthlyContribution;
+  const monthlyContribution = Math.max(minimumMonthlyContribution, roundedMonthlyEquivalentBeforeFloor);
+  const floorAnnualEquivalent = minimumMonthlyContribution * 12;
+  const authoritativeAnnualContribution = minimumContributionFloorApplied
+    ? floorAnnualEquivalent
+    : Math.round(annualContributionAtRate * 100) / 100;
+  const exactMonthlyEquivalent = minimumContributionFloorApplied
+    ? minimumMonthlyContribution
+    : monthlyEquivalentBeforeFloor;
+  const isMonthlyEquivalentRounded =
+    !minimumContributionFloorApplied && !Number.isInteger(monthlyEquivalentBeforeFloor);
+  const roundingNote = minimumContributionFloorApplied
+    ? `${STATUTORY_CITATIONS.nonSalariedFloor} statutory minimum of KSh ${minimumMonthlyContribution}/month (KSh ${floorAnnualEquivalent.toLocaleString("en-KE")}/year equivalent) applies because ${STATUTORY_CITATIONS.annualRatePct} of AGI (KSh ${annualContributionAtRate.toLocaleString("en-KE")}/year) is below the floor.`
+    : isMonthlyEquivalentRounded
+      ? `Authoritative annual contribution is KSh ${authoritativeAnnualContribution.toLocaleString("en-KE")} (${STATUTORY_CITATIONS.annualRatePct} of AGI). Displayed monthly figure (≈ KSh ${monthlyContribution.toLocaleString("en-KE")}/mo) is a rounded equivalent of KSh ${exactMonthlyEquivalent.toFixed(2)}/mo; do not multiply the rounded monthly figure by 12.`
+      : `Exact whole-shilling monthly equivalent (authoritative annual contribution KSh ${authoritativeAnnualContribution.toLocaleString("en-KE")} ÷ 12 = KSh ${monthlyContribution.toLocaleString("en-KE")}/mo).`;
+  const tier = minimumContributionFloorApplied
+    ? 'LOW'
+    : annualIncome <= 450000
+      ? 'MIDDLE'
+      : 'HIGH';
+
+  return {
+    contributionRate,
+    minimumMonthlyContribution,
+    annualContributionAtRate,
+    authoritativeAnnualContribution,
+    monthlyEquivalentBeforeFloor,
+    exactMonthlyEquivalent,
+    roundedMonthlyEquivalentBeforeFloor,
+    minimumContributionFloorApplied,
+    isMonthlyEquivalentRounded,
+    floorAnnualEquivalent,
+    roundingNote,
+    monthlyContribution,
+    tier,
+    contributionCalculation: {
+      rate: contributionRate,
+      annualContributionAtRate,
+      authoritativeAnnualContribution,
+      monthlyEquivalentBeforeFloor,
+      exactMonthlyEquivalent,
+      roundedMonthlyEquivalentBeforeFloor,
+      minimumMonthlyFloor: minimumMonthlyContribution,
+      minimumContributionFloorApplied,
+      isMonthlyEquivalentRounded,
+      floorAnnualEquivalent,
+      roundingNote,
+      finalMonthlyEquivalent: monthlyContribution,
+      illustrativeAnnualEquivalent: monthlyContribution * 12
+    }
+  };
+}
 
 // Shared helper (system design, post-audit-v2): derives the real vehicle
 // list from either the new `d.vehicles` array or, for backward
@@ -29,28 +114,37 @@ import { hashMsisdn } from './hash.js';
 // NTSA multi-vehicle cross-check) so the two can never disagree on how many
 // vehicles a household actually declared.
 export function deriveVehicleList(d) {
-  if (Array.isArray(d.vehicles) && d.vehicles.length > 0) return d.vehicles;
-  return d.assets.includes('CAR') ? [{ type: d.vehicleType || 'STANDARD_OLD' }] : [];
+  if (Array.isArray(d?.vehicles) && d.vehicles.length > 0) return d.vehicles;
+  return getAssets(d).includes('CAR') ? [{ type: d?.vehicleType || 'STANDARD_OLD' }] : [];
 }
 
 /**
  * Validates household assessment inputs.
- * Ensures the authoritative declared net earned income is present and non-negative.
+ * Ensures the authoritative declared net earned income is present, finite,
+ * strictly numeric, non-negative, and within the prototype ceiling.
  */
 export function validateAssessmentInputs(d) {
   const errors = [];
+  if (!d || typeof d !== 'object') {
+    return {
+      isValid: false,
+      errors: ['Household assessment input object is required.']
+    };
+  }
   if (
     d.monthlyNetEarnedIncome === null ||
     d.monthlyNetEarnedIncome === undefined ||
-    (typeof d.monthlyNetEarnedIncome === "string" && d.monthlyNetEarnedIncome.trim() === "")
+    (typeof d.monthlyNetEarnedIncome === 'string' && d.monthlyNetEarnedIncome.trim() === '')
   ) {
-    errors.push("Declared monthly net earned income is required.");
+    errors.push('Declared monthly net earned income is required.');
   } else {
-    const income = Number(d.monthlyNetEarnedIncome);
-    if (!Number.isFinite(income)) {
-      errors.push("Declared monthly net earned income must be a finite valid number.");
+    const income = parseStrictFiniteNumber(d.monthlyNetEarnedIncome);
+    if (income === null) {
+      errors.push('Declared monthly net earned income must be a finite valid number.');
     } else if (income < 0) {
-      errors.push("Declared monthly net earned income cannot be negative.");
+      errors.push('Declared monthly net earned income cannot be negative.');
+    } else if (income > MAX_MONTHLY_EARNED_INCOME_KSH) {
+      errors.push(`Declared monthly net earned income exceeds the prototype ceiling (KSh ${MAX_MONTHLY_EARNED_INCOME_KSH.toLocaleString()}).`);
     }
   }
   return {
@@ -58,17 +152,6 @@ export function validateAssessmentInputs(d) {
     errors
   };
 }
-
-export const BANDS = [
-  { min: 0, max: 131000, monthly: 300, isIndigent: null, tier: 'Low-Income (Reg. 17(2) Minimum Contribution Rule: KSh 300 Floor)' },
-  { min: 131001, max: 450000, isIndigent: null, tier: 'Standard' }, // Reg. 17(1) 2.75% reference parameter
-  { min: 450001, max: Infinity, isIndigent: null, tier: 'Upper' }, // Reg. 17(1) 2.75% reference parameter — same formula as Standard; kept separate for reporting/tier-label purposes only
-];
-
-export const PROPOSED_BANDS = [
-  { min: 0, max: 131000, monthly: 300, isIndigent: null }, // Reg. 17(2) reference minimum contribution (KSh 300 floor for non-salaried households)
-  { min: 131001, max: Infinity, isIndigent: null }, // Reg. 17(1) 2.75% rate applied to evaluated AGI
-];
 
 const ASAL_COUNTIES = {
   'Turkana': 'arid', 'Marsabit': 'arid', 'Wajir': 'arid', 'Mandera': 'arid', 
@@ -106,7 +189,9 @@ const DEFAULT_MAX_RENT = {
  * regression. It exists solely as an illustrative baseline for software testing and interface demonstration.
  * A difference between this comparator and an AGI model does not demonstrate actual SHA overcharging.
  */
-export function calculateCurrentModel(d) {
+export function calculateCurrentModel(rawD) {
+  const d = rawD && typeof rawD === 'object' ? rawD : {};
+  const assets = getAssets(d);
   let score = 0;
   
   // Flaw 1: The Chama Trap (Velocity vs Liquidity)
@@ -124,10 +209,10 @@ export function calculateCurrentModel(d) {
   if (d.lightingEnergy === 'ELECTRICITY') score += 80000;
 
   // Assets (Flaw 7: Asset Age Ignorance - flat values regardless of depreciation)
-  if (d.assets.includes('CAR')) score += 350000;
-  if (d.assets.includes('MOTORCYCLE')) score += 150000;
-  if (d.assets.includes('TV')) score += 40000;
-  if (d.assets.includes('FRIDGE')) score += 60000;
+  if (assets.includes('CAR')) score += 350000;
+  if (assets.includes('MOTORCYCLE')) score += 150000;
+  if (assets.includes('TV')) score += 40000;
+  if (assets.includes('FRIDGE')) score += 60000;
 
   // Flaw 10: Arid Land Overcharge & Flaw 9: Livestock as Capital
   // Treats land and livestock identical everywhere in Kenya
@@ -140,70 +225,65 @@ export function calculateCurrentModel(d) {
   }
 
   // Flaw 14: Static Dependency Ratio
-  score -= (d.householdSize * 4000); 
+  score -= ((Number(d.householdSize) || 0) * 4000); 
 
   return Math.max(0, score);
 }
 
 /**
- * FIX (audit v2): this logic used to live only inline inside App.jsx's
- * classify() callback — invisible to anyone auditing this file (the one
- * name-checked in your technical docs), untestable from verify_logic.js,
- * and duplicated against the 2.75%/12 formula in calculateProposedModel
- * with no shared source of truth. `BANDS` above was defined but never
- * actually referenced by that inline logic, so this now makes BANDS the
- * real source of truth for tier/indigent lookups instead of dead code.
- *
- * Also fixes a one-shilling off-by-one: the old inline version classified
- * indigent via `lassoAnnual < 131000` (strict) while the proposed model
- * uses `agi <= 131000`. Both now use `<=`, matching BANDS' own `max: 131000`
- * boundary on the first band.
- *
- * Takes the raw wealth-score output of calculateCurrentModel() and turns it
- * into an actual monthly-contribution object, the same shape the proposed
- * model already returns.
+ * Converts a finite non-negative annual income / proxy score into a monthly
+ * contribution schedule using the shared 2.75% rate and KSh 300 floor helper.
+ * Returns an explicit INVALID_INPUT state when given non-finite, negative, or
+ * non-numeric inputs instead of silently defaulting to the KSh 300 floor.
  */
 export function calculateCurrentModelContribution(annualIncome) {
-  const annual = Math.max(0, Number(annualIncome) || 0);
-  const contributionRate = 0.0275;
-  const minimumMonthlyContribution = 300;
-  const annualContributionAtRate = annual * contributionRate;
-  const monthlyEquivalentBeforeFloor = annualContributionAtRate / 12;
-  const roundedMonthlyEquivalentBeforeFloor = Math.round(monthlyEquivalentBeforeFloor);
-  const minimumContributionFloorApplied = monthlyEquivalentBeforeFloor < minimumMonthlyContribution;
-  const monthlyContribution = Math.max(minimumMonthlyContribution, roundedMonthlyEquivalentBeforeFloor);
+  const annual = parseStrictFiniteNumber(annualIncome);
+  if (annual === null || annual < 0 || annual > MAX_ANNUAL_INCOME_KSH) {
+    return {
+      isValid: false,
+      error: 'Annual income must be a finite non-negative number within prototype limits.',
+      annualIncome: null,
+      monthly: null,
+      contributionRate: STATUTORY_CITATIONS.annualRate,
+      minimumMonthlyContribution: STATUTORY_CITATIONS.monthlyFloorKsh,
+      minimumContributionFloorApplied: null,
+      contributionCalculation: null,
+      contributionClassification: 'INVALID_INPUT',
+      isIndigent: null,
+      financialAssistanceStatus: 'NOT_ASSESSED',
+      tier: null
+    };
+  }
 
-  const contributionCalculation = {
-    rate: contributionRate,
-    annualContributionAtRate,
-    monthlyEquivalentBeforeFloor,
-    roundedMonthlyEquivalentBeforeFloor,
-    minimumMonthlyFloor: minimumMonthlyContribution,
-    minimumContributionFloorApplied,
-    finalMonthlyEquivalent: monthlyContribution,
-    illustrativeAnnualEquivalent: monthlyContribution * 12
-  };
+  const schedule = computeContributionSchedule(annual);
 
   return {
+    isValid: true,
     annualIncome: annual,
-    monthly: monthlyContribution,
-    contributionRate,
-    minimumMonthlyContribution,
-    minimumContributionFloorApplied,
-    contributionCalculation,
-    contributionClassification: minimumContributionFloorApplied
-      ? "MINIMUM_CONTRIBUTION_FLOOR"
-      : "RATE_BASED_CONTRIBUTION",
+    monthly: schedule.monthlyContribution,
+    annualContributionAtRate: schedule.annualContributionAtRate,
+    authoritativeAnnualContribution: schedule.authoritativeAnnualContribution,
+    exactMonthlyEquivalent: schedule.exactMonthlyEquivalent,
+    isMonthlyEquivalentRounded: schedule.isMonthlyEquivalentRounded,
+    roundingNote: schedule.roundingNote,
+    contributionRate: schedule.contributionRate,
+    minimumMonthlyContribution: schedule.minimumMonthlyContribution,
+    minimumContributionFloorApplied: schedule.minimumContributionFloorApplied,
+    contributionCalculation: schedule.contributionCalculation,
+    contributionClassification: schedule.minimumContributionFloorApplied
+      ? 'MINIMUM_CONTRIBUTION_FLOOR'
+      : 'RATE_BASED_CONTRIBUTION',
     isIndigent: null,
-    financialAssistanceStatus: "NOT_ASSESSED",
-    tier: minimumContributionFloorApplied ? "LOW" : (annual <= 450000 ? "MIDDLE" : "HIGH")
+    financialAssistanceStatus: 'NOT_ASSESSED',
+    tier: schedule.tier
   };
 }
 
 /**
  * Calculates the proposed SHA PMT v2.1 Optimization using the AGI model.
  */
-export function calculateProposedModel(d, adminParams = {}) {
+export function calculateProposedModel(d, rawAdminParams = {}) {
+  const adminParams = rawAdminParams && typeof rawAdminParams === 'object' ? rawAdminParams : {};
   // 1. Authoritative input validation
   const validation = validateAssessmentInputs(d);
   if (!validation.isValid) {
@@ -213,8 +293,15 @@ export function calculateProposedModel(d, adminParams = {}) {
   let factors = [];
   const postBaseDeductions = [];
 
-  // Authoritative earned income base: annualised net declared earned income
-  const annualBaseTotal = Math.round(Number(d.monthlyNetEarnedIncome) * 12);
+  // Authoritative earned income base: annualised net declared earned income.
+  // For complete 12-month structured ledgers, preserve the exact annualised ledger total.
+  const useExactSnapshotAnnualTotal =
+    d.incomeAssessmentSnapshot?.canPopulatePrototypeEarnedIncomeBase === true &&
+    Number(d.incomeAssessmentSnapshot?.monthlyEarnedNetKsh) === Number(d.monthlyNetEarnedIncome) &&
+    Number.isFinite(d.incomeAssessmentSnapshot?.annualisedEarnedNetKsh);
+  const annualBaseTotal = useExactSnapshotAnnualTotal
+    ? Math.round(d.incomeAssessmentSnapshot.annualisedEarnedNetKsh)
+    : Math.round(Number(d.monthlyNetEarnedIncome) * 12);
   const annualBaseItems = [
     {
       description: "Declared net earned household income (annualised)",
@@ -348,7 +435,7 @@ export function calculateProposedModel(d, adminParams = {}) {
   let motoBaseValue = adminParams.motoValue ?? 150000;
   const motoList = (Array.isArray(d.motorcycles) && d.motorcycles.length > 0)
     ? d.motorcycles
-    : (d.assets.includes('MOTORCYCLE') ? [{ isCommercial: !!d.motorcycleIsCommercial }] : []);
+    : (getAssets(d).includes('MOTORCYCLE') ? [{ isCommercial: !!d.motorcycleIsCommercial }] : []);
 
   let totalMotoValue = 0;
   motoList.forEach((m) => {
@@ -591,25 +678,17 @@ export function calculateProposedModel(d, adminParams = {}) {
   };
 
   // --- STATUTORY CONTRIBUTION AND FINANCIAL ASSISTANCE ASSESSMENT ---
-  const contributionRate = 0.0275;
-  const minimumMonthlyContribution = 300;
-
-  const annualContributionAtRate = adjustedGrossIncome * contributionRate;
-  const monthlyEquivalentBeforeFloor = annualContributionAtRate / 12;
-  const roundedMonthlyEquivalentBeforeFloor = Math.round(monthlyEquivalentBeforeFloor);
-  const minimumContributionFloorApplied = monthlyEquivalentBeforeFloor < minimumMonthlyContribution;
-  const monthlyContribution = Math.max(minimumMonthlyContribution, roundedMonthlyEquivalentBeforeFloor);
-
-  const contributionCalculation = {
-    rate: contributionRate,
+  const schedule = computeContributionSchedule(adjustedGrossIncome);
+  const {
+    contributionRate,
+    minimumMonthlyContribution,
     annualContributionAtRate,
     monthlyEquivalentBeforeFloor,
     roundedMonthlyEquivalentBeforeFloor,
-    minimumMonthlyFloor: minimumMonthlyContribution,
     minimumContributionFloorApplied,
-    finalMonthlyEquivalent: monthlyContribution,
-    illustrativeAnnualEquivalent: monthlyContribution * 12
-  };
+    monthlyContribution,
+    contributionCalculation
+  } = schedule;
 
   // These circumstances may warrant examination, but they do not
   // automatically establish statutory indigence.
@@ -649,7 +728,7 @@ export function calculateProposedModel(d, adminParams = {}) {
       name: 'Minimum Contribution Rule',
       impact: 'Medium',
       direction: 'down',
-      description: 'Calculated contribution below statutory minimum (KSh 300/mo) under Regulation 17(2) — minimum contribution floor applied',
+      description: `Calculated contribution below statutory minimum (KSh ${STATUTORY_CITATIONS.monthlyFloorKsh}/mo) under ${STATUTORY_CITATIONS.nonSalariedFloor} — minimum contribution floor applied`,
       isFlaw: false
     });
   }
@@ -685,12 +764,7 @@ export function calculateProposedModel(d, adminParams = {}) {
     factors.push({ name: 'Consent Withheld — Manual Review', impact: 'High', direction: 'neutral', description: 'Citizen exercised DPA §32 right to withhold data consent. Routed to CHP manual verification. No algorithmic penalty applied.', isFlaw: false });
   }
 
-  let tier = "MIDDLE";
-  if (minimumContributionFloorApplied) {
-    tier = "LOW";
-  } else if (adjustedGrossIncome > 450000) {
-    tier = "HIGH";
-  }
+  const tier = schedule.tier;
 
   const policyAssumptionMode = enableExperimentalPolicyAdjustments
     ? "ILLUSTRATIVE_RESEARCH_ADJUSTMENTS_ENABLED"
@@ -1189,8 +1263,8 @@ export const PRESETS = [
           amountReceivedKsh: 540000,
           directCostsKsh: 180000,
           monthsObserved: 12,
-          observationStartDate: '2025-11-01',
-          observationEndDate: '2026-10-31',
+          observationStartDate: DEFAULT_COMMON_ASSESSMENT_PERIOD.startDate,
+          observationEndDate: DEFAULT_COMMON_ASSESSMENT_PERIOD.endDate,
           expenses: [
             { id: 'exp-stock', category: 'STOCK_PURCHASES', amountKsh: 120000 },
             { id: 'exp-ops', category: 'OTHER_OPERATING', amountKsh: 60000 }
@@ -1246,7 +1320,7 @@ export function calculateFraudRisk(d, contextData = {}) {
   // FLAG 2: Asset Mismatches (Lasso PMT vs. NTSA)
   // If has car in assets but NTSA says no car (and vice versa)
   if (contextData.ntsaCarExists !== undefined) {
-    const claimsHasCar = d.assets.includes('CAR');
+    const claimsHasCar = getAssets(d).includes('CAR');
     const ntsaShowsCar = contextData.ntsaCarExists;
     
     if (claimsHasCar && !ntsaShowsCar) {
@@ -1348,7 +1422,7 @@ export function calculateFraudRisk(d, contextData = {}) {
 
   // FLAG 7: Asset Ownership Paradox
   // If claims luxury assets but near-zero liquidity and low M-Pesa
-  if (d.assets.includes('CAR') && d.vehicleType === 'LUXURY' && d.avgRetainedBalance < 5000 && d.grossMpesaMonthly < 10000) {
+  if (getAssets(d).includes('CAR') && d.vehicleType === 'LUXURY' && d.avgRetainedBalance < 5000 && d.grossMpesaMonthly < 10000) {
     fraudFlags.push({
       name: 'Asset-Liquidity Paradox',
       reason: `Claims luxury car but retained balance KSh ${d.avgRetainedBalance} and monthly M-Pesa KSh ${d.grossMpesaMonthly}. Inconsistent wealth signals.`,
@@ -1424,12 +1498,13 @@ export function calculateFraudRisk(d, contextData = {}) {
   // Those are the exact intrusive PMT proxies our reform removes. Fraud detection must
   // rely on digitally-verifiable signals, not housing inspection proxies.
   if (d.avgRetainedBalance < 3000 && d.receivesAid) {
+    const assets = getAssets(d);
     let lifestyleSignals = 0;
-    if (d.assets.includes('CAR') && d.vehicleType !== 'STANDARD_OLD') lifestyleSignals++;
+    if (assets.includes('CAR') && d.vehicleType !== 'STANDARD_OLD') lifestyleSignals++;
     if (d.kraPinType && d.kraPinType !== 'NONE') lifestyleSignals++; // Has active PIN but claims indigence
     if (d.grossMpesaMonthly > 50000) lifestyleSignals++; // High transaction volume
-    if (d.assets.includes('CAR') && d.assets.includes('COMPUTER') && d.assets.includes('SMARTPHONE')) lifestyleSignals++; // Multiple high-value assets
-    if (d.isNtsaVerified && d.assets.includes('CAR')) lifestyleSignals++;
+    if (assets.includes('CAR') && assets.includes('COMPUTER') && assets.includes('SMARTPHONE')) lifestyleSignals++; // Multiple high-value assets
+    if (d.isNtsaVerified && assets.includes('CAR')) lifestyleSignals++;
     if (d.landAcreage > 5 && !ASAL_COUNTIES[d.county]) lifestyleSignals++; // Large non-arid landholding
     
     if (lifestyleSignals >= 3) {
@@ -1496,7 +1571,7 @@ export function calculateFraudRisk(d, contextData = {}) {
   // deriveVehicleList(), the same helper calculateProposedModel uses for
   // valuation, so this flag and the AGI calculation can't disagree with
   // each other about how many vehicles were declared.
-  if (contextData.ntsaVehicleCount !== undefined && d.assets.includes('CAR')) {
+  if (contextData.ntsaVehicleCount !== undefined && getAssets(d).includes('CAR')) {
     const declaredCount = deriveVehicleList(d).length;
     if (contextData.ntsaVehicleCount > declaredCount + 1) { // Allowing 1 extra
       fraudFlags.push({
@@ -1761,7 +1836,7 @@ export function analyzeSector(d) {
     vulnerabilities.push('Land subdivision over generations');
     opportunities.push('Cooperative marketing access');
     opportunities.push('Improved seed/input subsidies');
-  } else if (d.assets.includes('MOTORCYCLE') || d.assets.includes('CAR')) {
+  } else if (getAssets(d).includes('MOTORCYCLE') || getAssets(d).includes('CAR')) {
     sector = 'Transport/Logistics';
     sectorScore = 60;
     sustainability = 'MEDIUM';
@@ -2070,6 +2145,19 @@ export function createAuditRecord(inputs, currentResult, proposedResult, fraudRi
   const reproducibleInputSnapshot = JSON.parse(JSON.stringify(inputs || {}));
   delete reproducibleInputSnapshot.msisdn;
 
+  const frozenPeriod =
+    inputs?.incomeAssessmentSnapshot?.commonAssessmentPeriod ||
+    inputs?.commonAssessmentPeriod ||
+    DEFAULT_COMMON_ASSESSMENT_PERIOD;
+
+  const declarationVerification = createDeclarationVerificationRecord({
+    inputs: reproducibleInputSnapshot,
+    commonAssessmentPeriod: frozenPeriod,
+    adminParams,
+    modelVersion: modelVersions?.declaredIncome?.id || proposedResult?.modelVersion || 'declared-income-agi-v1.1',
+    calculationVersion: inputs?.incomeAssessmentSnapshot?.calculationVersion || 'household-income-ledger-v1.2'
+  });
+
   return {
     localAssessmentId,
     // FIX (audit v2): this used to be the literal string "SHA256(1234****)"
@@ -2083,6 +2171,7 @@ export function createAuditRecord(inputs, currentResult, proposedResult, fraudRi
     status: 'LOCAL_DEMONSTRATION',
     isOfficialSubmission: false,
     appealStatus: null,
+    declarationVerification,
     // Full calculation inputs (excluding direct phone identifier) and the
     // administrative parameters used by both engines make this result reproducible.
     assessmentInputSnapshot: reproducibleInputSnapshot,

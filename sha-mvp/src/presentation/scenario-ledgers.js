@@ -9,6 +9,11 @@
  * No live SHA, KRA, NTSA, bank, or M-Pesa data is represented or connected.
  */
 
+import { DEFAULT_COMMON_ASSESSMENT_PERIOD } from "../lib/household-income.js";
+
+const DEFAULT_START_DATE = DEFAULT_COMMON_ASSESSMENT_PERIOD.startDate;
+const DEFAULT_END_DATE = DEFAULT_COMMON_ASSESSMENT_PERIOD.endDate;
+
 export const SCENARIO_LEDGER_SEEDS = Object.freeze({
   "Wanjiru — Retail Market Trader": Object.freeze({
     id: "wanjiru-retail-trader",
@@ -52,8 +57,8 @@ export const SCENARIO_LEDGER_SEEDS = Object.freeze({
         amountReceivedKsh: 420000,
         directCostsKsh: 204000,
         monthsObserved: 12,
-        observationStartDate: "2025-11-01",
-        observationEndDate: "2026-10-31",
+        observationStartDate: DEFAULT_START_DATE,
+        observationEndDate: DEFAULT_END_DATE,
         openingStockKsh: 12000,
         closingStockKsh: 12000,
         expenses: Object.freeze([
@@ -87,8 +92,8 @@ export const SCENARIO_LEDGER_SEEDS = Object.freeze({
         amountReceivedKsh: 96000,
         directCostsKsh: 36000,
         monthsObserved: 12,
-        observationStartDate: "2025-11-01",
-        observationEndDate: "2026-10-31",
+        observationStartDate: DEFAULT_START_DATE,
+        observationEndDate: DEFAULT_END_DATE,
         isSeasonal: true,
         expenses: Object.freeze([
           Object.freeze({ id: "exp-farm-inputs", category: "RAW_MATERIALS_INPUTS", amountKsh: 24000 }),
@@ -121,8 +126,8 @@ export const SCENARIO_LEDGER_SEEDS = Object.freeze({
         amountReceivedKsh: 204000,
         directCostsKsh: 120000,
         monthsObserved: 12,
-        observationStartDate: "2025-11-01",
-        observationEndDate: "2026-10-31",
+        observationStartDate: DEFAULT_START_DATE,
+        observationEndDate: DEFAULT_END_DATE,
         openingStockKsh: 4000,
         closingStockKsh: 4000,
         expenses: Object.freeze([
@@ -156,8 +161,8 @@ export const SCENARIO_LEDGER_SEEDS = Object.freeze({
         amountReceivedKsh: 312000,
         directCostsKsh: 132000,
         monthsObserved: 12,
-        observationStartDate: "2025-11-01",
-        observationEndDate: "2026-10-31",
+        observationStartDate: DEFAULT_START_DATE,
+        observationEndDate: DEFAULT_END_DATE,
         expenses: Object.freeze([
           Object.freeze({ id: "exp-boda-fuel", category: "FUEL_TRANSPORT", amountKsh: 96000 }),
           Object.freeze({ id: "exp-boda-repairs", category: "REPAIRS_MAINTENANCE", amountKsh: 24000 }),
@@ -190,8 +195,8 @@ export const SCENARIO_LEDGER_SEEDS = Object.freeze({
         amountReceivedKsh: 1440000,
         directCostsKsh: 0,
         monthsObserved: 12,
-        observationStartDate: "2025-11-01",
-        observationEndDate: "2026-10-31"
+        observationStartDate: DEFAULT_START_DATE,
+        observationEndDate: DEFAULT_END_DATE
       })
     ])
   }),

@@ -1,0 +1,267 @@
+/**
+ * Local Declaration Verification & Change Detector
+ *
+ * IMPORTANT BOUNDARY:
+ * This module implements a deterministic client-side FNV-1a fingerprint used
+ * strictly as a local demonstration change detector. It is NOT a cryptographic
+ * security mechanism and does NOT provide tamper-proof integrity.
+ * Production integrity requires server-side authenticated records with
+ * appropriate HMAC or digital signature controls.
+ */
+
+import { DEFAULT_COMMON_ASSESSMENT_PERIOD } from "./household-income.js";
+
+export const DECLARATION_VERIFICATION_DISCLAIMER =
+  "Local demonstration change detector only (non-cryptographic FNV-1a fingerprint). Not a cryptographic integrity mechanism or live SHA verification.";
+
+export function canonicalizeForFingerprint(value) {
+  if (Array.isArray(value)) {
+    return value.map(canonicalizeForFingerprint);
+  }
+  if (value && typeof value === "object") {
+    return Object.keys(value)
+      .sort()
+      .reduce((result, key) => {
+        if (value[key] !== undefined) {
+          result[key] = canonicalizeForFingerprint(value[key]);
+        }
+        return result;
+      }, {});
+  }
+  if (typeof value === "number" && !Number.isFinite(value)) {
+    return null;
+  }
+  return value;
+}
+
+export function fingerprintDeclaration(value) {
+  const serialized = JSON.stringify(canonicalizeForFingerprint(value ?? {}));
+  let hash = 2166136261;
+  for (let i = 0; i < serialized.length; i++) {
+    hash ^= serialized.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return "DEMO-" + (hash >>> 0).toString(16).toUpperCase().padStart(8, "0");
+}
+
+function normalizeExpenseSnapshot(expense) {
+  return {
+    id: expense?.id ?? null,
+    category: expense?.category ?? "",
+    amountKsh: expense?.amountKsh ?? null,
+    description: expense?.description || ""
+  };
+}
+
+function normalizeIncomeSourceSnapshot(source) {
+  return {
+    id: source?.id ?? null,
+    sourceType: source?.sourceType ?? "",
+    label: source?.label || "",
+    amountReceivedKsh: source?.amountReceivedKsh ?? null,
+    directCostsKsh: source?.directCostsKsh ?? null,
+    observationStartDate: source?.observationStartDate ?? null,
+    observationEndDate: source?.observationEndDate ?? null,
+    monthsObserved: source?.monthsObserved ?? null,
+    manuallyEditedDuration: Boolean(source?.manuallyEditedDuration),
+    openingStockKsh: source?.openingStockKsh ?? null,
+    closingStockKsh: source?.closingStockKsh ?? null,
+    expenses: Array.isArray(source?.expenses)
+      ? source.expenses.map(normalizeExpenseSnapshot)
+      : [],
+    includedInSourceId: source?.includedInSourceId ?? null,
+    overlapAmountKsh: source?.overlapAmountKsh ?? null,
+    alreadyIncludedElsewhere: Boolean(source?.alreadyIncludedElsewhere),
+    targetSourceId: source?.targetSourceId ?? null,
+    reimbursementTargetSourceId: source?.reimbursementTargetSourceId ?? null,
+    linkedExpenseIds: Array.isArray(source?.linkedExpenseIds)
+      ? [...source.linkedExpenseIds].map(String).sort()
+      : [],
+    isPersonalReimbursement: Boolean(source?.isPersonalReimbursement),
+    reimbursementCategory: source?.reimbursementCategory || "",
+    isSeasonal: Boolean(source?.isSeasonal),
+    isActive: source?.isActive !== false,
+    inactiveReason: source?.inactiveReason || "",
+    isCustodialVerified: source?.isCustodialVerified ?? null,
+    chamaSubType: source?.chamaSubType || ""
+  };
+}
+
+function normalizeReviewDecisions(trustedFlowDecisions, calculationResult) {
+  const decisionMap =
+    trustedFlowDecisions &&
+    typeof trustedFlowDecisions === "object" &&
+    !Array.isArray(trustedFlowDecisions)
+      ? trustedFlowDecisions
+      : {};
+
+  const decisions = Object.keys(decisionMap)
+    .sort()
+    .map((key) => {
+      const dec = decisionMap[key];
+      return {
+        flowId: dec?.flowId ?? key,
+        decisionId: dec?.decisionId ?? null,
+        status: dec?.status ?? null,
+        outcome: dec?.outcome ?? null,
+        reviewerSubject: dec?.reviewerSubject ?? null,
+        decidedAt: dec?.decidedAt ?? null,
+        reviewBasis: dec?.reviewBasis ?? null,
+        mode: dec?.mode ?? null,
+      };
+    });
+
+  const outcomes = Array.isArray(calculationResult?.lines)
+    ? calculationResult.lines
+        .filter((line) => line.flowReviewStatus || line.reviewDecisionId || line.requiresFlowReview)
+        .map((line) => ({
+          sourceId: line.sourceId ?? null,
+          flowReviewStatus: line.flowReviewStatus ?? null,
+          flowReviewReason: line.flowReviewReason ?? null,
+          classificationCode: line.classificationCode ?? null,
+          earnedBaseTreatment: line.earnedBaseTreatment ?? null,
+          reviewDecisionId: line.reviewDecisionId ?? null,
+          verificationProvenance: line.verificationProvenance ?? null,
+        }))
+    : [];
+
+  return {
+    decisions,
+    outcomes,
+  };
+}
+
+function normalizeAssessmentPeriod(period) {
+  const effective = period || DEFAULT_COMMON_ASSESSMENT_PERIOD;
+  return {
+    startDate: effective.startDate ?? null,
+    endDate: effective.endDate ?? null,
+    windowMonths: effective.windowMonths ?? 12,
+    basis: effective.basis ?? null,
+    timezone: effective.timezone ?? "Africa/Nairobi",
+    enforceReferenceWindow: Boolean(effective.enforceReferenceWindow)
+  };
+}
+
+export function buildDeclarationVerificationPayload({
+  inputs = {},
+  commonAssessmentPeriod = null,
+  adminParams = {},
+  trustedFlowDecisions = null,
+  calculationResult = null,
+  modelVersion = "declared-income-agi-v1.1",
+  calculationVersion = "household-income-ledger-v1.2"
+} = {}) {
+  const incomeSources = Array.isArray(inputs?.incomeSources)
+    ? inputs.incomeSources.map(normalizeIncomeSourceSnapshot)
+    : [];
+  const effectiveDecisions = trustedFlowDecisions ?? inputs?.trustedFlowDecisions ?? null;
+  const effectiveCalculationResult =
+    calculationResult ?? inputs?.incomeAssessmentSnapshot ?? null;
+
+  return {
+    versions: {
+      modelVersion,
+      calculationVersion,
+      enableExperimentalPolicyAdjustments:
+        adminParams?.enableExperimentalPolicyAdjustments === true,
+      policyParameters: {
+        tier1CostOfLiving: adminParams?.tier1CostOfLiving ?? null,
+        tier2CostOfLiving: adminParams?.tier2CostOfLiving ?? null,
+        ruralCostOfLiving: adminParams?.ruralCostOfLiving ?? null,
+        urbanCostOfLiving: adminParams?.urbanCostOfLiving ?? null,
+        tier1RentCap: adminParams?.tier1RentCap ?? null,
+        tier2RentCap: adminParams?.tier2RentCap ?? null,
+        ruralRentCap: adminParams?.ruralRentCap ?? null,
+        triangulationOffline: Boolean(adminParams?.triangulationOffline)
+      }
+    },
+    commonAssessmentPeriod: normalizeAssessmentPeriod(commonAssessmentPeriod),
+    householdIncomeInputs: {
+      hasNoEarnedIncome: Boolean(inputs?.hasNoEarnedIncome),
+      monthlyNetEarnedIncome: inputs?.monthlyNetEarnedIncome ?? null,
+      allowDemoDirectEntry: Boolean(inputs?.allowDemoDirectEntry),
+      householdSize: inputs?.householdSize ?? null,
+      dependantCount: inputs?.dependantCount ?? null,
+      county: inputs?.county ?? null,
+      ownershipStatus: inputs?.ownershipStatus ?? null,
+      monthlyRent: inputs?.monthlyRent ?? null,
+      hasChronicIllness: Boolean(inputs?.hasChronicIllness),
+      hasRegisteredDisability: Boolean(inputs?.hasRegisteredDisability),
+      receivesAid: Boolean(inputs?.receivesAid),
+      isRefugee: Boolean(inputs?.isRefugee),
+      headAge: inputs?.headAge ?? null,
+      headGender: inputs?.headGender ?? null,
+      consentWithheld: Boolean(inputs?.consentWithheld),
+      isSeasonalWorker: Boolean(inputs?.isSeasonalWorker),
+      lowSeasonRetainedBalance: inputs?.lowSeasonRetainedBalance ?? null,
+      isGroupTreasurer: Boolean(inputs?.isGroupTreasurer),
+      avgRetainedBalance: inputs?.avgRetainedBalance ?? null,
+      grossMpesaMonthly: inputs?.grossMpesaMonthly ?? null,
+      transactionCount: inputs?.transactionCount ?? null,
+      fulizaDefaults: inputs?.fulizaDefaults ?? null,
+      diasporaRemittances: inputs?.diasporaRemittances ?? null,
+      hasSaccoAccount: Boolean(inputs?.hasSaccoAccount),
+      saccoShareCapital: inputs?.saccoShareCapital ?? null,
+      kraPinType: inputs?.kraPinType ?? null,
+      isNtsaVerified: Boolean(inputs?.isNtsaVerified),
+      assets: Array.isArray(inputs?.assets) ? [...inputs.assets] : [],
+      vehicles: Array.isArray(inputs?.vehicles) ? inputs.vehicles : [],
+      motorcycles: Array.isArray(inputs?.motorcycles) ? inputs.motorcycles : [],
+      landParcels: Array.isArray(inputs?.landParcels) ? inputs.landParcels : [],
+      landAcreage: inputs?.landAcreage ?? null,
+      livestockCount: inputs?.livestockCount ?? null,
+      rentalProperties: Array.isArray(inputs?.rentalProperties)
+        ? inputs.rentalProperties
+        : []
+    },
+    incomeSources,
+    // Separate record for independently supplied review decisions & guard outcomes
+    reviewDecisions: normalizeReviewDecisions(effectiveDecisions, effectiveCalculationResult)
+  };
+}
+
+export function createDeclarationVerificationRecord(params = {}) {
+  const payload = buildDeclarationVerificationPayload(params);
+  const fingerprint = fingerprintDeclaration(payload);
+  return {
+    fingerprint,
+    snapshot: payload,
+    verifiedAt: new Date().toISOString(),
+    status: "LOCAL_CHANGE_DETECTOR_CONFIRMED",
+    isCryptographicProof: false,
+    securityDisclaimer: DECLARATION_VERIFICATION_DISCLAIMER
+  };
+}
+
+export function checkDeclarationVerificationStatus(verifiedRecord, currentParams = {}) {
+  const currentPayload = buildDeclarationVerificationPayload(currentParams);
+  const currentFingerprint = fingerprintDeclaration(currentPayload);
+
+  if (!verifiedRecord || !verifiedRecord.fingerprint) {
+    return {
+      isVerified: false,
+      isMatch: false,
+      status: "NOT_YET_CONFIRMED",
+      verifiedFingerprint: null,
+      currentFingerprint,
+      reason: "Declaration has not been confirmed on the verification step yet.",
+      securityDisclaimer: DECLARATION_VERIFICATION_DISCLAIMER
+    };
+  }
+
+  const isMatch = verifiedRecord.fingerprint === currentFingerprint;
+  return {
+    isVerified: isMatch,
+    isMatch,
+    status: isMatch
+      ? "MATCHES_CONFIRMED_DECLARATION"
+      : "INVALIDATED_BY_SUBSEQUENT_EDIT",
+    verifiedFingerprint: verifiedRecord.fingerprint,
+    currentFingerprint,
+    reason: isMatch
+      ? "Current declaration inputs match the confirmed snapshot fingerprint."
+      : "A calculation-affecting input or assessment period changed after confirmation. Re-confirmation is required.",
+    securityDisclaimer: DECLARATION_VERIFICATION_DISCLAIMER
+  };
+}

@@ -191,7 +191,7 @@ export default function DeckControls({
             className="v3-deck-quick-btn"
             onClick={() => onNavigate(hasResults ? "receipt" : "review")}
           >
-            {hasResults ? "Statement (11)" : "Review (08)"}
+            {hasResults ? "Statement (12)" : "Review (09)"}
           </button>
         )}
       </div>

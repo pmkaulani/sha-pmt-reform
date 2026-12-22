@@ -60,7 +60,7 @@ export function createPilotReviewCase({
   }
 
   return {
-    reviewCaseId: `rev-case-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
+    reviewCaseId: `rev-case-${globalThis.crypto?.randomUUID?.() || Date.now()}`,
     candidateAssessmentReference,
     modelVersion,
     reviewReason,

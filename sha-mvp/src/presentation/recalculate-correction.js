@@ -21,9 +21,19 @@ import {
 import {
   calculateProposedModelVersions
 } from "../lib/model-versioning.js";
+import { STATUTORY_CITATIONS } from "../lib/statutory-citations.js";
 
 function cloneData(value) {
   return JSON.parse(JSON.stringify(value));
+}
+
+function generateLocalCorrectionReference() {
+  const now = new Date();
+  const datePart = `${now.getUTCFullYear()}${String(now.getUTCMonth() + 1).padStart(2, "0")}${String(now.getUTCDate()).padStart(2, "0")}`;
+  const suffix = globalThis.crypto?.randomUUID?.()
+    ? globalThis.crypto.randomUUID().slice(0, 6).toUpperCase()
+    : Math.random().toString(36).slice(2, 8).toUpperCase();
+  return `LOCAL-CORR-${datePart}-${suffix}`;
 }
 
 export function recalculateCorrectedSource({
@@ -33,6 +43,7 @@ export function recalculateCorrectedSource({
   correctedAmountReceivedKsh,
   correctedCostsKsh = null,
   explanation = "",
+  evidenceRef = "",
   adminParams = {}
 }) {
   if (!originalInputs || !originalResults) {
@@ -116,7 +127,10 @@ export function recalculateCorrectedSource({
   // Preserve the original assessment's reference period
   const assessmentPeriod =
     originalInputs.incomeAssessmentSnapshot?.commonAssessmentPeriod ||
+    originalInputs.commonAssessmentPeriod ||
     DEFAULT_COMMON_ASSESSMENT_PERIOD;
+
+  correctedInputs.commonAssessmentPeriod = assessmentPeriod;
 
   const effectiveSources = resolveEffectiveIncomeSources(
     sources,
@@ -187,23 +201,34 @@ export function recalculateCorrectedSource({
   const monthlyDifference =
     revisedMonthly - originalMonthly;
 
+  const originalFloorApplied = originalResults.next?.minimumContributionFloorApplied === true;
   const floorStillApplied =
     revisedResult.minimumContributionFloorApplied === true;
+  const originalAuthoritativeAnnual =
+    originalResults.next?.contributionCalculation?.authoritativeAnnualContribution ??
+    (originalFloorApplied ? 3600 : (originalResults.next?.contributionCalculation?.annualContributionAtRate ?? originalAGI * 0.0275));
+  const revisedAuthoritativeAnnual =
+    revisedResult.contributionCalculation?.authoritativeAnnualContribution ??
+    (floorStillApplied ? 3600 : (revisedResult.contributionCalculation?.annualContributionAtRate ?? revisedAGI * 0.0275));
+  const revisedIsMonthlyRounded =
+    revisedResult.contributionCalculation?.isMonthlyEquivalentRounded === true;
+  const revisedExactMonthly =
+    revisedResult.contributionCalculation?.exactMonthlyEquivalent ?? revisedMonthly;
 
   // Plain-language explanation of why the result changed or stayed the same
   let explanationText = "";
   if (monthlyDifference === 0) {
     if (floorStillApplied) {
       explanationText =
-        "Even after correcting the source amount, the calculated 2.75% contribution remains below the statutory minimum floor of KSh 300/month (Regulation 18(2)). The payable amount therefore remains KSh 300/month.";
+        `Even after correcting the source amount, the calculated ${STATUTORY_CITATIONS.annualRatePct} contribution remains below the statutory minimum floor of KSh ${STATUTORY_CITATIONS.monthlyFloorKsh}/month (${STATUTORY_CITATIONS.nonSalariedFloor}). The payable amount therefore remains KSh ${STATUTORY_CITATIONS.monthlyFloorKsh}/month.`;
     } else {
       explanationText =
         "The corrected amount produced identical net monthly earnings after accounting for expenses and observation periods.";
     }
   } else if (monthlyDifference < 0) {
-    explanationText = `Reducing the reported source amount lowered the household's annual Adjusted Gross Income from KSh ${originalAGI.toLocaleString()} to KSh ${revisedAGI.toLocaleString()}, reducing the calculated monthly contribution by KSh ${Math.abs(monthlyDifference).toLocaleString()} (from KSh ${originalMonthly.toLocaleString()} to KSh ${revisedMonthly.toLocaleString()}).${floorStillApplied ? " The Regulation 18(2) statutory minimum floor of KSh 300/month was applied." : ""}`;
+    explanationText = `Reducing the reported source amount lowered the household's annual Adjusted Gross Income from KSh ${originalAGI.toLocaleString()} to KSh ${revisedAGI.toLocaleString()}, reducing the calculated monthly contribution by KSh ${Math.abs(monthlyDifference).toLocaleString()} (from KSh ${originalMonthly.toLocaleString()} to KSh ${revisedMonthly.toLocaleString()}).${floorStillApplied ? ` The ${STATUTORY_CITATIONS.nonSalariedFloor} statutory minimum floor of KSh ${STATUTORY_CITATIONS.monthlyFloorKsh}/month was applied.` : ""}`;
   } else {
-    explanationText = `Increasing the reported source amount increased the household's annual Adjusted Gross Income from KSh ${originalAGI.toLocaleString()} to KSh ${revisedAGI.toLocaleString()}, increasing the calculated monthly contribution by KSh ${monthlyDifference.toLocaleString()} (from KSh ${originalMonthly.toLocaleString()} to KSh ${revisedMonthly.toLocaleString()}).${floorStillApplied ? " The Regulation 18(2) statutory minimum floor of KSh 300/month still applies." : ""}`;
+    explanationText = `Increasing the reported source amount increased the household's annual Adjusted Gross Income from KSh ${originalAGI.toLocaleString()} to KSh ${revisedAGI.toLocaleString()}, increasing the calculated monthly contribution by KSh ${monthlyDifference.toLocaleString()} (from KSh ${originalMonthly.toLocaleString()} to KSh ${revisedMonthly.toLocaleString()}).${floorStillApplied ? ` The ${STATUTORY_CITATIONS.nonSalariedFloor} statutory minimum floor of KSh ${STATUTORY_CITATIONS.monthlyFloorKsh}/month still applies.` : ""}`;
   }
 
   // Construct a full results object for the revised state
@@ -227,9 +252,39 @@ export function recalculateCorrectedSource({
     correctedSnapLine?.totalReportedCostsKsh ??
     (hasCosts ? correctedCosts : originalSourceCosts);
 
+  const origEarnedLines = (originalResults.next?.incomeAssessmentSnapshot?.lines || []).filter(
+    l => l.bucket === "EARNED"
+  );
+  const corrEarnedLines = (correctedSnapshot.lines || []).filter(
+    l => l.bucket === "EARNED"
+  );
+  const originalTotalGross = origEarnedLines.reduce(
+    (sum, l) => sum + (Number(l.totalReceivedKsh) || 0),
+    0
+  );
+  const originalTotalCosts = origEarnedLines.reduce(
+    (sum, l) => sum + (Number(l.totalReportedCostsKsh) || 0),
+    0
+  );
+  const revisedTotalGross = corrEarnedLines.reduce(
+    (sum, l) => sum + (Number(l.totalReceivedKsh) || 0),
+    0
+  );
+  const revisedTotalCosts = corrEarnedLines.reduce(
+    (sum, l) => sum + (Number(l.totalReportedCostsKsh) || 0),
+    0
+  );
+
+  const correctionReference = generateLocalCorrectionReference();
+  const normalizedEvidenceRef = String(evidenceRef || "").trim() || null;
+
   return {
+    correctionReference,
+    correctionStatus: "LOCAL_RECALCULATION_AWAITING_REVIEW",
+    isOfficiallyApproved: false,
     sourceId,
     explanation,
+    evidenceRef: normalizedEvidenceRef,
     correctedInputs,
     correctedSnapshot,
     correctedVersions,
@@ -243,6 +298,11 @@ export function recalculateCorrectedSource({
       originalSourceCosts,
       correctedSourceCosts: correctedSourceCostsFinal,
       costsDifference: correctedSourceCostsFinal - originalSourceCosts,
+
+      originalTotalGross,
+      revisedTotalGross,
+      originalTotalCosts,
+      revisedTotalCosts,
 
       originalNetMonthly,
       revisedNetMonthly,
@@ -259,8 +319,13 @@ export function recalculateCorrectedSource({
       revisedMonthlyContribution: revisedMonthly,
       monthlyDifference,
 
+      originalAuthoritativeAnnualContribution: originalAuthoritativeAnnual,
+      revisedAuthoritativeAnnualContribution: revisedAuthoritativeAnnual,
+      revisedExactMonthlyEquivalent: revisedExactMonthly,
+      revisedIsMonthlyEquivalentRounded: revisedIsMonthlyRounded,
+
       minimumFloorStillApplied: floorStillApplied,
-      originalFloorApplied: originalResults.next?.minimumContributionFloorApplied === true,
+      originalFloorApplied,
 
       explanationText
     }

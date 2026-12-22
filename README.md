@@ -91,7 +91,7 @@ The declared-income engine and demonstration interface have undergone an end-to-
    - **Source-Specific Reimbursements**: Reimbursements support target source linkage (`targetSourceId`) and personal/medical designation (`isPersonalReimbursement`). Unrelated personal reimbursements or reimbursements tied to sources without operating expenses do not block assessment; unresolved reimbursements against business expenses trigger `REIMBURSEMENT_RECONCILIATION_REQUIRED`.
 
 4. **Separation of Statutory Contribution Floor from Indigence:**
-   - In compliance with the Social Health Insurance (General) Regulations, 2024 (Legal Notice No. 49 of 2024), applying the statutory KSh 300/mo minimum contribution floor under **Regulation 17(2)** (and the 2.75% rate under **Regulation 17(1)**) does NOT constitute an automated determination of indigence or subsidy approval under **Regulation 18**. Means-testing parameters are established pursuant to **Regulation 21**.
+   - In compliance with the Social Health Insurance (General) Regulations, 2024 (Legal Notice No. 49 of 2024), applying the statutory KSh 300/mo minimum contribution floor under **Regulation 18(2)** (and the 2.75% rate under **Regulation 18(1)**) does NOT constitute an automated determination of indigence or subsidy approval under **Regulation 19**. (**Regulation 17** governs salaried employment contributions; means-testing criteria are established pursuant to **Regulation 21**.)
    - The arbitrary KSh 131,000 threshold has been eliminated as an automated indigence determinant; active models return `isIndigent: null` and assign `minimumContributionFloorApplied: true` (`MINIMUM_CONTRIBUTION_FLOOR`).
    - Vulnerability indicators (social assistance, refugee status, elderly low-liquidity head, child head) generate `financialAssistanceReviewReasons` routing to `REQUIRES_AUTHORISED_REVIEW` rather than premature automated subsidy grants.
 
@@ -109,7 +109,7 @@ The declared-income engine and demonstration interface have undergone an end-to-
      - *Section A:* Assessment & Household Identification (Profile, County, Model Version, Reference Window).
      - *Section B:* Itemised Earned Income Breakdown (Gross receipts, itemised expenses, stock accounting, net earnings).
      - *Section C:* Annual Reconciliation & Statutory Basis (12-month rule, annualised AGI, excluded fiduciary/assistance flows).
-     - *Section D:* Contribution Calculation & Statutory Floor Rules (2.75% rate, Regulation 17(2) KSh 300 floor vs Regulation 18 financial assistance).
+     - *Section D:* Contribution Calculation & Statutory Floor Rules (2.75% rate under Regulation 18(1), Regulation 18(2) KSh 300 floor vs Regulation 19 financial assistance).
      - *Section E:* Assessment & Evidence Status (Review flags, provisional gating badges).
      - *Section F:* Plain-Language Summary Statement.
    - **Collapsible Research Sliders:** Admin parameters and policy toggles are cleanly housed under a collapsed "Advanced Research Parameters (Prototype Sliders — Experimental)" section beneath the assessment form.
@@ -133,12 +133,12 @@ This reform aligns with major policy, judicial, and statistical developments acr
 
 ---
 
-## Where SHA Stands Now (October 2026)
+## Where SHA Stands Now (December 2026)
 
 - **Defense of Means-Testing Tool:** Following the joint "Error by Design" investigative report (Africa Uncensored, Lighthouse Reports, and The Guardian in May 2026), SHA defended its Means Testing Instrument, stating that it continues to refine assessment models as more administrative and household data becomes available.
 - **Appeals & Administrative Recalibration:** SHA announced initiatives to strengthen dispute resolution and appeals, including clearer communication on premium determinations, multi-channel dispute lodgement (digital and assisted CHP channels), shortened review timelines, and administrative adjustments for verified discrepancies.
 - **Reported Premium Distribution:** In May 2026, SHA stated that 92% of assessed informal households are assigned premiums of KSh 850 or less (with 45% assessed between KSh 300–500 and 47% between KSh 501–850).
-- **Transparency Gap Remains:** As of October 2026, neither the empirical regression coefficients nor a revised algorithm codebase has been published, leaving the computational basis of household means testing opaque to the public.
+- **Transparency Gap Remains:** As of December 2026, neither the empirical regression coefficients nor a revised algorithm codebase has been published, leaving the computational basis of household means testing opaque to the public.
 - **Operational Status:** County remittance compliance remains a significant operational bottleneck, with SHA reporting in September 2026 that only nine counties meet monthly statutory remittance deadlines, while cumulative disbursements to healthcare providers have reached KSh 215 billion since scheme inception.
 
 ---
@@ -146,31 +146,50 @@ This reform aligns with major policy, judicial, and statistical developments acr
 ## Repository Structure
 
 ```
-├── docs/                           # Policy, legal, audit & financial documentation
-│   ├── SHA_Financial_Model.xlsx    # Revenue & compliance projections
-│   ├── SHA_Impact_Summary.xlsx     # Impact metrics
-│   ├── IMPLEMENTATION_ROADMAP.xlsx # Phased rollout timeline
-│   ├── EXECUTIVE_SUMMARY_ONE_PAGER.docx
-│   ├── SHA_Algorithm_v2.1_Documentation.docx
-│   ├── AI_BILL_2026_COMPLIANCE.docx
-│   ├── LEGAL_ETHICAL_ARCHITECTURAL_EVALUATION.docx
-│   ├── PRIVACY_POLICY.docx
-│   ├── KIPPRA_SUBMISSION_LETTER.docx
-│   └── ... (full document set)
+├── .github/workflows/
+│   └── sha-mvp-ci.yml              # CI test + Vite build workflow
 │
-├── explainer/                      # Standalone interactive explainer webpage
-│   └── index.html                  # Visual walkthrough of PMT flaws and AGI solutions
+├── docs/                           # Policy, legal, audit & financial documentation
+│   ├── institutional-handover/     # Governance, pilot, model & risk handover pack
+│   ├── archive/SUPERSEDED_NOTICE.md
+│   └── ... (governance, audit, evaluation & briefing docs)
 │
 ├── sha-mvp/                        # Interactive web MVP (Vite + React / JavaScript)
 │   ├── src/
-│   │   ├── App.jsx                    # Simulation UI and demonstration tabs
-│   │   ├── AppealPreparationTab.jsx   # Local challenge-statement preparation demo
-│   │   └── lib/
-│   │       ├── AlgorithmSimulation.js # Deterministic AGI rules engine and illustrative PMT-style baseline
-│   │       ├── Logger.js              # Browser-session audit buffer
-│   │       └── hash.js                # Demo identifier hashing utility
-│   ├── public/
-│   ├── index.html
+│   │   ├── App.jsx                        # Guided/workspace shell & 4-stage assessment UI
+│   │   ├── DemoCalculationReceipt.jsx     # Workspace calculation receipt & challenge view
+│   │   ├── AppealPreparationTab.jsx       # Local challenge-statement preparation demo
+│   │   ├── ContributionStatementTab.jsx   # Structured member contribution statement tab
+│   │   ├── OfficerReviewTab.jsx           # Local officer-review simulation tab
+│   │   ├── EvaluationLabTab.jsx           # Synthetic empirical comparison & metrics lab
+│   │   ├── EvidenceReadinessTab.jsx       # Data dictionary & SHA request readiness
+│   │   ├── PilotReadinessTab.jsx          # Pilot governance & stage-gate checklist
+│   │   ├── ModelVersionsTab.jsx           # Original AGI v2.1 vs Declared-Income AGI view
+│   │   ├── presentation/                  # 11-slide interactive briefing deck + Appendices A1/A2
+│   │   │   ├── PresentationV3.jsx         # Main deck slides & Appendix A1/A2 workflows
+│   │   │   ├── DeckShell.jsx              # 16:9 stage, keyboard & fullscreen controller
+│   │   │   ├── DeckControls.jsx           # Top utility bar & footer slide navigation
+│   │   │   ├── SlideOverview.jsx          # On-demand thumbnail slide sorter
+│   │   │   ├── PresenterNotes.jsx         # Presenter speaking-notes drawer
+│   │   │   ├── ContributionStatementDocument.jsx
+│   │   │   ├── scenario-ledgers.js        # Relative-window synthetic demonstration ledgers
+│   │   │   ├── receipt-view-model.js      # Snapshot-to-statement view adapter
+│   │   │   ├── v3-statement-formatter.js  # 100-col monospaced statement formatter
+│   │   │   └── recalculate-correction.js  # Immutable cloned-snapshot correction preview
+│   │   └── lib/                           # 31 deterministic engine, ledger & governance modules
+│   │       ├── statutory-citations.js     # Canonical LN 49/2024 citation constants
+│   │       ├── household-income.js        # Declared-income ledger, COGS & window gating
+│   │       ├── AlgorithmSimulation.js     # Declared-income AGI rules engine & baseline comparator
+│   │       ├── AlgorithmSimulation.original-agi-v2.1.js # Preserved historical AGI v2.1 snapshot
+│   │       ├── model-versioning.js        # Dual-version runner
+│   │       ├── assessment-flow.js         # Assessment step rules & visibility guards
+│   │       ├── review-workflow.js / appeal-workflow.js # Local review & draft helpers
+│   │       ├── evaluation-*.js / pilot-*.js / data-*.js / sha-*.js # Governance & readiness libs
+│   │       ├── Logger.js                  # Browser-session audit buffer
+│   │       └── hash.js                    # Demo identifier hashing utility
+│   ├── tests/                             # 20 Node test suites (`node --test tests/*.test.js`)
+│   ├── index.html / app.html              # Research landing page & React deck entry
+│   ├── vercel.json                        # Production security headers
 │   └── package.json
 │
 ├── .gitignore
@@ -216,16 +235,16 @@ npm run dev
 
 ### Testing & Verification
 
-The test suite includes 263 comprehensive unit and integration tests covering calculation integrity, 12-month calendar boundaries, inventory accounting, reimbursement matching, model output differences, and statutory compliance:
+The automated test suite across 20 test files (`sha-mvp/tests/*.test.js`) covers calculation integrity, 12-month calendar boundaries, inventory accounting, reimbursement matching, model output differences, input hardening, and statutory citation consistency:
 
 ```bash
 cd sha-mvp
-node --test tests/*.test.js
+npm test
 npm run build
 ```
 
-- **Test Suite Results:** 263 tests passing (0 failures, 0 regressions).
-- **Production Build:** Clean Vite production bundle generation.
+- **Test Suite:** Run `npm test` (`node --test tests/*.test.js`) to verify all suites pass with zero failures.
+- **Production Build:** `npm run build` generates the Vite production bundle.
 
 ---
 
@@ -279,25 +298,27 @@ The proposed architecture illustrates how triangulated data could be governed if
    - **Secondary Proxy Layer:** The algorithm shifts weighting to verified physical capital (land, livestock, commercial assets) while preserving baseline demographic allowances.
    - **Digital Ghost Protocol:** Indigent citizens with zero digital and physical footprints are assigned a provisional KSh 300 base tier and routed for **mandatory verification by a Community Health Promoter (CHP)** within 90 days, providing an accountable offline safety net inspired by Indonesia's village verification model.
 
-### System Architecture
+### Target System Architecture (Conceptual — Not Built in Prototype)
+
+> **Note:** The diagram below illustrates a **conceptual future target architecture** if authenticated external integrations, USSD channels, and formal explainability modules were built. **None** of the USSD, KRA/NTSA/MNO APIs, ML ensemble, or SHAP components are implemented in this browser prototype; see [Prototype Status, Scope & Limitations](#prototype-status-scope--limitations) above.
 
 ```mermaid
 flowchart TD
-    Citizen([Citizen / eCitizen]) --> USSD{USSD Gateway \n*147#}
-    USSD --> App(MVP Interface \nApp.jsx)
-    App --> AGI[AGI Ensemble Engine \nAlgorithmSimulation.js]
+    Citizen([Citizen / eCitizen]) --> USSD{USSD Gateway\nConceptual Target — Not Built}
+    USSD --> App(MVP Interface\nApp.jsx & PresentationV3.jsx)
+    App --> AGI[Deterministic AGI Rules Engine\nAlgorithmSimulation.js & household-income.js]
     
-    subgraph Triangulation Layer
-        AGI <--> KRA[(KRA API\nIncome/PIN)]
-        AGI <--> NTSA[(NTSA API\nVehicles)]
-        AGI <--> MNO[(MNO Gateway\nM-Pesa/Airtel)]
+    subgraph Conceptual Triangulation Layer — Not Connected
+        AGI <--> KRA[(KRA API\nNot Connected)]
+        AGI <--> NTSA[(NTSA API\nNot Connected)]
+        AGI <--> MNO[(MNO Gateway\nNot Connected)]
     end
     
-    AGI --> Fraud{Fraud Engine \n18 Flags}
-    Fraud -- Digital Ghost --> CHP[CHP Physical Verification]
-    Fraud -- Flagged --> Manual[Manual Review \nCHP/DPA §35]
-    Fraud -- Cleared --> Tier(Tier Classification \nKSh 300 - KSh 5,000)
-    Tier --> SHAP[SHAP Explainability \n*147*4#]
+    AGI --> Fraud{Heuristic Review Rules\nNot Calibrated ML}
+    Fraud -- Digital Ghost --> CHP[CHP Physical Verification\nConceptual Workflow]
+    Fraud -- Flagged --> Manual[Manual Review\nLocal Demo Only]
+    Fraud -- Cleared --> Tier(Contribution Output\nKSh 300 Floor / 2.75% Rate)
+    Tier --> Explain[Rule-Line Statement\nNo SHAP Implementation]
 ```
 
 ---

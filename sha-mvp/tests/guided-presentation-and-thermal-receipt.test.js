@@ -109,8 +109,8 @@ test("Receipt: buildReceiptViewModel parses earned sources and separates non-ear
       amountReceivedKsh: 60000,
       directCostsKsh: 0,
       monthsObserved: 12,
-      observationStartDate: "2025-11-01",
-      observationEndDate: "2026-10-31",
+      observationStartDate: DEFAULT_COMMON_ASSESSMENT_PERIOD.startDate,
+      observationEndDate: DEFAULT_COMMON_ASSESSMENT_PERIOD.endDate,
       expenses: [
         { id: "e1", category: "STOCK_PURCHASES", amountKsh: 30000 },
         { id: "e2", category: "OTHER_OPERATING", amountKsh: 12000 }
@@ -123,8 +123,8 @@ test("Receipt: buildReceiptViewModel parses earned sources and separates non-ear
       sourceType: "REMITTANCES",
       amountReceivedKsh: 15000,
       monthsObserved: 12,
-      observationStartDate: "2025-11-01",
-      observationEndDate: "2026-10-31"
+      observationStartDate: DEFAULT_COMMON_ASSESSMENT_PERIOD.startDate,
+      observationEndDate: DEFAULT_COMMON_ASSESSMENT_PERIOD.endDate
     }
   ];
 
@@ -195,8 +195,8 @@ test("Receipt: fully cleared 12-month earned assessment produces standard receip
       amountReceivedKsh: 60000,
       directCostsKsh: 0,
       monthsObserved: 12,
-      observationStartDate: "2025-11-01",
-      observationEndDate: "2026-10-31",
+      observationStartDate: DEFAULT_COMMON_ASSESSMENT_PERIOD.startDate,
+      observationEndDate: DEFAULT_COMMON_ASSESSMENT_PERIOD.endDate,
       expenses: [
         { id: "e1", category: "STOCK_PURCHASES", amountKsh: 30000 },
         { id: "e2", category: "OTHER_OPERATING", amountKsh: 12000 }
@@ -210,8 +210,8 @@ test("Receipt: fully cleared 12-month earned assessment produces standard receip
       amountReceivedKsh: 30000,
       directCostsKsh: 0,
       monthsObserved: 12,
-      observationStartDate: "2025-11-01",
-      observationEndDate: "2026-10-31"
+      observationStartDate: DEFAULT_COMMON_ASSESSMENT_PERIOD.startDate,
+      observationEndDate: DEFAULT_COMMON_ASSESSMENT_PERIOD.endDate
     }
   ];
 
@@ -324,8 +324,8 @@ test("Challenge: recalculateCorrectedSource produces independent revised calcula
       amountReceivedKsh: 60000,
       directCostsKsh: 0,
       monthsObserved: 12,
-      observationStartDate: "2025-11-01",
-      observationEndDate: "2026-10-31",
+      observationStartDate: DEFAULT_COMMON_ASSESSMENT_PERIOD.startDate,
+      observationEndDate: DEFAULT_COMMON_ASSESSMENT_PERIOD.endDate,
       expenses: [
         { id: "e1", category: "STOCK_PURCHASES", amountKsh: 30000 },
         { id: "e2", category: "OTHER_OPERATING", amountKsh: 12000 }
@@ -400,8 +400,8 @@ test("Challenge: recalculating high-income correction increases rate-based contr
       amountReceivedKsh: 240000, // 20k/mo net -> 240k annual -> contribution = 550
       directCostsKsh: 0,
       monthsObserved: 12,
-      observationStartDate: "2025-11-01",
-      observationEndDate: "2026-10-31"
+      observationStartDate: DEFAULT_COMMON_ASSESSMENT_PERIOD.startDate,
+      observationEndDate: DEFAULT_COMMON_ASSESSMENT_PERIOD.endDate
     }
   ];
 

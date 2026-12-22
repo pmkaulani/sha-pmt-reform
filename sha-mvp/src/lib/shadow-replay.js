@@ -51,7 +51,7 @@ export function executeOfflineShadowReplay({
   datasetManifest = null,
   options = {}
 } = {}) {
-  const replayRunId = `replay-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
+  const replayRunId = `replay-${globalThis.crypto?.randomUUID?.() || Date.now()}`;
   const startedAt = new Date().toISOString();
   const pauseThreshold = options.pauseOnFailureRate ?? 0.10;
 

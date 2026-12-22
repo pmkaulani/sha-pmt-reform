@@ -1,5 +1,5 @@
 /**
- * Presentation Deck Slide Metadata (11 Main Slides + Appendices A1 and A2)
+ * Presentation Deck Slide Metadata (12 Main Slides + Appendices A1 and A2)
  *
  * Module-level constants shared between PresentationV3, DeckShell,
  * SlideOverview, and PresenterNotes. Presenter speaking notes stay in
@@ -64,8 +64,16 @@ export const MAIN_SLIDES = Object.freeze([
     note: "Treat Slide 07 as a second declaration form. Enter monthly M-PESA activity, retained balances, remittances, debt and SACCO context, then add any separate loan, reimbursement or chama cash-flow records. Explain that these fields remain separate from earned income unless a clear statutory rule says otherwise."
   },
   {
-    id: "review",
+    id: "verification",
     number: "08",
+    shortTitle: "Verification",
+    title: "Declaration verification",
+    theme: "light",
+    note: "Pause on Slide 08 to inspect declaration integrity before formal review. Make clear that no live SHA, KRA, NTSA, bank, or M-Pesa API is connected. Demonstrate the local non-cryptographic FNV-1a change-detector fingerprint: confirming a snapshot records a DEMO-XXXXXXXX fingerprint, and any subsequent edit to income, overlap, reimbursement, period, or household parameters invalidates that confirmation."
+  },
+  {
+    id: "review",
+    number: "09",
     shortTitle: "Review & confirm",
     title: "Review declaration",
     theme: "light",
@@ -73,7 +81,7 @@ export const MAIN_SLIDES = Object.freeze([
   },
   {
     id: "logic",
-    number: "09",
+    number: "10",
     shortTitle: "Calculation",
     title: "Calculation",
     theme: "light",
@@ -81,7 +89,7 @@ export const MAIN_SLIDES = Object.freeze([
   },
   {
     id: "methods",
-    number: "10",
+    number: "11",
     shortTitle: "Method comparison",
     title: "Method comparison",
     theme: "dark",
@@ -89,7 +97,7 @@ export const MAIN_SLIDES = Object.freeze([
   },
   {
     id: "receipt",
-    number: "11",
+    number: "12",
     shortTitle: "Statement",
     title: "Itemised statement",
     theme: "light",
