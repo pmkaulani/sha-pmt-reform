@@ -15,12 +15,13 @@ export default function SlideOverview({ activeSlideId, onSelect, onClose, hasRes
 
   const renderThumb = (slide) => {
     const isActive = slide.id === activeSlideId;
-    const isDark = slide.theme === "dark";
+    const motif = slide.motif || "narrative";
     return (
       <button
         key={slide.id}
         type="button"
-        className={`v3-overview-thumb${isActive ? " is-active" : ""}${isDark ? " is-dark" : ""}`}
+        className={`v3-overview-thumb${isActive ? " is-active" : ""}`}
+        data-motif={motif}
         onClick={() => {
           onSelect(slide.id);
           onClose();
@@ -31,7 +32,13 @@ export default function SlideOverview({ activeSlideId, onSelect, onClose, hasRes
         <div className="v3-overview-card">
           <div className="v3-overview-card-top">
             <span className="v3-overview-num">{slide.number}</span>
+            <span className="v3-overview-chapter">{slide.chapter || "Deck"}</span>
             {isActive && <span className="v3-overview-active-badge">Active</span>}
+          </div>
+          <div className={`v3-overview-mini v3-overview-mini--${motif}`} aria-hidden="true">
+            <span className="v3-mini-bar v3-mini-bar--wide" />
+            <span className="v3-mini-bar v3-mini-bar--short" />
+            <span className="v3-mini-block" />
           </div>
           <div className="v3-overview-card-title">{slide.title}</div>
           <div className="v3-overview-card-sub">{slide.shortTitle}</div>

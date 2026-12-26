@@ -1,3 +1,8 @@
+> [!WARNING]
+> **HISTORICAL / SUPERSEDED REPORT NOTICE (Updated 2026-12-25):** This archived November 2026 Phase 6.1 audit report predates the `declared-income-agi-v1.2` / `household-income-ledger-v1.3` hardening passes and is preserved verbatim below for provenance.
+> - **Superseded elements in this archive:** References to `Fraud` tab heuristics, automatic CHP verification pathways, `Digital Ghost`, `REQUIRES_AUTHORISED_REVIEW` financial-assistance routing, proxy livelihood scoring, and incomplete DPA 2019 citations have been superseded.
+> - **Authoritative current documentation:** See [../README.md](../README.md) (`Prototype Status, Scope & Limitations` and `Legal Design Mapping`).
+
 # Phase 6.1 — Final Integrity, Legal and Institutional Claims Audit Report
 **SHA Means-Testing Reform Prototype**  
 **Repository:** `pmkaulani/sha-pmt-reform`  

@@ -1,19 +1,19 @@
-// P-66 (CAJ BLOCKER): Structured logging for audit compliance
+// Structured prototype logging for local demonstration.
+// This module does not provide certified audit or regulatory compliance.
 // Uses console-based structured logging for the MVP.
 // In production, replace with pino or Sentry integration.
 //
-// FIX (audit v2) — read this before citing this file in a DPA/CAJ briefing:
-// Every createAuditRecord() call computes a DPA §39 retention schedule
-// (2-year raw-input purge, 7-year final-outcome retention) and hands it to
-// logger.audit() below. Until this fix, that record was written ONLY to
-// console.log — no backend, no database, nothing durable. The moment the
-// browser tab closed, the "7-year retention" record was gone. That's fine
-// for an MVP demo; it is not fine to imply to a Data Commissioner reviewer
-// that retention is actually happening. This file now (a) says so clearly,
-// and (b) keeps an in-session buffer with a manual JSON export, which is a
-// real stopgap an officer can use today — but it is NOT a substitute for a
-// real backend + database, and nothing here should be cited as satisfying
-// §39 on its own. Say that explicitly wherever this gets referenced.
+// Prototype audit-retention metadata. Retention periods and lawful processing
+// requirements require determination by the responsible data controller.
+//
+// In this browser-only demonstration, audit entries are written to console output
+// and held in a bounded in-session memory array with optional manual JSON export.
+// Reloading or closing the browser tab clears the session buffer; this is NOT a
+// durable database or a legally reviewed retention implementation, and does not
+// satisfy statutory retention requirements under the Data Protection Act, 2019.
+
+export const AUDIT_RETENTION_NOTICE =
+  "Prototype audit-retention metadata. Retention periods and lawful processing requirements require determination by the responsible data controller.";
 
 const LOG_LEVELS = { DEBUG: 0, INFO: 1, WARN: 2, ERROR: 3 };
 const CURRENT_LEVEL = LOG_LEVELS.INFO;

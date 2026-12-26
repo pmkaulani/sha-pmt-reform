@@ -9,7 +9,52 @@
  */
 
 import { DEFAULT_COMMON_ASSESSMENT_PERIOD, FLOW_CLASSIFICATION_BOUNDARY_NOTE } from "../lib/household-income.js";
+import {
+  MISSING_MODEL_VERSION,
+  MISSING_LEDGER_VERSION
+} from "../lib/model-versions-constants.js";
 import { STATUTORY_CITATIONS } from "../lib/statutory-citations.js";
+import {
+  resolveAssessmentContribution,
+  resolveFinancialAssistanceBoundary
+} from "../lib/contribution-calculation.js";
+
+/**
+ * Normalizes optional demonstration payment record display so no synthetic transaction
+ * reference or fake KSh paid figure is fabricated when no payment simulation occurred.
+ */
+export function resolveDemoPaymentDisplay(mockPayment) {
+  const hasSimulatedPayment = Boolean(
+    mockPayment &&
+      typeof mockPayment === "object" &&
+      typeof mockPayment.receiptReference === "string" &&
+      mockPayment.receiptReference.trim() !== ""
+  );
+
+  if (!hasSimulatedPayment) {
+    return {
+      hasSimulatedPayment: false,
+      receiptReference: "NO DEMONSTRATION PAYMENT TRANSACTION GENERATED",
+      referenceLabel: "None generated",
+      channel: "None (no demonstration payment simulated; M-Pesa not connected)",
+      amountPaidKsh: 0,
+      frequency: "Not initiated (evaluated contribution above is separate from simulated payments)",
+      statusLabel: "NO_PAYMENT_GENERATED (In-memory session only)"
+    };
+  }
+
+  return {
+    hasSimulatedPayment: true,
+    receiptReference: mockPayment.receiptReference.trim(),
+    referenceLabel: "Synthetic demonstration reference (no M-Pesa contact)",
+    channel: mockPayment.channel || "Simulated demonstration channel (no M-Pesa contact)",
+    amountPaidKsh: Number.isFinite(Number(mockPayment.amount))
+      ? Number(mockPayment.amount)
+      : 0,
+    frequency: mockPayment.frequency || "Single synthetic demonstration entry",
+    statusLabel: "UNVERIFIED_DEMO_RECORD (Synthetic client-side simulation; no M-Pesa contact)"
+  };
+}
 
 function formatCalculatedTimestamp(isoTimestamp) {
   if (!isoTimestamp || typeof isoTimestamp !== "string") return "Not recorded";
@@ -43,44 +88,20 @@ export function buildReceiptViewModel(results) {
   const breakdown =
     next.calculationBreakdown || {};
 
-  const rawContribution = next.contributionCalculation || {};
-  const fallbackAnnualAtRate = (next.adjustedGrossIncome ?? 0) * 0.0275;
-  const fallbackMonthlyBeforeFloor = fallbackAnnualAtRate / 12;
-  const fallbackFloorApplied =
-    next.minimumContributionFloorApplied ?? fallbackMonthlyBeforeFloor < 300;
-  const fallbackMonthlyContrib = next.monthlyContribution ?? next.monthly ?? 300;
-  const fallbackAuthAnnual = fallbackFloorApplied
-    ? 3600
-    : Math.round(fallbackAnnualAtRate * 100) / 100;
-  const fallbackExactMonthly = fallbackFloorApplied
-    ? 300
-    : fallbackMonthlyBeforeFloor;
+  const isAssessmentBlocked =
+    snapshot.calculationStatus === "BLOCKED_MANUAL_REVIEW" ||
+    snapshot.calculationStatus === "BLOCKED_EXTENDED_OBSERVATION_PERIOD" ||
+    snapshot.calculationStatus === "BLOCKED_SHORT_WINDOW_REVIEW" ||
+    snapshot.calculationStatus === "VALIDATION_FAILED" ||
+    snapshot.calculationStatus === "BLOCKED_PERIOD_ALIGNMENT" ||
+    snapshot.canPopulatePrototypeEarnedIncomeBase === false ||
+    snapshot.requiresManualReview === true ||
+    snapshot.requiresPolicyDecision === true;
 
-  const contribution = {
-    rate: rawContribution.rate ?? 0.0275,
-    annualContributionAtRate: rawContribution.annualContributionAtRate ?? fallbackAnnualAtRate,
-    authoritativeAnnualContribution:
-      rawContribution.authoritativeAnnualContribution ??
-      (rawContribution.minimumContributionFloorApplied ? 3600 : (rawContribution.annualContributionAtRate ?? fallbackAuthAnnual)),
-    monthlyEquivalentBeforeFloor:
-      rawContribution.monthlyEquivalentBeforeFloor ?? fallbackMonthlyBeforeFloor,
-    exactMonthlyEquivalent:
-      rawContribution.exactMonthlyEquivalent ??
-      (rawContribution.minimumContributionFloorApplied ? 300 : (rawContribution.monthlyEquivalentBeforeFloor ?? fallbackExactMonthly)),
-    roundedMonthlyEquivalentBeforeFloor:
-      rawContribution.roundedMonthlyEquivalentBeforeFloor ?? Math.round(fallbackMonthlyBeforeFloor),
-    minimumMonthlyFloor: rawContribution.minimumMonthlyFloor ?? 300,
-    minimumContributionFloorApplied:
-      rawContribution.minimumContributionFloorApplied ?? fallbackFloorApplied,
-    isMonthlyEquivalentRounded:
-      rawContribution.isMonthlyEquivalentRounded ??
-      (!fallbackFloorApplied && !Number.isInteger(fallbackMonthlyBeforeFloor)),
-    floorAnnualEquivalent: rawContribution.floorAnnualEquivalent ?? 3600,
-    roundingNote: rawContribution.roundingNote ?? null,
-    finalMonthlyEquivalent: rawContribution.finalMonthlyEquivalent ?? fallbackMonthlyContrib,
-    illustrativeAnnualEquivalent:
-      rawContribution.illustrativeAnnualEquivalent ?? fallbackMonthlyContrib * 12
-  };
+  const contribution = resolveAssessmentContribution(next, {
+    isBlocked: isAssessmentBlocked
+  });
+  const hasAvailableContribution = contribution.isAvailable === true;
 
   const inputSources = Array.isArray(d.incomeSources) ? d.incomeSources : [];
   const incomeLines = Array.isArray(snapshot.lines)
@@ -137,6 +158,9 @@ export function buildReceiptViewModel(results) {
             flowReviewReason: line.flowReviewReason ?? null,
             memberClaimIgnored: line.memberClaimIgnored === true,
             reviewDecisionId: line.reviewDecisionId ?? null,
+            demonstrationReviewerLabel: line.demonstrationReviewerLabel ?? null,
+            authoritative: line.authoritative === true,
+            flowDecisionWarning: line.flowDecisionWarning ?? null,
             verificationProvenance: line.verificationProvenance ?? "MEMBER_DECLARED_UNVERIFIED",
             grossReceivedKsh: line.totalReceivedKsh ?? line.grossReceivedKsh ?? 0,
             monthlyNetKsh: line.averageMonthlyNetKsh ?? line.monthlyNetKsh ?? 0,
@@ -202,33 +226,78 @@ export function buildReceiptViewModel(results) {
 
   const totalAdjustmentsKsh = rawDeductions.reduce((acc, item) => acc + (item.amount || 0), 0);
 
-  // Reconciliation ladder
-  const annualNetEarnedBase =
-    breakdown.annualBaseTotal ??
-    next.estimatedAnnualIncome ??
-    (snapshot.monthlyEarnedNetKsh != null ? snapshot.monthlyEarnedNetKsh * 12 : (d.monthlyNetEarnedIncome != null ? d.monthlyNetEarnedIncome * 12 : 0));
+  // Reconciliation ladder (never computed or exposed when assessment is blocked)
+  const monthlyNetIncomeKsh = isAssessmentBlocked
+    ? null
+    : (
+        snapshot.monthlyEarnedNetKsh ??
+        (d.monthlyNetEarnedIncome != null
+          ? Number(d.monthlyNetEarnedIncome)
+          : null)
+      );
 
-  const remainingBaseAfterCol = Math.max(0, annualNetEarnedBase - colAdjustment.amount);
-  const preFloorAdjustedGrossIncome =
-    breakdown.preFloorAdjustedGrossIncome ??
-    (annualNetEarnedBase - totalAdjustmentsKsh);
+  const annualNetEarnedBase = isAssessmentBlocked
+    ? null
+    : (
+        breakdown.annualBaseTotal ??
+        next.estimatedAnnualIncome ??
+        (snapshot.annualisedEarnedNetKsh != null
+          ? snapshot.annualisedEarnedNetKsh
+          : (monthlyNetIncomeKsh != null ? monthlyNetIncomeKsh * 12 : 0))
+      );
 
-  const zeroFloorAdjustment = breakdown.zeroFloorAdjustment ?? (preFloorAdjustedGrossIncome < 0 ? Math.abs(preFloorAdjustedGrossIncome) : 0);
-  const adjustedGrossIncomeKsh =
-    breakdown.adjustedGrossIncome ??
-    next.adjustedGrossIncome ??
-    Math.max(0, preFloorAdjustedGrossIncome);
+  const remainingBaseAfterCol = isAssessmentBlocked
+    ? null
+    : Math.max(0, annualNetEarnedBase - colAdjustment.amount);
+  const preFloorAdjustedGrossIncome = isAssessmentBlocked
+    ? null
+    : (
+        breakdown.preFloorAdjustedGrossIncome ??
+        (annualNetEarnedBase - totalAdjustmentsKsh)
+      );
 
-  const reconciliation = breakdown.reconciliation || {
-    annualBaseTotal: annualNetEarnedBase,
-    totalPostBaseDeductions: totalAdjustmentsKsh,
-    preFloorAdjustedGrossIncome,
-    zeroFloorAdjustment,
-    adjustedGrossIncome: adjustedGrossIncomeKsh,
-    baseReconciliationDifference: 0,
-    preFloorReconciliationDifference: 0,
-    isReconciled: true
-  };
+  const zeroFloorAdjustment = isAssessmentBlocked
+    ? null
+    : (breakdown.zeroFloorAdjustment ?? (preFloorAdjustedGrossIncome < 0 ? Math.abs(preFloorAdjustedGrossIncome) : 0));
+  const adjustedGrossIncomeKsh = isAssessmentBlocked
+    ? null
+    : (
+        breakdown.adjustedGrossIncome ??
+        next.adjustedGrossIncome ??
+        Math.max(0, preFloorAdjustedGrossIncome)
+      );
+
+  const rawReconciliation = breakdown.reconciliation || null;
+  const strictReconciled =
+    !isAssessmentBlocked &&
+    rawReconciliation !== null &&
+    rawReconciliation.isReconciled === true &&
+    Number.isFinite(rawReconciliation.baseReconciliationDifference) &&
+    Number.isFinite(rawReconciliation.preFloorReconciliationDifference) &&
+    rawReconciliation.baseReconciliationDifference === 0 &&
+    rawReconciliation.preFloorReconciliationDifference === 0;
+
+  const reconciliation = isAssessmentBlocked
+    ? {
+        annualBaseTotal: null,
+        totalPostBaseDeductions: totalAdjustmentsKsh,
+        preFloorAdjustedGrossIncome: null,
+        zeroFloorAdjustment: null,
+        adjustedGrossIncome: null,
+        baseReconciliationDifference: null,
+        preFloorReconciliationDifference: null,
+        isReconciled: false
+      }
+    : rawReconciliation || {
+        annualBaseTotal: annualNetEarnedBase,
+        totalPostBaseDeductions: totalAdjustmentsKsh,
+        preFloorAdjustedGrossIncome,
+        zeroFloorAdjustment,
+        adjustedGrossIncome: adjustedGrossIncomeKsh,
+        baseReconciliationDifference: null,
+        preFloorReconciliationDifference: null,
+        isReconciled: false
+      };
 
   // Structured Evidence and Verification ledger (honest provenance: never invent data!)
   const evidenceItems = [
@@ -283,9 +352,15 @@ export function buildReceiptViewModel(results) {
     },
     {
       category: "Arithmetic Check",
-      value: reconciliation.isReconciled !== false ? "Exact equation verified" : "Discrepancy noted",
+      value: isAssessmentBlocked
+        ? "Pending classification review"
+        : (strictReconciled ? "Exact equation verified" : "Reconciliation unavailable or unverified"),
       source: "Rules engine reconciliation",
-      verification: "Base diff = 0 · Pre-floor diff = 0",
+      verification: isAssessmentBlocked
+        ? "Final contribution calculation paused pending review"
+        : (strictReconciled
+            ? "Base diff = 0 · Pre-floor diff = 0"
+            : "Reconciliation status requires a complete calculationBreakdown.reconciliation record"),
       isRecorded: true
     }
   ];
@@ -339,12 +414,19 @@ export function buildReceiptViewModel(results) {
 
     model: {
       name: next.modelName || "Declared-income research prototype",
-      version: next.modelVersion || "declared-income-agi-v1.1",
-      ledgerVersion: snapshot.calculationVersion || null,
+      version:
+        next.modelVersion ||
+        results.modelVersions?.declaredIncome?.id ||
+        results.auditRecord?.algorithmVersion ||
+        MISSING_MODEL_VERSION,
+      ledgerVersion: snapshot.calculationVersion || MISSING_LEDGER_VERSION,
       sourceCommit: results.modelVersions?.declaredIncome?.sourceCommit || "b8095765247dce9751fc4f32bf35f0611f86ce52",
       policyAssumptionMode: next.policyAssumptionMode || "UNAPPROVED_ADJUSTMENTS_DISABLED",
       enableExperimentalPolicyAdjustments: results.adminParamsSnapshot?.enableExperimentalPolicyAdjustments === true
     },
+
+    mockPayment: results.mockPayment || null,
+    paymentDisplay: resolveDemoPaymentDisplay(results.mockPayment),
 
     status:
       snapshot.calculationStatus || "STANDARD",
@@ -352,14 +434,27 @@ export function buildReceiptViewModel(results) {
     declarationFingerprint:
       results.auditRecord?.declarationVerification?.fingerprint || null,
 
-    commonAssessmentPeriod:
-      snapshot.commonAssessmentPeriod ||
-      d.commonAssessmentPeriod || {
-        startDate: DEFAULT_COMMON_ASSESSMENT_PERIOD.startDate,
-        endDate: DEFAULT_COMMON_ASSESSMENT_PERIOD.endDate,
-        windowMonths: DEFAULT_COMMON_ASSESSMENT_PERIOD.windowMonths,
-        label: DEFAULT_COMMON_ASSESSMENT_PERIOD.label
-      },
+    commonAssessmentPeriod: {
+      ...(snapshot.commonAssessmentPeriod ||
+        d.commonAssessmentPeriod || {
+          startDate: DEFAULT_COMMON_ASSESSMENT_PERIOD.startDate,
+          endDate: DEFAULT_COMMON_ASSESSMENT_PERIOD.endDate,
+          windowMonths: DEFAULT_COMMON_ASSESSMENT_PERIOD.windowMonths,
+          label: DEFAULT_COMMON_ASSESSMENT_PERIOD.label
+        }),
+      assessmentStartedAt:
+        snapshot.assessmentStartedAt ||
+        snapshot.commonAssessmentPeriod?.assessmentStartedAt ||
+        d.commonAssessmentPeriod?.assessmentStartedAt ||
+        DEFAULT_COMMON_ASSESSMENT_PERIOD.assessmentStartedAt,
+      observedMonths:
+        snapshot.observedMonths ??
+        snapshot.commonAssessmentPeriod?.observedMonths ??
+        null,
+      isAnnualised:
+        snapshot.isAnnualised === true ||
+        (snapshot.observedMonths != null && snapshot.observedMonths < 12)
+    },
 
     incomeLines,
     otherLines,
@@ -372,10 +467,20 @@ export function buildReceiptViewModel(results) {
       totalNetMonthlyKsh
     },
 
-    monthlyNetIncomeKsh:
-      snapshot.monthlyEarnedNetKsh ??
-      snapshot.reviewOnlyMonthlyEarnedNetKsh ??
-      (d.monthlyNetEarnedIncome != null ? Number(d.monthlyNetEarnedIncome) : 0),
+    isAssessmentBlocked,
+    isContributionAvailable: hasAvailableContribution,
+    assessmentStatusTitle: isAssessmentBlocked
+      ? "ASSESSMENT PENDING CLASSIFICATION REVIEW"
+      : (!hasAvailableContribution
+          ? "ASSESSMENT PENDING REVIEW — CONTRIBUTION AMOUNT NOT YET DETERMINED"
+          : null),
+    assessmentPendingMessage: isAssessmentBlocked
+      ? "ASSESSMENT PENDING REVIEW — CONTRIBUTION AMOUNT NOT YET DETERMINED. No final contribution amount has been calculated because one or more income classifications require review."
+      : (!hasAvailableContribution
+          ? "ASSESSMENT PENDING REVIEW — CONTRIBUTION AMOUNT NOT YET DETERMINED."
+          : null),
+
+    monthlyNetIncomeKsh,
 
     annualIncomeBaseKsh: annualNetEarnedBase,
 
@@ -391,9 +496,9 @@ export function buildReceiptViewModel(results) {
       preFloorAdjustedGrossIncome,
       zeroFloorAdjustment,
       adjustedGrossIncomeKsh,
-      baseReconciliationDifference: reconciliation.baseReconciliationDifference ?? 0,
-      preFloorReconciliationDifference: reconciliation.preFloorReconciliationDifference ?? 0,
-      isReconciled: reconciliation.isReconciled !== false
+      baseReconciliationDifference: isAssessmentBlocked ? null : (reconciliation.baseReconciliationDifference ?? null),
+      preFloorReconciliationDifference: isAssessmentBlocked ? null : (reconciliation.preFloorReconciliationDifference ?? null),
+      isReconciled: strictReconciled
     },
 
     adjustedGrossIncomeKsh,
@@ -432,8 +537,44 @@ export function buildReceiptViewModel(results) {
     financialAssistanceStatus:
       next.financialAssistanceStatus || "NOT_ASSESSED",
 
+    financialAssistanceSummary:
+      next.financialAssistanceSummary || {
+        status: next.financialAssistanceStatus || "NOT_ASSESSED",
+        reportedContext: Array.isArray(next.financialAssistanceReviewReasons)
+          ? next.financialAssistanceReviewReasons.map((code) => ({
+              code,
+              label: code,
+              provenance: "MEMBER_DECLARED"
+            }))
+          : [],
+        authorisedDetermination: false,
+        externalReviewConnection: "NOT_CONNECTED",
+        statutoryBoundaryNote:
+          "Financial assistance under Regulation 19 is a separate statutory process and has not been assessed or determined by this prototype."
+      },
+
     financialAssistanceReviewReasons:
       Array.isArray(next.financialAssistanceReviewReasons) ? next.financialAssistanceReviewReasons : [],
+
+    financialAssistanceBoundary: resolveFinancialAssistanceBoundary(next, d, {
+      isBlocked: isAssessmentBlocked
+    }),
+
+    reviewRoutingStatus:
+      next.reviewRoutingStatus || "NOT_REQUIRED",
+
+    memberAssistanceRequested:
+      Boolean(next.memberAssistanceRequested || d.memberAssistanceRequested),
+
+    assistancePathwayNotice:
+      next.assistancePathwayNotice ||
+      "Illustrative assistance pathway only — no actual CHP referral has been transmitted.",
+
+    dataProtectionDeclaration:
+      next.dataProtectionDeclaration || null,
+
+    livelihoodSummary:
+      results.sectorAnalysis || null,
 
     minimumFloorApplied:
       contribution.minimumContributionFloorApplied === true,
@@ -442,7 +583,9 @@ export function buildReceiptViewModel(results) {
       rate: STATUTORY_CITATIONS.rateLabel,
       floor: STATUTORY_CITATIONS.floorLabel,
       financialAssistance: STATUTORY_CITATIONS.financialAssistanceLabel,
-      meansTesting: STATUTORY_CITATIONS.meansTestingLabel
+      meansTesting: STATUTORY_CITATIONS.meansTestingLabel,
+      prototypeBoundaryNote:
+        "The prototype applies the statutory contribution-rate reference to an independently evaluated research AGI estimate. This estimate is not the SHA operational means-testing determination."
     },
 
     disclaimer:

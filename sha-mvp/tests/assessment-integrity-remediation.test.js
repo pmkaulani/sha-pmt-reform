@@ -142,7 +142,7 @@ test("Remediation 2: Declaration fingerprint canonicalises reordered keys and de
     commonAssessmentPeriod: DEFAULT_COMMON_ASSESSMENT_PERIOD,
     adminParams: { enableExperimentalPolicyAdjustments: false }
   });
-  assert.match(baseRecord.fingerprint, /^DEMO-[0-9A-F]{8}$/);
+  assert.match(baseRecord.fingerprint, /^DEMO-[0-9A-F]{64}$/);
   assert.equal(baseRecord.isCryptographicProof, false);
   assert.match(baseRecord.securityDisclaimer, /change detector/i);
 

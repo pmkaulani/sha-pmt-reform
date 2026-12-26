@@ -9,6 +9,8 @@
  * legal determination rules.
  */
 
+import { MISSING_MODEL_VERSION } from "./model-versions-constants.js";
+
 export const DISPUTE_CATEGORIES = [
   { key: "household_size", label: "Household size & family composition", prototypeField: "householdSize" },
   { key: "declared_earnings", label: "Declared household net earnings", prototypeField: "monthlyNetEarnedIncome" },
@@ -329,7 +331,7 @@ export function createNormalizedChallengeDraft(data = {}, householdContext = nul
       activeScenario: householdContext.activeScenario || "Custom"
     } : null,
     assessmentInputSnapshot,
-    modelVersionId: String(data.modelVersionId || data.prototypeComparisonSnapshot?.modelVersionId || "declared-income-agi-v1"),
+    modelVersionId: String(data.modelVersionId || data.prototypeComparisonSnapshot?.modelVersionId || MISSING_MODEL_VERSION),
     modelParameterSnapshot: data.modelParameterSnapshot && typeof data.modelParameterSnapshot === "object"
       ? JSON.parse(JSON.stringify(data.modelParameterSnapshot))
       : (data.prototypeComparisonSnapshot?.modelParameterSnapshot && typeof data.prototypeComparisonSnapshot.modelParameterSnapshot === "object"

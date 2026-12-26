@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   PRESETS,
   calculateProposedModel,
-  calculateFraudRisk,
+  evaluateAssessmentDiscrepancies,
   validateAssessmentInputs,
 } from "../src/lib/AlgorithmSimulation.js";
 
@@ -29,7 +29,7 @@ test("SACCO capital declaration is treated as contextual wealth and does not inf
   assert.ok(saccoFactor, "a SACCO contextual factor should be recorded");
 });
 
-test("an elderly household with a vehicle declaration routes to manual review without inflating earned income", () => {
+test("an elderly household with a vehicle declaration records neutral status without CHP triggers or inflated earned income", () => {
   const household = {
     ...PRESETS[4].inputs,
     county: "Nairobi",
@@ -52,15 +52,18 @@ test("an elderly household with a vehicle declaration routes to manual review wi
   };
 
   const result = calculateProposedModel(household);
-  assert.equal(result.requiresChpVerification, true, "vehicle ownership for elderly household requires CHP verification");
+  assert.equal(result.requiresChpVerification, false, "vehicle ownership for elderly household does not auto-trigger CHP referral");
+  assert.equal(result.reviewRoutingStatus, "NOT_REQUIRED");
+  assert.equal(result.externalReferralStatus, "EXTERNAL_REFERRAL_NOT_CONNECTED");
   assert.equal(result.estimatedAnnualIncome, 0, "luxury vehicle must not be added into earned income base");
   assert.equal(result.adjustedGrossIncome, 0, "AGI remains at zero floor after deductions");
   assert.equal(result.isIndigent, null, "statutory indigence cannot be assigned automatically by prototype floor");
   assert.equal(result.minimumContributionFloorApplied, true, "low earned income qualifies for KSh 300 minimum contribution floor");
-  assert.equal(result.financialAssistanceStatus, "REQUIRES_AUTHORISED_REVIEW", "older person circumstances route to authorised financial review");
+  assert.equal(result.financialAssistanceStatus, "NOT_ASSESSED", "financial assistance remains unassessed in prototype");
+  assert.ok(result.financialAssistanceReviewReasons.includes("AGE_65_OR_OVER_REPORTED"));
 });
 
-test("zero low-season balance follows the CHP review path without crashing", () => {
+test("zero low-season balance is retained neutrally without CHP referral or arbitrary KSh 500 override", () => {
   const household = {
     ...PRESETS[1].inputs,
     isSeasonalWorker: true,
@@ -68,17 +71,21 @@ test("zero low-season balance follows the CHP review path without crashing", () 
   };
 
   const result = calculateProposedModel(household);
-  assert.equal(result.requiresChpVerification, true);
+  assert.equal(result.requiresChpVerification, false);
+  assert.equal(result.reviewRoutingStatus, "NOT_REQUIRED");
   assert.equal(typeof result.monthlyContribution, "number");
 });
 
-test("fraud output exposes a heuristic score and does not approve a household", () => {
-  const result = calculateFraudRisk(PRESETS[0].inputs);
+test("discrepancy evaluation reports missing registries neutrally and never computes a heuristic fraud score", () => {
+  const result = evaluateAssessmentDiscrepancies(PRESETS[0].inputs, null);
 
-  assert.equal(result.heuristicRiskScore, result.fraudRiskPercentile);
-  assert.equal(result.heuristicRiskScore >= 0 && result.heuristicRiskScore <= 100, true);
-  assert.equal(result.severityLevel, "LOW");
-  assert.match(result.recommendation, /not a fraud clearance/i);
+  assert.equal(result.discrepancyCount, 0);
+  assert.equal(result.effectOnCalculation, "NONE_UNTIL_REVIEWED");
+  assert.equal(result.heuristicRiskScore, undefined);
+  assert.equal(result.fraudRiskPercentile, undefined);
+  assert.equal(result.registryCheckStatus.ntsa, "NOT CHECKED — NO INDEPENDENT REGISTRY RECORD AVAILABLE");
+  assert.equal(result.registryCheckStatus.kra, "NOT CHECKED — NO INDEPENDENT REGISTRY RECORD AVAILABLE");
+  assert.equal(result.registryCheckStatus.iprs, "NOT CHECKED — NO INDEPENDENT REGISTRY RECORD AVAILABLE");
 });
 
 test("subletting income already represented in declared net earnings is not counted twice", () => {

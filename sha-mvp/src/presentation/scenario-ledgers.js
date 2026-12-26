@@ -9,7 +9,11 @@
  * No live SHA, KRA, NTSA, bank, or M-Pesa data is represented or connected.
  */
 
-import { DEFAULT_COMMON_ASSESSMENT_PERIOD } from "../lib/household-income.js";
+import {
+  DEFAULT_COMMON_ASSESSMENT_PERIOD,
+  calculateMonthsFromDates,
+  createPreviousCompletedTwelveMonthPeriod
+} from "../lib/household-income.js";
 
 const DEFAULT_START_DATE = DEFAULT_COMMON_ASSESSMENT_PERIOD.startDate;
 const DEFAULT_END_DATE = DEFAULT_COMMON_ASSESSMENT_PERIOD.endDate;
@@ -282,13 +286,125 @@ export function getPresentationScenarioMeta(scenarioName) {
   };
 }
 
+function parseIsoMonthParts(dateStr) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(dateStr || "").trim());
+  if (!m) return null;
+  return {
+    year: parseInt(m[1], 10),
+    month: parseInt(m[2], 10)
+  };
+}
+
+function addCalendarMonths({ year, month }, deltaMonths) {
+  const zeroBased = year * 12 + (month - 1) + deltaMonths;
+  const nextYear = Math.floor(zeroBased / 12);
+  const nextMonth = (zeroBased % 12) + 1;
+  return { year: nextYear, month: nextMonth };
+}
+
+function formatMonthStart({ year, month }) {
+  return `${year}-${String(month).padStart(2, "0")}-01`;
+}
+
+function formatMonthEnd({ year, month }) {
+  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  return `${year}-${String(month).padStart(2, "0")}-${String(lastDay).padStart(2, "0")}`;
+}
+
+/**
+ * Pure helper binding a scenario object (and a fresh deep clone of its income sources)
+ * to a specific frozen assessment period without mutating the source scenario fixture.
+ * Full-year sources align directly to [period.startDate, period.endDate].
+ * Partial/seasonal sources preserve their observed duration and relative month offset
+ * within the frozen assessment window.
+ */
+export function bindScenarioToAssessmentPeriod(scenario, period) {
+  const clonedScenario = JSON.parse(JSON.stringify(scenario || {}));
+  const rawPeriod = period || clonedScenario.commonAssessmentPeriod || createPreviousCompletedTwelveMonthPeriod();
+  const frozenPeriod = Object.freeze({
+    ...rawPeriod,
+    enforceReferenceWindow: rawPeriod.enforceReferenceWindow !== false
+  });
+
+  const targetStart = frozenPeriod.startDate;
+  const targetEnd = frozenPeriod.endDate;
+  const targetStartParts = parseIsoMonthParts(targetStart);
+  const targetEndParts = parseIsoMonthParts(targetEnd);
+  const targetMonths =
+    frozenPeriod.windowMonths ||
+    (targetStart && targetEnd ? calculateMonthsFromDates(targetStart, targetEnd) : null) ||
+    12;
+
+  const previousAnchorStart =
+    clonedScenario.commonAssessmentPeriod?.startDate || DEFAULT_COMMON_ASSESSMENT_PERIOD.startDate;
+  const previousAnchorParts = parseIsoMonthParts(previousAnchorStart);
+
+  const bindSourceList = (list) => {
+    if (!Array.isArray(list)) return list;
+    return list.map((src) => {
+      const copy = JSON.parse(JSON.stringify(src));
+      const existingDuration =
+        copy.observationStartDate && copy.observationEndDate
+          ? calculateMonthsFromDates(copy.observationStartDate, copy.observationEndDate)
+          : null;
+      const intendedMonths =
+        Number.isFinite(Number(copy.monthsObserved)) && Number(copy.monthsObserved) > 0
+          ? Math.round(Number(copy.monthsObserved))
+          : (existingDuration || targetMonths);
+
+      if (!targetStartParts || !targetEndParts) {
+        return copy;
+      }
+
+      if (intendedMonths >= targetMonths) {
+        copy.observationStartDate = targetStart;
+        copy.observationEndDate = targetEnd;
+        copy.monthsObserved = intendedMonths;
+        return copy;
+      }
+
+      // Partial observation window: preserve duration & relative seasonal offset clamped within targetPeriod
+      let offsetMonths = Math.max(0, targetMonths - intendedMonths);
+      if (copy.observationStartDate && previousAnchorParts) {
+        const srcStartParts = parseIsoMonthParts(copy.observationStartDate);
+        if (srcStartParts) {
+          const rawOffset =
+            (srcStartParts.year - previousAnchorParts.year) * 12 +
+            (srcStartParts.month - previousAnchorParts.month);
+          if (rawOffset >= 0 && rawOffset + intendedMonths <= targetMonths) {
+            offsetMonths = rawOffset;
+          }
+        }
+      }
+
+      const boundStart = addCalendarMonths(targetStartParts, offsetMonths);
+      const boundEnd = addCalendarMonths(boundStart, intendedMonths - 1);
+      copy.observationStartDate = formatMonthStart(boundStart);
+      copy.observationEndDate = formatMonthEnd(boundEnd);
+      copy.monthsObserved = intendedMonths;
+      return copy;
+    });
+  };
+
+  clonedScenario.commonAssessmentPeriod = frozenPeriod;
+  if (Array.isArray(clonedScenario.incomeSources)) {
+    clonedScenario.incomeSources = bindSourceList(clonedScenario.incomeSources);
+  }
+
+  return clonedScenario;
+}
+
 /**
  * Merges presentation scenario seed fields into base preset inputs on load
- * using deep copies so preset fixtures remain immutable.
+ * using deep copies and binding eligible ledger dates to the active frozen period.
  */
 export function applyPresentationScenarioSeed(scenarioName, mergedInputs) {
   const seed = SCENARIO_LEDGER_SEEDS[scenarioName];
-  if (!seed) return mergedInputs;
+  if (!seed) {
+    return mergedInputs?.commonAssessmentPeriod
+      ? bindScenarioToAssessmentPeriod(mergedInputs, mergedInputs.commonAssessmentPeriod)
+      : mergedInputs;
+  }
 
   const next = {
     ...mergedInputs,
@@ -309,5 +425,7 @@ export function applyPresentationScenarioSeed(scenarioName, mergedInputs) {
     next.incomeSources = JSON.parse(JSON.stringify(seed.incomeSources));
   }
 
-  return next;
+  const targetPeriod =
+    mergedInputs.commonAssessmentPeriod || createPreviousCompletedTwelveMonthPeriod();
+  return bindScenarioToAssessmentPeriod(next, targetPeriod);
 }

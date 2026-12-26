@@ -7,7 +7,9 @@
  */
 
 import { DEFAULT_COMMON_ASSESSMENT_PERIOD } from "../lib/household-income.js";
+import { CURRENT_DECLARED_INCOME_MODEL_ID } from "../lib/model-versions-constants.js";
 import { STATUTORY_CITATIONS } from "../lib/statutory-citations.js";
+import { formatKshAmount } from "../lib/contribution-calculation.js";
 
 export const DWELLING_LABELS = Object.freeze({
   BUNGALOW: "Bungalow",
@@ -177,7 +179,7 @@ export function formatV3TextStatement(results, receipt) {
 
   const ref = receipt.reference || "DEMO-WANJIRU-RETAIL-001";
   const dateLabel = receipt.date || "Not recorded";
-  const modelVersion = receipt.model?.version || "declared-income-agi-v1.1";
+  const modelVersion = receipt.model?.version || CURRENT_DECLARED_INCOME_MODEL_ID;
   const ledgerVersion = receipt.model?.ledgerVersion || null;
 
   const monthlyContrib = receipt.contribution.finalMonthlyEquivalent;
@@ -216,13 +218,30 @@ export function formatV3TextStatement(results, receipt) {
     }`,
     "Document Status: RESEARCH PROTOTYPE — NOT AN OFFICIAL SHA ASSESSMENT",
     DASH,
-    centred(
-      isRoundedMonthly
-        ? `AUTHORITATIVE ANNUAL CONTRIBUTION: ${formatKsh(authoritativeAnnualContrib)} PER YEAR · APPROX. MONTHLY EQUIVALENT: ~${formatKsh(monthlyContrib)}/MO`
-        : `CALCULATED PROTOTYPE CONTRIBUTION: ${formatKsh(monthlyContrib)} PER MONTH · ${formatKsh(
-            authoritativeAnnualContrib
-          )} PER YEAR`
-    ),
+    ...(receipt.isAssessmentBlocked
+      ? [
+          centred(receipt.assessmentStatusTitle || "ASSESSMENT PENDING CLASSIFICATION REVIEW"),
+          centred(
+            receipt.assessmentPendingMessage ||
+              "No final contribution amount has been calculated because one or more income classifications require review."
+          )
+        ]
+      : [
+          centred(
+            isRoundedMonthly
+              ? `AUTHORITATIVE ANNUAL CONTRIBUTION: ${formatKshAmount(authoritativeAnnualContrib)} PER YEAR · APPROX. MONTHLY EQUIVALENT: ~${formatKsh(monthlyContrib)}/MO`
+              : `CALCULATED PROTOTYPE CONTRIBUTION: ${formatKsh(monthlyContrib)} PER MONTH · ${formatKshAmount(
+                  authoritativeAnnualContrib
+                )} PER YEAR`
+          ),
+          ...(receipt.financialAssistanceBoundary?.requiresAssistanceDisclaimer
+            ? [
+                centred(
+                  `REGULATION 19 BOUNDARY: ${receipt.financialAssistanceBoundary.obligationLabel.toUpperCase()}`
+                )
+              ]
+            : [])
+        ]),
     DASH,
     "",
     "01. HOUSEHOLD AND ASSESSMENT PARTICULARS",
@@ -354,11 +373,13 @@ export function formatV3TextStatement(results, receipt) {
     receipt.otherLines.forEach((l) => {
       const flowTreatment = l.requiresFlowReview
         ? "Pending manual review"
-        : l.bucket === "POLICY_REVIEW"
-          ? "SHA policy review"
-          : l.bucket === "FIDUCIARY_FLOW"
-            ? "Custodial — excluded"
-            : "Non-earned — excluded";
+        : l.verificationProvenance === "DEMONSTRATION_ONLY"
+          ? "Demo exclusion (synthetic only)"
+          : l.bucket === "POLICY_REVIEW"
+            ? "SHA policy review"
+            : l.bucket === "FIDUCIARY_FLOW"
+              ? "Custodial — excluded"
+              : "Non-earned — excluded";
       lines.push(tableRow(`${l.label || l.sourceType}`, formatKsh(l.grossReceivedKsh), flowTreatment));
     });
   } else {
@@ -386,15 +407,25 @@ export function formatV3TextStatement(results, receipt) {
   lines.push("No live KRA, NTSA, bank or mobile-network verification was connected.");
 
   // Section 04: Annualised Net Earned-Income Base
-  const monthlyResolved = receipt.monthlyNetIncomeKsh || 0;
-  const annualBase = receipt.reconciliation.annualNetEarnedBase || 0;
+  const monthlyResolved = receipt.monthlyNetIncomeKsh;
+  const annualBase = receipt.reconciliation.annualNetEarnedBase;
+  const obsMonths = receipt.commonAssessmentPeriod?.observedMonths ?? receipt.commonAssessmentPeriod?.windowMonths ?? 12;
   lines.push("");
   lines.push("04. ANNUALISED NET EARNED-INCOME BASE");
   lines.push(DASH);
-  lines.push(kvLine("Monthly resolved net earned income:", formatKsh(monthlyResolved)));
-  lines.push(kvLine("Number of completed observation months:", "12"));
-  lines.push(`Calculation: ${formatKsh(monthlyResolved)} × 12 months = ${formatKsh(annualBase)}`);
-  lines.push(kvLine("ANNUALISED NET EARNED-INCOME BASE (A):", formatKsh(annualBase)));
+  if (receipt.isAssessmentBlocked || receipt.isContributionAvailable === false) {
+    lines.push(kvLine("Final monthly net earned income:", "Pending review"));
+    lines.push(kvLine("ANNUALISED NET EARNED-INCOME BASE (A):", "Pending review"));
+  } else {
+    lines.push(kvLine("Monthly resolved net earned income:", formatKsh(monthlyResolved)));
+    lines.push(kvLine("Number of completed observation months:", String(obsMonths)));
+    lines.push(
+      obsMonths === 12
+        ? `Calculation: exact 12-month total = ${formatKsh(annualBase)} (monthly avg: ${formatKsh(monthlyResolved)})`
+        : `Annualisation: (${obsMonths}-month observed net ÷ ${obsMonths}) × 12 = ${formatKsh(annualBase)}`
+    );
+    lines.push(kvLine("ANNUALISED NET EARNED-INCOME BASE (A):", formatKsh(annualBase)));
+  }
 
   // Section 05: Household Adjustments and Policy Assumptions
   const col = receipt.colAdjustment;
@@ -444,77 +475,90 @@ export function formatV3TextStatement(results, receipt) {
   lines.push("");
   lines.push("06. ADJUSTED GROSS INCOME — FULL RECONCILIATION");
   lines.push(DASH);
-  lines.push(kvLine("Annualised net earned-income base (A):", formatKsh(rec.annualNetEarnedBase)));
-  lines.push(kvLine("Less: total post-base adjustments (B):", `(${padLeft(formatKsh(receipt.totalAdjustmentsKsh), 11)})`));
-  lines.push("                                                             ------------");
-  lines.push(kvLine("Pre-floor adjusted income (A − B):", formatKsh(rec.preFloorAdjustedGrossIncome)));
-  lines.push(kvLine("Zero-floor adjustment (if pre-floor amount is negative):", `+${formatKsh(rec.zeroFloorAdjustment)}`));
-  lines.push("                                                             ------------");
-  lines.push(kvLine("FINAL ADJUSTED GROSS INCOME (AGI):", formatKsh(rec.adjustedGrossIncomeKsh)));
-  lines.push("");
-  lines.push(
-    kvLine(
-      "Base reconciliation difference:",
-      `${formatKsh(rec.baseReconciliationDifference)} · ${rec.baseReconciliationDifference === 0 ? "PASSED" : "CHECK"}`,
-      81
-    )
-  );
-  lines.push(
-    kvLine(
-      "Pre-floor reconciliation difference:",
-      `${formatKsh(rec.preFloorReconciliationDifference)} · ${rec.preFloorReconciliationDifference === 0 ? "PASSED" : "CHECK"}`,
-      81
-    )
-  );
-  lines.push("AGI formula: max(0, annualised earned-income base − post-base adjustments)");
-  lines.push(
-    `AGI = max(0, ${formatKsh(rec.annualNetEarnedBase)} − ${formatKsh(receipt.totalAdjustmentsKsh)}) = ${formatKsh(
-      rec.adjustedGrossIncomeKsh
-    )}`
-  );
+  if (receipt.isAssessmentBlocked || receipt.isContributionAvailable === false) {
+    lines.push("ASSESSMENT PENDING REVIEW — CONTRIBUTION AMOUNT NOT YET DETERMINED");
+    lines.push("No final annual base, Adjusted Gross Income, or contribution has been calculated.");
+  } else {
+    lines.push(kvLine("Annualised net earned-income base (A):", formatKsh(rec.annualNetEarnedBase)));
+    lines.push(kvLine("Less: total post-base adjustments (B):", `(${padLeft(formatKsh(receipt.totalAdjustmentsKsh), 11)})`));
+    lines.push("                                                             ------------");
+    lines.push(kvLine("Pre-floor adjusted income (A − B):", formatKsh(rec.preFloorAdjustedGrossIncome)));
+    lines.push(kvLine("Zero-floor adjustment (if pre-floor amount is negative):", `+${formatKsh(rec.zeroFloorAdjustment)}`));
+    lines.push("                                                             ------------");
+    lines.push(kvLine("FINAL ADJUSTED GROSS INCOME (AGI):", formatKsh(rec.adjustedGrossIncomeKsh)));
+    lines.push("");
+    lines.push(
+      kvLine(
+        "Base reconciliation difference:",
+        `${rec.baseReconciliationDifference != null ? formatKsh(rec.baseReconciliationDifference) : "Unavailable"} · ${rec.isReconciled === true && rec.baseReconciliationDifference === 0 ? "PASSED" : "UNVERIFIED"}`,
+        81
+      )
+    );
+    lines.push(
+      kvLine(
+        "Pre-floor reconciliation difference:",
+        `${rec.preFloorReconciliationDifference != null ? formatKsh(rec.preFloorReconciliationDifference) : "Unavailable"} · ${rec.isReconciled === true && rec.preFloorReconciliationDifference === 0 ? "PASSED" : "UNVERIFIED"}`,
+        81
+      )
+    );
+    lines.push("AGI formula: max(0, annualised earned-income base − post-base adjustments)");
+    lines.push(
+      `AGI = max(0, ${formatKsh(rec.annualNetEarnedBase)} − ${formatKsh(receipt.totalAdjustmentsKsh)}) = ${formatKsh(
+        rec.adjustedGrossIncomeKsh
+      )}`
+    );
+  }
 
   // Section 07: Non-Salaried Contribution Calculation
   const c = receipt.contribution;
-  const monthlyRawStr = Number.isInteger(c.monthlyEquivalentBeforeFloor)
-    ? formatKsh(c.monthlyEquivalentBeforeFloor)
-    : `KSh ${c.monthlyEquivalentBeforeFloor.toFixed(2)}`;
   lines.push("");
   lines.push("07. NON-SALARIED CONTRIBUTION CALCULATION");
   lines.push(DASH);
-  lines.push(kvLine("Adjusted Gross Income:", formatKsh(rec.adjustedGrossIncomeKsh)));
-  lines.push(kvLine(`Annual contribution rate (${STATUTORY_CITATIONS.nonSalariedRate}):`, STATUTORY_CITATIONS.annualRatePct));
-  lines.push(
-    kvLine(
-      `Annual contribution = ${formatKsh(rec.adjustedGrossIncomeKsh)} × ${STATUTORY_CITATIONS.annualRate} =`,
-      formatKsh(c.annualContributionAtRate)
-    )
-  );
-  lines.push(
-    kvLine(
-      `Monthly equivalent = ${formatKsh(c.annualContributionAtRate)} ÷ 12 =`,
-      monthlyRawStr
-    )
-  );
-  lines.push(kvLine(`Minimum monthly floor (${STATUTORY_CITATIONS.nonSalariedFloor}):`, `KSh ${STATUTORY_CITATIONS.monthlyFloorKsh}`));
-  lines.push(
-    `Floor test: ${monthlyRawStr} ${
-      c.minimumContributionFloorApplied ? "<" : ">"
-    } KSh 300 — minimum floor ${c.minimumContributionFloorApplied ? "APPLIED" : "NOT applied"}`
-  );
-  lines.push(DASH);
-  lines.push(kvLine("AUTHORITATIVE ANNUAL CONTRIBUTION:", formatKsh(authoritativeAnnualContrib)));
-  lines.push(
-    kvLine(
-      isRoundedMonthly ? "APPROXIMATE MONTHLY EQUIVALENT (ROUNDED):" : "FINAL ILLUSTRATIVE MONTHLY CONTRIBUTION:",
-      isRoundedMonthly ? `~${formatKsh(c.finalMonthlyEquivalent)} (exact: ${monthlyRawStr})` : formatKsh(c.finalMonthlyEquivalent)
-    )
-  );
-  if (isRoundedMonthly) {
+  if (receipt.isAssessmentBlocked || receipt.isContributionAvailable === false) {
+    lines.push("ASSESSMENT PENDING REVIEW — CONTRIBUTION AMOUNT NOT YET DETERMINED");
+    lines.push("No final contribution amount has been calculated because one or more income classifications require review or calculation details are incomplete.");
+    lines.push(DASH);
+  } else {
+    const monthlyRawStr = formatKshAmount(c.monthlyEquivalentBeforeFloor);
+    const exactMonthlyStr = formatKshAmount(c.exactMonthlyEquivalent ?? c.finalMonthlyEquivalent);
+    lines.push(kvLine("Adjusted Gross Income:", formatKshAmount(rec.adjustedGrossIncomeKsh)));
+    lines.push(kvLine(`Annual contribution rate (${STATUTORY_CITATIONS.nonSalariedRate}):`, STATUTORY_CITATIONS.annualRatePct));
     lines.push(
-      `Rounding note: ${formatKsh(authoritativeAnnualContrib)}/year ÷ 12 = ${monthlyRawStr}/mo (displayed as ~${formatKsh(c.finalMonthlyEquivalent)}/mo). Do not multiply ${formatKsh(c.finalMonthlyEquivalent)} × 12.`
+      kvLine(
+        `Annual contribution = ${formatKshAmount(rec.adjustedGrossIncomeKsh)} × ${STATUTORY_CITATIONS.annualRate} =`,
+        formatKshAmount(c.annualContributionAtRate)
+      )
     );
+    lines.push(
+      kvLine(
+        `Monthly equivalent = ${formatKshAmount(c.annualContributionAtRate)} ÷ 12 =`,
+        monthlyRawStr
+      )
+    );
+    lines.push(kvLine(`Minimum monthly floor (${STATUTORY_CITATIONS.nonSalariedFloor}):`, `KSh ${STATUTORY_CITATIONS.monthlyFloorKsh}`));
+    lines.push(
+      `Floor test: ${monthlyRawStr} ${
+        c.minimumContributionFloorApplied ? "<" : ">"
+      } KSh 300 — minimum floor ${c.minimumContributionFloorApplied ? "APPLIED" : "NOT applied"}`
+    );
+    lines.push(DASH);
+    lines.push(kvLine("AUTHORITATIVE ANNUAL CONTRIBUTION:", formatKshAmount(authoritativeAnnualContrib)));
+    lines.push(
+      kvLine(
+        isRoundedMonthly ? "APPROXIMATE MONTHLY EQUIVALENT (ROUNDED):" : "FINAL ILLUSTRATIVE MONTHLY CONTRIBUTION:",
+        isRoundedMonthly ? `~${formatKsh(c.finalMonthlyEquivalent)} (exact: ${exactMonthlyStr})` : formatKsh(c.finalMonthlyEquivalent)
+      )
+    );
+    if (isRoundedMonthly) {
+      lines.push(
+        `Rounding note: ${formatKshAmount(authoritativeAnnualContrib)}/year ÷ 12 = ${exactMonthlyStr}/mo (displayed as ~${formatKsh(c.finalMonthlyEquivalent)}/mo). Do not multiply ${formatKsh(c.finalMonthlyEquivalent)} × 12.`
+      );
+    }
+    if (receipt.financialAssistanceBoundary?.requiresAssistanceDisclaimer) {
+      lines.push(`Financial assistance qualification: ${receipt.financialAssistanceBoundary.obligationNotice}`);
+    }
+    lines.push(DASH);
   }
-  lines.push(DASH);
 
   // Section 08: Evidence, Review and Reconciliation Status
   const isBlocked = receipt.requiresManualReview || receipt.requiresPolicyDecision;
@@ -530,7 +574,7 @@ export function formatV3TextStatement(results, receipt) {
           ? "Profile-only demonstration baseline (no itemised ledger window)"
           : receipt.status === "BLOCKED_EXTENDED_OBSERVATION_PERIOD" || receipt.status === "BLOCKED_SHORT_WINDOW_REVIEW"
             ? `${receipt.status} · REVIEW REQUIRED`
-            : "12 completed months · PASSED"
+            : `${obsMonths} completed months (${receipt.commonAssessmentPeriod?.startDate || "—"} to ${receipt.commonAssessmentPeriod?.endDate || "—"})${receipt.commonAssessmentPeriod?.isAnnualised ? "; annualised" : ""} · PASSED`
     }`
   );
   lines.push(
@@ -557,14 +601,37 @@ export function formatV3TextStatement(results, receipt) {
     }`
   );
   lines.push("External verification: Not connected");
+  lines.push(`Review / assistance pathway: ${receipt.reviewRoutingStatus || "NOT_REQUIRED"} (${receipt.assistancePathwayNotice || "Illustrative assistance pathway only — no actual CHP referral has been transmitted."})`);
   lines.push(`Manual review: ${isBlocked ? "Review flags present" : "No blocking income-ledger flag"}`);
-  lines.push(`Financial assistance / indigence: ${receipt.financialAssistanceStatus || "NOT_ASSESSED"}`);
+  lines.push(`Financial assistance (Reg. 19): ${receipt.financialAssistanceSummary?.status || receipt.financialAssistanceStatus || "NOT_ASSESSED"} (Separate statutory process; not determined by this prototype)`);
 
   // Section 09: Payment Status — Not a Payment Receipt
   lines.push("");
   lines.push("09. PAYMENT STATUS — NOT A PAYMENT RECEIPT");
   lines.push(DASH);
-  lines.push(kvLine("Calculated monthly contribution:", formatKsh(c.finalMonthlyEquivalent)));
+  const boundary = receipt.financialAssistanceBoundary;
+  const isReferenceOnlyObligation =
+    boundary?.isGovernmentAssistanceApproved ||
+    boundary?.isAssistanceDeterminationPending ||
+    boundary?.isAssistanceRequested;
+  const sec09Label = isReferenceOnlyObligation
+    ? "Reference monthly equivalent (not out-of-pocket obligation):"
+    : isRoundedMonthly
+      ? "Approximate monthly equivalent:"
+      : "Calculated monthly contribution:";
+  lines.push(
+    kvLine(
+      sec09Label,
+      receipt.isAssessmentBlocked || receipt.isContributionAvailable === false
+        ? "Not determined — assessment pending review"
+        : isRoundedMonthly
+          ? `~${formatKsh(c.finalMonthlyEquivalent)} (exact: ${formatKshAmount(c.exactMonthlyEquivalent)})`
+          : formatKsh(c.finalMonthlyEquivalent)
+    )
+  );
+  if (!receipt.isAssessmentBlocked && isReferenceOnlyObligation) {
+    lines.push(`Status note: ${boundary.obligationLabel}`);
+  }
   lines.push("Payment initiated: NO");
   lines.push(kvLine("Payment remitted in this prototype:", "KSh 0.00"));
   lines.push("M-PESA confirmation: Not available");
@@ -578,9 +645,11 @@ export function formatV3TextStatement(results, receipt) {
   lines.push(RULE);
   lines.push("This is an illustrative calculation generated by an independent research prototype using synthetic");
   lines.push("data. It is not an official SHA assessment, demand note, invoice, statement of account or payment");
-  lines.push("receipt. The declared-income AGI v1.1 is not SHA’s operational Proxy Means Testing Instrument.");
+  lines.push(`receipt. The prototype (${receipt.model?.version || CURRENT_DECLARED_INCOME_MODEL_ID}) is not SHA’s operational Proxy Means Testing Instrument.`);
+  lines.push("The prototype applies the statutory contribution-rate reference to an independently evaluated");
+  lines.push("research AGI estimate. This estimate is not the SHA operational means-testing determination.");
   lines.push("Operating-cost treatment and experimental deductions require formal policy and legal validation.");
-  lines.push(`${STATUTORY_CITATIONS.nonSalaried} governs non-salaried household contributions (${STATUTORY_CITATIONS.annualRatePct} and KSh ${STATUTORY_CITATIONS.monthlyFloorKsh} monthly minimum);`);
+  lines.push(`${STATUTORY_CITATIONS.nonSalariedContribution} governs non-salaried household contributions (${STATUTORY_CITATIONS.annualRatePct} and KSh ${STATUTORY_CITATIONS.monthlyFloorKsh} monthly minimum);`);
   lines.push(`${STATUTORY_CITATIONS.financialAssistance} concerns financial assistance; ${STATUTORY_CITATIONS.meansTesting} governs means testing. The KSh ${STATUTORY_CITATIONS.monthlyFloorKsh}`);
   lines.push("minimum contribution does not itself establish indigence or approval for financial assistance.");
   lines.push("");

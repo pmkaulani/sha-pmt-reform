@@ -12,6 +12,14 @@ import {
 } from "./presentation-slides.js";
 import DeckControls, { DeckTopBar } from "./DeckControls.jsx";
 
+const DECK_CHAPTERS = Object.freeze([
+  { id: "Context", label: "Context", firstSlideId: "intro", range: "01–02" },
+  { id: "Household", label: "Household", firstSlideId: "scenario", range: "03–05" },
+  { id: "Income", label: "Income", firstSlideId: "income", range: "06–07" },
+  { id: "Assessment", label: "Assessment", firstSlideId: "verification", range: "08–10" },
+  { id: "Statement", label: "Statement", firstSlideId: "methods", range: "11–12" }
+]);
+
 export default function DeckShell({
   activeSlideId,
   setActiveSlideId,
@@ -25,7 +33,8 @@ export default function DeckShell({
   showNotes,
   setShowNotes,
   showOverview,
-  setShowOverview
+  setShowOverview,
+  isMeetingMode = false
 }) {
   const deckRef = useRef(null);
   const slideScrollRef = useRef(null);
@@ -38,7 +47,7 @@ export default function DeckShell({
     MAIN_SLIDES.find((s) => s.id === activeSlideId) ||
     APPENDIX_SLIDES.find((s) => s.id === activeSlideId) ||
     MAIN_SLIDES[0];
-  const isDarkSlide = activeSlide.theme === "dark";
+  const activeChapter = activeSlide.chapter || "Context";
 
   const toggleFullscreen = useCallback(async () => {
     try {
@@ -155,11 +164,12 @@ export default function DeckShell({
     <div className="v3-root">
       <div
         ref={deckRef}
-        className={`v3-deck-shell${isFullscreen ? " v3-deck-shell--fullscreen" : ""}`}
+        className={`v3-deck-shell v3-deck-shell--exhibit${isFullscreen ? " v3-deck-shell--fullscreen" : ""}`}
         aria-label="SHA Research Briefing Deck"
       >
         <DeckTopBar
           activeScenario={activeScenario}
+          activeChapter={activeChapter}
           scenarios={scenarios}
           onSelectScenario={onSelectScenario}
           onSelectCustom={onSelectCustom}
@@ -178,13 +188,41 @@ export default function DeckShell({
           onToggleFullscreen={toggleFullscreen}
           overviewBtnRef={overviewBtnRef}
           notesBtnRef={notesBtnRef}
+          isMeetingMode={isMeetingMode}
         />
+
+        <nav className="v3-chapter-rail v3-no-print" aria-label="Presentation chapters">
+          <div className="v3-chapter-rail-inner">
+            <div className="v3-chapter-pills">
+              {DECK_CHAPTERS.map((chapter) => {
+                const isActive = activeChapter === chapter.id;
+                return (
+                  <button
+                    key={chapter.id}
+                    type="button"
+                    className={`v3-chapter-pill${isActive ? " is-active" : ""}`}
+                    onClick={() => setActiveSlideId(chapter.firstSlideId)}
+                    aria-current={isActive ? "step" : undefined}
+                  >
+                    <span className="v3-chapter-range">{chapter.range}</span>
+                    <span>{chapter.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <div className="v3-chapter-status">
+              {activeChapter === "Appendix"
+                ? `Appendix ${activeSlide.number} · ${activeSlide.shortTitle}`
+                : `${activeChapter} · Slide ${activeSlide.number} of 12`}
+            </div>
+          </div>
+        </nav>
 
         <main className="v3-slide-stage">
           <div
             ref={slideScrollRef}
             key={activeSlideId}
-            className={`v3-slide${isDarkSlide ? " v3-slide--dark" : ""}`}
+            className="v3-slide"
             aria-label={`Slide ${activeSlide.number}: ${activeSlide.title}`}
             data-slide-id={activeSlideId}
           >

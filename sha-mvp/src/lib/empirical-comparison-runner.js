@@ -311,43 +311,56 @@ export function runEmpiricalComparison({
   if (comparisonMode === EVALUATION_MODES.AFFORDABILITY) {
     report.affordabilitySummary = {};
 
-    let totalPairs = 0;
+    const commonCohortRows = [];
     let excludedAffordCount = 0;
     let zeroOrNegativeResourcesCount = 0;
 
-    for (const m of resolvedModels) {
-      const pairedHouseholdData = [];
+    for (const row of evaluationRecords) {
+      const resMonthly = row.measuredMonthlyResources ??
+        row.monthlyIncome ??
+        row.householdMonthlyIncome ??
+        (row.availableDisposableIncomeKsh !== undefined ? row.availableDisposableIncomeKsh / 12 : undefined);
 
-      for (const row of evaluationRecords) {
-        const resMonthly = row.measuredMonthlyResources ??
-          row.monthlyIncome ??
-          row.householdMonthlyIncome ??
-          (row.availableDisposableIncomeKsh !== undefined ? row.availableDisposableIncomeKsh / 12 : undefined);
+      if (typeof resMonthly === "number" && Number.isFinite(resMonthly) && resMonthly <= 0) {
+        zeroOrNegativeResourcesCount++;
+      }
 
-        // Explicit model attribution only — generic fallbacks removed
-        const proposedContrib = row.modelPredictions?.[m.id]?.monthlyContribution ??
+      if (typeof resMonthly !== "number" || !Number.isFinite(resMonthly) || resMonthly <= 0) {
+        excludedAffordCount++;
+        continue;
+      }
+
+      const contribsByModel = {};
+      let allModelsHaveValidContrib = true;
+      for (const m of resolvedModels) {
+        const c = row.modelPredictions?.[m.id]?.monthlyContribution ??
           row[`contrib_${m.id}`] ??
           row[`monthlyContribution_${m.id}`] ??
           null;
-
-        if (typeof resMonthly === "number" && Number.isFinite(resMonthly) && resMonthly <= 0) {
-          zeroOrNegativeResourcesCount++;
+        if (typeof c !== "number" || !Number.isFinite(c) || c < 0) {
+          allModelsHaveValidContrib = false;
+          break;
         }
-
-        if (typeof resMonthly !== "number" || typeof proposedContrib !== "number" || resMonthly <= 0 || proposedContrib < 0) {
-          excludedAffordCount++;
-          continue;
-        }
-
-        pairedHouseholdData.push({
-          householdId: row.id || row.hhid,
-          proposedContributionMonthly: proposedContrib,
-          measuredMonthlyResources: resMonthly,
-          subgroup: subgroupField ? row[subgroupField] : null
-        });
+        contribsByModel[m.id] = c;
       }
 
-      totalPairs = pairedHouseholdData.length;
+      if (allModelsHaveValidContrib) {
+        commonCohortRows.push({ row, resMonthly, contribsByModel });
+      } else {
+        excludedAffordCount++;
+      }
+    }
+
+    const totalPairs = commonCohortRows.length;
+
+    for (const m of resolvedModels) {
+      const pairedHouseholdData = commonCohortRows.map(({ row, resMonthly, contribsByModel }) => ({
+        householdId: row.id || row.hhid,
+        proposedContributionMonthly: contribsByModel[m.id],
+        measuredMonthlyResources: resMonthly,
+        subgroup: subgroupField ? row[subgroupField] : null
+      }));
+
       report.affordabilitySummary[m.id] = {
         modelId: m.id,
         modelName: m.name,

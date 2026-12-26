@@ -1,5 +1,6 @@
 import React from "react";
 import { STATUTORY_CITATIONS } from "../lib/statutory-citations.js";
+import { formatKshAmount } from "../lib/contribution-calculation.js";
 
 function amount(value, moneyNum) {
   return moneyNum(Number(value) || 0);
@@ -70,31 +71,58 @@ export default function ContributionStatementDocument({ receipt, results, format
       </section>
 
       <section className="v3-statement-contribution">
-        <div>
-          <span className="v3-statement-label">
-            {receipt.requiresManualReview || receipt.hasUnverifiedDuplicateOverlaps || receipt.hasInventoryReview || receipt.hasUnresolvedReimbursements || receipt.hasAmbiguousFlows
-              ? "Review-only prototype figure (not approved for classification)"
-              : "Authoritative calculated annual contribution"}
-          </span>
-          <div className="v3-statement-contribution-value">
-            {formatKsh(
-              contribution.authoritativeAnnualContribution ??
-                contribution.illustrativeAnnualEquivalent
-            )}{" "}
-            <small>per year</small>
+        {receipt.isAssessmentBlocked || receipt.isContributionAvailable === false ? (
+          <div>
+            <span className="v3-statement-label">
+              {receipt.assessmentStatusTitle || "ASSESSMENT PENDING REVIEW — CONTRIBUTION AMOUNT NOT YET DETERMINED"}
+            </span>
+            <div className="v3-statement-contribution-value">
+              Not determined — pending review
+            </div>
+            <span className="v3-statement-contribution-note">
+              {receipt.assessmentPendingMessage || "ASSESSMENT PENDING REVIEW — CONTRIBUTION AMOUNT NOT YET DETERMINED."}
+              {receipt.declarationFingerprint ? ` · Local change-detector ID: ${receipt.declarationFingerprint}` : ""}
+            </span>
           </div>
-          <span className="v3-statement-contribution-note">
-            {contribution.isMonthlyEquivalentRounded
-              ? `Approximate monthly equivalent: ~${formatKsh(contribution.finalMonthlyEquivalent)}/mo (exact: KSh ${Number(contribution.exactMonthlyEquivalent).toFixed(2)}/mo · do not multiply rounded monthly by 12)`
-              : `Exact monthly equivalent: ${formatKsh(contribution.finalMonthlyEquivalent)}/mo`}
-            {receipt.declarationFingerprint ? ` · Local change-detector ID: ${receipt.declarationFingerprint}` : ""}
-          </span>
-        </div>
-        <div className="v3-statement-contribution-basis">
-          <span>Rate: {STATUTORY_CITATIONS.annualRatePct} · {STATUTORY_CITATIONS.nonSalariedRate}</span>
-          <span>Minimum: KSh {STATUTORY_CITATIONS.monthlyFloorKsh}/month · {STATUTORY_CITATIONS.nonSalariedFloor}</span>
-          <span>Floor {contribution.minimumContributionFloorApplied ? "applied" : "not applied"}</span>
-        </div>
+        ) : (
+          <>
+            <div>
+              <span className="v3-statement-label">
+                {receipt.financialAssistanceBoundary?.isGovernmentAssistanceApproved
+                  ? "Regulation 18(1) & (2) reference calculation (authorised government financial assistance recorded under Reg. 19)"
+                  : receipt.financialAssistanceBoundary?.isAssistanceDeterminationPending
+                    ? "Regulation 18(1) & (2) reference calculation (pending Reg. 19 assistance determination)"
+                    : receipt.financialAssistanceBoundary?.isAssistanceRequested
+                      ? "Regulation 18(1) & (2) reference calculation (assistance request recorded — NOT_ASSESSED)"
+                      : "Authoritative calculated annual contribution"}
+              </span>
+              <div className="v3-statement-contribution-value">
+                {formatKshAmount(
+                  contribution.authoritativeAnnualContribution ??
+                    contribution.illustrativeAnnualEquivalent
+                )}{" "}
+                <small>per year</small>
+              </div>
+              <span className="v3-statement-contribution-note">
+                {contribution.isMonthlyEquivalentRounded
+                  ? `Approximate monthly equivalent: ~${formatKsh(contribution.finalMonthlyEquivalent)}/mo (exact: ${formatKshAmount(contribution.exactMonthlyEquivalent)}/mo · do not multiply rounded monthly by 12)`
+                  : `Exact monthly equivalent: ${formatKshAmount(contribution.exactMonthlyEquivalent ?? contribution.finalMonthlyEquivalent)}/mo`}
+                {receipt.declarationFingerprint ? ` · Local change-detector ID: ${receipt.declarationFingerprint}` : ""}
+              </span>
+              {receipt.financialAssistanceBoundary?.requiresAssistanceDisclaimer && (
+                <div className="v3-statement-contribution-note" style={{ marginTop: 6 }}>
+                  <strong>{receipt.financialAssistanceBoundary.obligationLabel}:</strong>{" "}
+                  {receipt.financialAssistanceBoundary.obligationNotice}
+                </div>
+              )}
+            </div>
+            <div className="v3-statement-contribution-basis">
+              <span>Rate: {STATUTORY_CITATIONS.annualRatePct} · {STATUTORY_CITATIONS.nonSalariedRate}</span>
+              <span>Minimum: KSh {STATUTORY_CITATIONS.monthlyFloorKsh}/month · {STATUTORY_CITATIONS.nonSalariedFloor}</span>
+              <span>Floor {contribution.minimumContributionFloorApplied ? "applied" : "not applied"}</span>
+            </div>
+          </>
+        )}
       </section>
 
       <section className="v3-statement-section">
@@ -108,7 +136,7 @@ export default function ContributionStatementDocument({ receipt, results, format
           <div><dt>Household size</dt><dd>{household.size ?? "Not recorded"}</dd></div>
           <div><dt>Dependants</dt><dd>{household.dependantCount ?? "Not recorded"}</dd></div>
           <div><dt>Age / gender</dt><dd>{household.headDescription || "Not recorded"}</dd></div>
-          <div><dt>Assessment period</dt><dd>{periodLabel}</dd></div>
+          <div><dt>Assessment period</dt><dd>{periodLabel} ({receipt.commonAssessmentPeriod?.observedMonths ?? periodMonths} mo observed{receipt.commonAssessmentPeriod?.isAnnualised ? "; annualised" : ""})</dd></div>
           <div><dt>Dwelling / tenure</dt><dd>{[household.dwellingType, household.ownershipStatus].filter(Boolean).join(" · ") || "Not recorded"}</dd></div>
           <div><dt>Walls / roof / floor</dt><dd>{[household.wallMaterial, household.roofMaterial, results?.d?.floorMaterial].filter(Boolean).join(" · ") || "Not recorded"}</dd></div>
           <div><dt>Water / sanitation</dt><dd>{[household.waterSource, results?.d?.sanitationType].filter(Boolean).join(" · ") || "Not recorded"}</dd></div>
@@ -201,7 +229,10 @@ export default function ContributionStatementDocument({ receipt, results, format
               {other.map((line, index) => (
                 <tr key={line.sourceId || index}>
                   <td>{line.label || line.sourceType || "Other money"}</td>
-                  <td>{bucketLabel(line.classificationCode || line.bucket)}</td>
+                  <td>
+                    {bucketLabel(line.classificationCode || line.bucket)}
+                    {line.verificationProvenance === "DEMONSTRATION_ONLY" && " · Synthetic demo fixture (non-authoritative)"}
+                  </td>
                   <td className="num">{formatKsh(line.grossReceivedKsh ?? line.monthlyNetKsh)}</td>
                   <td>{line.treatmentExplanation || (line.requiresFlowReview ? "Pending manual classification review" : "Excluded from earned-income base")}</td>
                 </tr>
@@ -237,50 +268,61 @@ export default function ContributionStatementDocument({ receipt, results, format
       <section className="v3-statement-section">
         <div className="v3-statement-section-heading">
           <span>05</span>
-          <div><h3>AGI reconciliation and contribution calculation</h3><p>Values are carried through from the calculation snapshot</p></div>
+          <div><h3>AGI reconciliation and contribution calculation</h3><p>{receipt.isAssessmentBlocked || receipt.isContributionAvailable === false ? "Final calculation paused pending review" : (reconciliation.isReconciled === true ? "Arithmetic reconciliation verified from calculation snapshot" : "Reconciliation status requires complete calculation snapshot")}</p></div>
         </div>
-        <table className="v3-statement-table v3-statement-reconciliation">
-          <tbody>
-            <StatementRow label="Annualised net earned-income base" total={formatKsh(reconciliation.annualNetEarnedBase)} />
-            {adjustments.map((item, index) => (
-              <StatementRow key={(item.name || "adjustment") + "-" + index} label={"Less: " + (item.name || "Policy adjustment") + (item.reason ? " · " + item.reason : "")} total={"(" + formatKsh(item.amount) + ")"} />
-            ))}
-            <StatementRow label="Pre-floor adjusted income" total={formatKsh(reconciliation.preFloorAdjustedGrossIncome)} />
-            <StatementRow label="Adjusted Gross Income (AGI)" total={formatKsh(reconciliation.adjustedGrossIncomeKsh)} emphasis="subtotal" />
-            <StatementRow label={`Contribution at ${STATUTORY_CITATIONS.annualRatePct} · ${STATUTORY_CITATIONS.nonSalariedRate}`} total={formatKsh(contribution.annualContributionAtRate)} />
-            <StatementRow
-              label="Monthly equivalent before minimum floor (exact)"
-              total={
-                Number.isInteger(contribution.monthlyEquivalentBeforeFloor)
-                  ? formatKsh(contribution.monthlyEquivalentBeforeFloor)
-                  : `KSh ${Number(contribution.monthlyEquivalentBeforeFloor || 0).toFixed(2)}`
-              }
-            />
-            <StatementRow label={`Minimum monthly floor · ${STATUTORY_CITATIONS.nonSalariedFloor}`} total={formatKsh(contribution.minimumMonthlyFloor ?? STATUTORY_CITATIONS.monthlyFloorKsh)} />
-            <StatementRow
-              label="Authoritative annual contribution"
-              total={formatKsh(contribution.authoritativeAnnualContribution ?? contribution.illustrativeAnnualEquivalent)}
-              emphasis="final"
-            />
-            <StatementRow
-              label={
-                contribution.isMonthlyEquivalentRounded
-                  ? `Approximate monthly equivalent (~rounded from KSh ${Number(contribution.exactMonthlyEquivalent || 0).toFixed(2)}/mo)`
-                  : "Monthly equivalent"
-              }
-              total={
-                contribution.isMonthlyEquivalentRounded
-                  ? `~${formatKsh(contribution.finalMonthlyEquivalent)} / mo`
-                  : `${formatKsh(contribution.finalMonthlyEquivalent)} / mo`
-              }
-            />
-          </tbody>
-        </table>
+        {receipt.isAssessmentBlocked || receipt.isContributionAvailable === false ? (
+          <div className="v3-statement-review-flags" role="status">
+            <strong>{receipt.assessmentStatusTitle || "ASSESSMENT PENDING REVIEW — CONTRIBUTION AMOUNT NOT YET DETERMINED"}</strong>
+            <p>{receipt.assessmentPendingMessage || "ASSESSMENT PENDING REVIEW — CONTRIBUTION AMOUNT NOT YET DETERMINED."}</p>
+          </div>
+        ) : (
+          <table className="v3-statement-table v3-statement-reconciliation">
+            <tbody>
+              <StatementRow label="Annualised net earned-income base" total={formatKsh(reconciliation.annualNetEarnedBase)} />
+              {adjustments.map((item, index) => (
+                <StatementRow key={(item.name || "adjustment") + "-" + index} label={"Less: " + (item.name || "Policy adjustment") + (item.reason ? " · " + item.reason : "")} total={"(" + formatKsh(item.amount) + ")"} />
+              ))}
+              <StatementRow label="Pre-floor adjusted income" total={formatKsh(reconciliation.preFloorAdjustedGrossIncome)} />
+              <StatementRow label="Adjusted Gross Income (AGI)" total={formatKsh(reconciliation.adjustedGrossIncomeKsh)} emphasis="subtotal" />
+              <StatementRow label={`Contribution at ${STATUTORY_CITATIONS.annualRatePct} · ${STATUTORY_CITATIONS.nonSalariedRate}`} total={formatKshAmount(contribution.annualContributionAtRate)} />
+              <StatementRow
+                label="Monthly equivalent before minimum floor (exact)"
+                total={formatKshAmount(contribution.monthlyEquivalentBeforeFloor)}
+              />
+              <StatementRow label={`Minimum monthly floor · ${STATUTORY_CITATIONS.nonSalariedFloor}`} total={formatKshAmount(contribution.minimumMonthlyFloor ?? STATUTORY_CITATIONS.monthlyFloorKsh)} />
+              <StatementRow
+                label="Authoritative annual contribution"
+                total={formatKshAmount(contribution.authoritativeAnnualContribution ?? contribution.illustrativeAnnualEquivalent)}
+                emphasis="final"
+              />
+              <StatementRow
+                label={
+                  contribution.isMonthlyEquivalentRounded
+                    ? `Approximate monthly equivalent (~rounded from ${formatKshAmount(contribution.exactMonthlyEquivalent)}/mo · do not multiply × 12)`
+                    : "Monthly equivalent"
+                }
+                total={
+                  contribution.isMonthlyEquivalentRounded
+                    ? `~${formatKsh(contribution.finalMonthlyEquivalent)} / mo`
+                    : `${formatKshAmount(contribution.exactMonthlyEquivalent ?? contribution.finalMonthlyEquivalent)} / mo`
+                }
+              />
+            </tbody>
+          </table>
+        )}
         <div className="v3-statement-assistance">
           <strong>Financial assistance · {STATUTORY_CITATIONS.financialAssistance}</strong>
-          <span>Status: {bucketLabel(receipt.financialAssistanceStatus)}</span>
+          <span>
+            Status: {bucketLabel(receipt.financialAssistanceSummary?.status || receipt.financialAssistanceStatus)} ({receipt.financialAssistanceBoundary?.obligationNotice || `Not assessed — no authorised SHA financial-assistance determination service connected; KSh ${STATUTORY_CITATIONS.monthlyFloorKsh} floor does not establish indigence`})
+          </span>
           {(receipt.financialAssistanceReviewReasons || []).length > 0 && (
-            <ul>{receipt.financialAssistanceReviewReasons.map((reason, index) => <li key={index}>{reason}</li>)}</ul>
+            <ul>
+              {(receipt.financialAssistanceSummary?.reportedContext || []).length > 0
+                ? receipt.financialAssistanceSummary.reportedContext.map((item, index) => (
+                    <li key={index}>{item.label} ({item.provenance})</li>
+                  ))
+                : receipt.financialAssistanceReviewReasons.map((reason, index) => <li key={index}>{reason} (Member-declared context)</li>)}
+            </ul>
           )}
         </div>
       </section>
@@ -302,6 +344,7 @@ export default function ContributionStatementDocument({ receipt, results, format
       </section>
 
       <footer className="v3-statement-document-footer">
+        <p>{receipt.statutoryCitation?.prototypeBoundaryNote || "The prototype applies the statutory contribution-rate reference to an independently evaluated research AGI estimate. This estimate is not the SHA operational means-testing determination."}</p>
         <p>{receipt.disclaimer}</p>
         <span>Document generated from the calculation snapshot · No external data connection used</span>
       </footer>

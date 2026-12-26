@@ -24,7 +24,9 @@ export default function PresenterNotes({ activeSlideId, onClose, hasResults, sce
     >
       <div className="v3-notes-header">
         <div>
-          <span className="v3-notes-eyebrow">Presenter notes · Slide {slide.number}</span>
+          <span className="v3-notes-eyebrow">
+            Presenter notes · {slide.chapter ? `${slide.chapter} · ` : ""}Slide {slide.number}
+          </span>
           <h3>{slide.title}</h3>
         </div>
         <button

@@ -177,7 +177,12 @@ test("Receipt: buildReceiptViewModel parses earned sources and separates non-ear
   assert.equal(receipt.incomeLines[0].costOfGoodsSoldKsh, 30000);
   assert.equal(receipt.incomeLines[0].operatingCostsKsh, 12000);
   assert.equal(receipt.incomeLines[0].monthlyNetKsh, 1500); // (60000 - 42000) / 12 = 18000 / 12 = 1500
-  assert.equal(receipt.monthlyNetIncomeKsh, 1500);
+  // Policy-review remittance blocks final contribution generation cleanly
+  assert.equal(receipt.isAssessmentBlocked, true);
+  assert.equal(receipt.monthlyNetIncomeKsh, null);
+  assert.equal(receipt.annualIncomeBaseKsh, null);
+  assert.equal(receipt.adjustedGrossIncomeKsh, null);
+  assert.equal(receipt.contribution.finalMonthlyEquivalent, null);
   assert.equal(receipt.requiresPolicyDecision, true);
 
   // Statutory citations

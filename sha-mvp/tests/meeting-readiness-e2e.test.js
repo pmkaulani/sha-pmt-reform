@@ -105,7 +105,8 @@ test("Scenario A: Informal household with multiple 12-month sources reconciles m
   assert.equal(unreviewedLedger.monthlyEarnedNetKsh, null);
 
   const ledger = calculateHouseholdIncome(sources, period, {
-    trustedFlowDecisions: {
+    allowDemonstrationDecisions: true,
+    demonstrationFlowDecisions: {
       "src-chama": {
         flowId: "src-chama",
         decisionId: "TEST-SYNTH-AMINA-CHAMA",
@@ -157,7 +158,7 @@ test("Scenario A: Informal household with multiple 12-month sources reconciles m
   const auditRecord = createAuditRecord(inputs, 0, proposed, { fraudFlags: [] }, "SYSTEM", versions, {
     enableExperimentalPolicyAdjustments: false
   });
-  assert.match(auditRecord.declarationVerification.fingerprint, /^DEMO-[0-9A-F]{8}$/);
+  assert.match(auditRecord.declarationVerification.fingerprint, /^DEMO-[0-9A-F]{64}$/);
   assert.equal(auditRecord.declarationVerification.isCryptographicProof, false);
 });
 
@@ -553,7 +554,8 @@ test("Financial-flow classifications: custodial, internal transfers, loans, savi
       monthsObserved: 12
     }
   ], undefined, {
-    trustedFlowDecisions: {
+    allowDemonstrationDecisions: true,
+    demonstrationFlowDecisions: {
       "chama-custodial": {
         flowId: "chama-custodial",
         decisionId: "TEST-SYNTH-CHAMA-CLEAN",

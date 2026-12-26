@@ -4,7 +4,9 @@ import {
   Radio, Tv, Refrigerator, Laptop, Smartphone, Phone, 
   Bike, Car, ShieldCheck, Info, CheckCircle2, AlertTriangle, FileText, ChevronDown, Settings
 } from "lucide-react";
-import { calculateCurrentModel, calculateCurrentModelContribution, calculateFraudRisk, analyzeSector, calculateFairnessMetrics, calculateModelOutputDifference, calculateIllustrativeRevenueScenario, PRESETS, createAuditRecord, generateRevenueStressTest, testCurrentModelDisparityByCounty, generateFraudStatistics, generateSyntheticPopulation, calculatePopulationErrorRates, validateAssessmentInputs } from "./lib/AlgorithmSimulation.js";
+import { calculateCurrentModel, calculateCurrentModelContribution, evaluateAssessmentDiscrepancies, analyzeSector, calculateFairnessMetrics, calculateModelOutputDifference, calculateIllustrativeRevenueScenario, PRESETS, createAuditRecord, generateRevenueStressTest, testCurrentModelDisparityByCounty, summarizeDiscrepancyStatistics, generateSyntheticPopulation, calculatePopulationErrorRates, validateAssessmentInputs, OPTIONAL_DATA_SHARING_CHOICES, OPTIONAL_DATA_SHARING_SECTION_TITLE, OPTIONAL_DATA_SHARING_PROTOTYPE_NOTICE, PROCESSING_OBJECTION_DEMO_NOTICE, DATA_PROTECTION_DECLARATION_NOTE, normalizeOptionalDataSharingChoice, resolvePrivacyPreferenceState, buildUpdatedPrivacyPreferenceFields } from "./lib/AlgorithmSimulation.js";
+import { isMeetingPresentationMode, getEffectiveAdminParamsForMode } from "./lib/meeting-mode.js";
+import { buildIllustrativeContributionDisplay } from "./lib/contribution-calculation.js";
 import { calculateProposedModelVersions } from "./lib/model-versioning.js";
 import ModelVersionsTab from "./ModelVersionsTab.jsx";
 import DemoCalculationReceipt from "./DemoCalculationReceipt.jsx";
@@ -25,10 +27,15 @@ import {
 } from "./lib/review-workflow.js";
 import {
   calculateHouseholdIncome,
+  calculateIncomeSourcePreview,
+  calculateIncomeSourcesPreviewMap,
   createPreviousCompletedTwelveMonthPeriod,
   createZeroEarnedIncomeAssessment,
   INCOME_SOURCE_RULES,
   OPERATING_EXPENSE_CATEGORIES,
+  EVIDENCE_ROUTE_OPTIONS,
+  EVIDENCE_ROUTE_PLACEHOLDER,
+  EVIDENCE_ROUTE_HELPER_TEXT,
   calculateMonthsFromDates,
   resolveEffectiveIncomeSources,
   DEFAULT_COMMON_ASSESSMENT_PERIOD
@@ -67,7 +74,7 @@ const DEFAULTS = {
   assets: ["FEATURE_PHONE"], motorcycleIsCommercial: false, landAcreage: 2, livestockCount: 5, receivesAid: false, isRefugee: false,
   grossMpesaMonthly: 10000, transactionCount: 80, avgRetainedBalance: 2000, isSeasonalWorker: false, lowSeasonRetainedBalance: 0, diasporaRemittances: 0, fulizaDefaults: 0,
   kraPinType: 'NONE', isNtsaVerified: false, hiddenWealthDiscovered: false, hasSaccoAccount: false, saccoShareCapital: 0, hasChronicIllness: false, hasRegisteredDisability: false, isGroupTreasurer: false,
-  vehicleType: "STANDARD_OLD", consentWithheld: false,
+  vehicleType: "STANDARD_OLD", consentWithheld: false, optionalDataSharingChoice: "NO_REQUEST_MADE", hasPriorOptionalConsentRecord: false, memberAssistanceRequested: false,
   // NEW (system design, post-audit-v2): optional richer multi-item fields.
   // Empty by default — UI falls back to the legacy single-item fields above
   // until the user explicitly adds a second vehicle/parcel/rental property.
@@ -124,7 +131,7 @@ function FieldSelect({label,value,onChange,options}) {
       <Label>{label}</Label>
       <div style={{position:"relative"}}>
         <select aria-label={label} role="listbox" value={value} onChange={e=>onChange(e.target.value)} style={{width:"100%",appearance:"none",WebkitAppearance:"none",background:S.surface,border:`1px solid ${S.borderUp}`,borderRadius:6,color:S.text,padding:"10px 36px 10px 14px",fontSize:13,fontWeight:500,fontFamily:"inherit",outline:"none",cursor:"pointer",boxShadow:"0 1px 2px rgba(0,0,0,0.02)",transition:"border-color 0.2s, box-shadow 0.2s"}} onFocus={e=>{e.target.style.borderColor=S.blue;e.target.style.boxShadow=`0 0 0 3px ${S.blueD}`;}} onBlur={e=>{e.target.style.borderColor=S.borderUp;e.target.style.boxShadow="0 1px 2px rgba(0,0,0,0.02)";}}>
-          {options.map(([v,l])=><option key={v} value={v}>{l}</option>)}
+          {options.map(([v,l,disabled])=><option key={v} value={v} disabled={Boolean(disabled)}>{l}</option>)}
         </select>
         <ChevronDown size={16} color={S.muted} style={{position:"absolute",right:12,top:"50%",transform:"translateY(-50%)",pointerEvents:"none"}}/>
       </div>
@@ -331,14 +338,19 @@ function FormPanel({d,upd,toggleAsset,step,setStep,onClassify,classifying,hasAck
   const go = (n) => setStep(Math.max(0, Math.min(3, n)));
 
   const allSources = Array.isArray(d.incomeSources) ? d.incomeSources : [];
-  const earnedEntries = allSources
+  const activePeriod = d.commonAssessmentPeriod || DEFAULT_COMMON_ASSESSMENT_PERIOD;
+  const effectiveFormSources = resolveEffectiveIncomeSources(allSources, !!d.hasNoEarnedIncome);
+  const sourcePreviewMap = effectiveFormSources.length > 0
+    ? calculateIncomeSourcesPreviewMap(effectiveFormSources, activePeriod)
+    : new Map();
+  const earnedEntries = effectiveFormSources
     .map((src, originalIndex) => ({ src, originalIndex }))
     .filter(({ src }) => {
       const rule = INCOME_SOURCE_RULES[src.sourceType] || INCOME_SOURCE_RULES.OTHER_EARNED;
       return rule.bucket === "EARNED";
     });
 
-  const otherMoneyEntries = allSources
+  const otherMoneyEntries = effectiveFormSources
     .map((src, originalIndex) => ({ src, originalIndex }))
     .filter(({ src }) => {
       const rule = INCOME_SOURCE_RULES[src.sourceType] || INCOME_SOURCE_RULES.OTHER_EARNED;
@@ -654,11 +666,9 @@ function FormPanel({d,upd,toggleAsset,step,setStep,onClassify,classifying,hasAck
               <div style={{display:"grid",gap:12}}>
                 {earnedEntries.map(({ src, originalIndex }, entryIdx)=>{
                   const rule = INCOME_SOURCE_RULES[src.sourceType] || INCOME_SOURCE_RULES.OTHER_EARNED;
-                  const received = Number(src.amountReceivedKsh || 0);
-                  const costs = rule.costsAllowed ? Number(src.directCostsKsh || 0) : 0;
-                  const net = received - costs;
-                  const months = Number(src.monthsObserved || 12);
-                  const monthlyAvgNet = months > 0 ? Math.round(net / months) : 0;
+                  const previewKey = src?.id != null && String(src.id).trim() !== "" ? String(src.id) : `__idx_${originalIndex}`;
+                  const preview = sourcePreviewMap.get(previewKey) || calculateIncomeSourcePreview(src, effectiveFormSources, activePeriod);
+                  const months = preview.observationMonths;
                   const uiRules = getIncomeSourceUiRules(src);
 
                   return (
@@ -747,6 +757,21 @@ function FormPanel({d,upd,toggleAsset,step,setStep,onClassify,classifying,hasAck
                         </div>
                       )}
 
+                      <div style={{marginTop:10}}>
+                        <FieldSelect
+                          label="Recordkeeping / evidence basis"
+                          value={src.evidenceRoute || ""}
+                          onChange={v=>updListItem("incomeSources", originalIndex, "evidenceRoute", v || null)}
+                          options={[
+                            ["", EVIDENCE_ROUTE_PLACEHOLDER],
+                            ...EVIDENCE_ROUTE_OPTIONS.map(opt=>[opt.value, opt.label])
+                          ]}
+                        />
+                        <div style={{fontSize:12,color:S.muted,marginTop:4,lineHeight:1.4}}>
+                          {EVIDENCE_ROUTE_HELPER_TEXT}
+                        </div>
+                      </div>
+
                       {/* Observation Period */}
                       <div className="grid-3" style={{gap:10, marginTop:10}}>
                         <div>
@@ -820,14 +845,24 @@ function FormPanel({d,upd,toggleAsset,step,setStep,onClassify,classifying,hasAck
                         />
                         {uiRules.showOperatingExpenses ? (
                           <div style={{display:"flex",flexDirection:"column",justifyContent:"center",padding:"10px 14px",background:S.surfaceUp,borderRadius:6,border:`1px solid ${S.borderUp}`}}>
-                            <div style={{fontSize:11,fontWeight:700,color:S.muted,textTransform:"uppercase"}}>Allowable Operating Costs</div>
-                            <div style={{fontSize:16,fontWeight:800,color:S.text,marginTop:4}}>
-                              KSh {(Number(src.directCostsKsh) || 0).toLocaleString()}
+                            <div style={{fontSize:11,fontWeight:700,color:S.muted,textTransform:"uppercase"}}>Allowable Operating &amp; COGS Costs</div>
+                            <div style={{fontSize:16,fontWeight:800,color: preview.inventoryNeedsReview ? "#B45309" : S.text,marginTop:4}}>
+                              {preview.inventoryNeedsReview
+                                ? "Pending inventory review"
+                                : preview.totalReportedCostsKsh !== null
+                                  ? `KSh ${preview.totalReportedCostsKsh.toLocaleString()}`
+                                  : "Awaiting valid cost inputs"}
                             </div>
                             <div style={{fontSize:11,color:S.muted,marginTop:2}}>
-                              {Array.isArray(src.expenses) && src.expenses.length > 0
-                                ? `${src.expenses.length} itemised line item(s) below`
-                                : "No expenses itemised (KSh 0 deductible)"}
+                              {preview.inventoryNeedsReview
+                                ? preview.previewMessage
+                                : preview.hasInventory && preview.costOfGoodsSoldKsh !== null
+                                  ? `COGS: KSh ${preview.costOfGoodsSoldKsh.toLocaleString()} + Other: KSh ${(preview.otherOperatingCostsKsh || 0).toLocaleString()}`
+                                  : Array.isArray(src.expenses) && src.expenses.length > 0
+                                    ? `${src.expenses.length} itemised line item(s) below`
+                                    : (preview.totalReportedCostsKsh || 0) > 0
+                                      ? "Reported direct costs (legacy field)"
+                                      : "No expenses itemised (KSh 0 deductible)"}
                             </div>
                           </div>
                         ) : (
@@ -980,34 +1015,23 @@ function FormPanel({d,upd,toggleAsset,step,setStep,onClassify,classifying,hasAck
                                   note="Inventory value at end of period"
                                 />
                               </div>
-                              {(()=>{
-                                const open = Number(src.openingStockKsh);
-                                const close = Number(src.closingStockKsh);
-                                const purchases = (src.expenses || []).filter(e => e.category === "STOCK_PURCHASES").reduce((s, e) => s + (Number(e.amountKsh) || 0), 0);
-                                if (purchases > 0) {
-                                  if (isNaN(open) || isNaN(close) || src.openingStockKsh === null || src.closingStockKsh === null || src.openingStockKsh === undefined || src.closingStockKsh === undefined) {
-                                    return (
-                                      <div style={{marginTop:8,fontSize:11,color:"#B45309",background:"#FEF3C7",padding:"6px 10px",borderRadius:4}}>
-                                        ⚠️ Stock purchases of KSh {purchases.toLocaleString()} declared. Please specify opening and closing stock to resolve Cost of Goods Sold.
-                                      </div>
-                                    );
-                                  } else if (close > open + purchases) {
-                                    return (
-                                      <div style={{marginTop:8,fontSize:11,color:"#DC2626",background:"#FEE2E2",padding:"6px 10px",borderRadius:4}}>
-                                        ❌ Invalid: Closing stock (KSh {close.toLocaleString()}) cannot exceed opening stock plus purchases (KSh {(open + purchases).toLocaleString()}).
-                                      </div>
-                                    );
-                                  } else {
-                                    const cogs = open + purchases - close;
-                                    return (
-                                      <div style={{marginTop:8,fontSize:11,color:"#15803D",background:"#DCFCE7",padding:"6px 10px",borderRadius:4}}>
-                                        ✓ Calculated Cost of Goods Sold: <strong>KSh {cogs.toLocaleString()}</strong> (Opening {open.toLocaleString()} + Purchases {purchases.toLocaleString()} - Closing {close.toLocaleString()})
-                                      </div>
-                                    );
-                                  }
-                                }
-                                return null;
-                              })()}
+                              {preview.hasInventory && (
+                                preview.hasMissingInventoryValues ? (
+                                  <div style={{marginTop:8,fontSize:11,color:"#B45309",background:"#FEF3C7",padding:"6px 10px",borderRadius:4}}>
+                                    {preview.stockPurchasesKsh > 0
+                                      ? `Stock purchases of KSh ${preview.stockPurchasesKsh.toLocaleString()} declared. Specify opening and closing stock to resolve Cost of Goods Sold.`
+                                      : "Partial inventory values entered. Specify both opening and closing stock to resolve Cost of Goods Sold."}
+                                  </div>
+                                ) : preview.hasInvalidClosingStock ? (
+                                  <div style={{marginTop:8,fontSize:11,color:"#DC2626",background:"#FEE2E2",padding:"6px 10px",borderRadius:4}}>
+                                    Closing stock cannot exceed opening stock plus purchases.
+                                  </div>
+                                ) : preview.costOfGoodsSoldKsh !== null ? (
+                                  <div style={{marginTop:8,fontSize:11,color:"#15803D",background:"#DCFCE7",padding:"6px 10px",borderRadius:4}}>
+                                    Calculated Cost of Goods Sold: <strong>KSh {preview.costOfGoodsSoldKsh.toLocaleString()}</strong> (Opening {(preview.openingStockKsh || 0).toLocaleString()} + Purchases {(preview.stockPurchasesKsh || 0).toLocaleString()} - Closing {(preview.closingStockKsh || 0).toLocaleString()})
+                                  </div>
+                                ) : null
+                              )}
                             </div>
                           )}
                         </div>
@@ -1028,14 +1052,35 @@ function FormPanel({d,upd,toggleAsset,step,setStep,onClassify,classifying,hasAck
                         </div>
                       )}
 
-                      {/* Net calculation preview */}
+                      {/* Authoritative per-source net calculation preview */}
                       <div style={{marginTop:10,paddingTop:8,borderTop:`1px solid ${S.border}`,display:"flex",justifyContent:"space-between",alignItems:"center",flexWrap:"wrap",gap:8,fontSize:12}}>
-                        <span style={{color:S.muted}}>
-                          Reported net: <strong style={{color:S.text}}>KSh {net.toLocaleString()}</strong> over {months} mo
-                        </span>
-                        <span style={{color:S.blue,fontWeight:600}}>
-                          Average monthly net: KSh {monthlyAvgNet.toLocaleString()}/mo
-                        </span>
+                        {preview.isPreviewResolved ? (
+                          <>
+                            <span style={{color:S.muted}}>
+                              Reported net: <strong style={{color: preview.hasNegativeNet ? "#991B1B" : S.text}}>KSh {preview.reportedNetKsh.toLocaleString()}</strong> over {months} mo
+                              {preview.isDeclaredDuplicate ? " (unverified overlap not deducted)" : ""}
+                            </span>
+                            <span style={{color: preview.hasNegativeNet ? "#991B1B" : S.blue, fontWeight:600}}>
+                              Average monthly net: KSh {preview.averageMonthlyNetKsh.toLocaleString()}/mo
+                            </span>
+                            {preview.hasNegativeNet && (
+                              <div style={{flexBasis:"100%",marginTop:4,padding:"6px 10px",background:"#FEF2F2",border:"1px solid #FECACA",borderRadius:6,color:"#991B1B",fontSize:11,fontWeight:600,lineHeight:1.4}}>
+                                Negative net review: {!preview.isDeclaredDuplicate && preview.previewMessage ? preview.previewMessage : "Operating costs exceed reported receipts; manual review required."}
+                              </div>
+                            )}
+                          </>
+                        ) : (
+                          <>
+                            <span style={{color: preview.hasInvalidClosingStock ? "#DC2626" : "#B45309", fontWeight:600}}>
+                              {preview.inventoryNeedsReview
+                                ? "Pending stock review — net income cannot be confirmed until inventory is resolved"
+                                : "Awaiting valid inputs — net income cannot be calculated yet"}
+                            </span>
+                            <span style={{color:S.muted,fontSize:11}}>
+                              {months ? `Observed period: ${months} mo` : "Observation period incomplete"}
+                            </span>
+                          </>
+                        )}
                       </div>
                     </div>
                   );
@@ -1142,15 +1187,17 @@ function FormPanel({d,upd,toggleAsset,step,setStep,onClassify,classifying,hasAck
           <div style={{display:"grid",gap:12}}>
             {otherMoneyEntries.map(({ src, originalIndex }, entryIdx)=>{
               const rule = INCOME_SOURCE_RULES[src.sourceType] || INCOME_SOURCE_RULES.OTHER_EARNED;
-              const received = Number(src.amountReceivedKsh || 0);
-              const months = Number(src.monthsObserved || 12);
-              const monthlyAvg = months > 0 ? Math.round(received / months) : 0;
+              const previewKey = src?.id != null && String(src.id).trim() !== "" ? String(src.id) : `__idx_${originalIndex}`;
+              const preview = sourcePreviewMap.get(previewKey) || calculateIncomeSourcePreview(src, effectiveFormSources, activePeriod);
+              const received = preview.totalReceivedKsh;
+              const months = preview.observationMonths;
+              const monthlyAvg = preview.averageMonthlyReceivedKsh;
               const bucketConfig = {
                 POLICY_REVIEW: { bg: "#FEF3C7", text: "#92400E", label: "Policy Review (Transfers/Returns)" },
                 NON_EARNED_FLOW: { bg: "#F1F5F9", text: "#475569", label: "Non-Earned Financial Flow" },
                 FIDUCIARY_FLOW: { bg: "#EEF2FF", text: "#3730A3", label: "Custodial / Group Funds" },
                 PENDING_CLASSIFICATION: { bg: "#FEE2E2", text: "#991B1B", label: "Pending Classification Review" }
-              }[rule.bucket] || { bg: "#F1F5F9", text: "#475569", label: rule.bucket };
+              }[preview.effectiveBucket || rule.bucket] || { bg: "#F1F5F9", text: "#475569", label: preview.effectiveBucket || rule.bucket };
 
               return (
                 <div key={src.id || originalIndex} style={{background:S.surface,border:`1px solid ${S.border}`,borderRadius:8,padding:14,boxShadow:"0 1px 2px rgba(0,0,0,0.02)"}}>
@@ -1342,12 +1389,20 @@ function FormPanel({d,upd,toggleAsset,step,setStep,onClassify,classifying,hasAck
                   </div>
 
                   <div style={{marginTop:10,paddingTop:8,borderTop:`1px solid ${S.border}`,display:"flex",justifyContent:"space-between",alignItems:"center",fontSize:12}}>
-                    <span style={{color:S.muted}}>
-                      Reported total: <strong style={{color:S.text}}>KSh {received.toLocaleString()}</strong> over {months} mo
-                    </span>
-                    <span style={{color:S.blue,fontWeight:600}}>
-                      Average monthly flow: KSh {monthlyAvg.toLocaleString()}/mo
-                    </span>
+                    {preview.isPreviewResolved && received !== null && months ? (
+                      <>
+                        <span style={{color:S.muted}}>
+                          Reported total: <strong style={{color:S.text}}>KSh {received.toLocaleString()}</strong> over {months} mo
+                        </span>
+                        <span style={{color:S.blue,fontWeight:600}}>
+                          Average monthly flow: KSh {(monthlyAvg || 0).toLocaleString()}/mo (excluded from earned base)
+                        </span>
+                      </>
+                    ) : (
+                      <span style={{color:S.muted}}>
+                        {preview.previewMessage || "Enter valid flow amount and observation dates."}
+                      </span>
+                    )}
                   </div>
                 </div>
               );
@@ -1390,23 +1445,65 @@ function FormPanel({d,upd,toggleAsset,step,setStep,onClassify,classifying,hasAck
               <div className="grid-3">
                 <FieldNumber label="Gross M-Pesa (Monthly)" value={d.grossMpesaMonthly} onChange={v=>upd("grossMpesaMonthly",v)} note="Illustrative comparator only."/>
                 <FieldNumber label="Avg Retained Balance (12-Mo)" value={d.avgRetainedBalance} onChange={v=>upd("avgRetainedBalance",v)} note="Contextual liquidity estimate."/>
-                <FieldNumber label="Diaspora Remittances (Monthly KSh)" value={d.diasporaRemittances} onChange={v=>upd("diasporaRemittances",v)} note="Excluded from AGI to encourage inward flows."/>
+                <FieldNumber label="Diaspora Remittances (Monthly KSh)" value={d.diasporaRemittances} onChange={v=>upd("diasporaRemittances",v)} note="Non-earned transfer. Excluded from the prototype's earned-income ledger; its relevance to overall household resources requires separate policy validation."/>
               </div>
               <div className="grid-2">
-                <FieldNumber label="M-Pesa Transaction Count" value={d.transactionCount} onChange={v=>upd("transactionCount",v)} min={0} note="Used to identify high-velocity subsistence workers."/>
+                <FieldNumber label="M-Pesa Transaction Count" value={d.transactionCount} onChange={v=>upd("transactionCount",v)} min={0} note="Member-reported transaction activity — contextual information only. Not used to determine livelihood, earned income, eligibility or contribution."/>
                 <FieldNumber label="Number of Fuliza Defaults" value={d.fulizaDefaults} onChange={v=>upd("fulizaDefaults",v)} max={50} note="Count of defaults (contextual liquidity distress indicator; does not apply direct contribution penalty)."/>
               </div>
               <div style={{display:"grid",gap:10,background:S.faint,padding:12,borderRadius:8,border:`1px solid ${S.border}`}}>
                 <div style={{fontSize:11,fontWeight:700,color:S.muted,textTransform:"uppercase",letterSpacing:0.5}}>Triangulation & Contextual Flags</div>
                 <FieldSelect label="KRA PIN Type" value={d.kraPinType} onChange={v=>upd("kraPinType",v)} options={[["NONE","None"],["PAYE","Active PAYE"],["BUSINESS","Active Business"]]}/>
-                <Toggle label="NTSA Car Registration?" value={d.isNtsaVerified} onChange={v=>upd("isNtsaVerified",v)} hideSpacer/>
-                <Toggle label="Simulate Hidden Wealth Discovered?" value={d.hiddenWealthDiscovered} onChange={v=>upd("hiddenWealthDiscovered",v)} hideSpacer/>
+                <Toggle label="Member-Declared Vehicle Ownership (not NTSA-checked)" value={d.isNtsaVerified} onChange={v=>upd("isNtsaVerified",v)} hideSpacer/>
                 <Toggle label="Is Chama/Group Treasurer?" tip="Group fund liquidity discount (80% discount on retained balance: illustrative prototype policy assumption — requires SHA validation)" value={d.isGroupTreasurer} onChange={v=>upd("isGroupTreasurer",v)} hideSpacer/>
                 <Toggle label="Has active SACCO account?" value={d.hasSaccoAccount} onChange={v=>upd("hasSaccoAccount",v)} hideSpacer/>
                 {d.hasSaccoAccount && (
                   <FieldNumber label="Declared SACCO Share Capital (KSh)" value={d.saccoShareCapital} onChange={v=>upd("saccoShareCapital",v)} min={0} step={1000}/>
                 )}
-                <Toggle label="DPA Consent Withheld?" value={d.consentWithheld} onChange={v=>upd("consentWithheld",v)} hideSpacer/>
+                {(() => {
+                  const privacyState = resolvePrivacyPreferenceState(d);
+                  return (
+                    <div style={{background:S.surface,border:`1px solid ${S.border}`,borderRadius:8,padding:10,display:"grid",gap:8}}>
+                      <div style={{fontSize:11,fontWeight:700,color:S.text,letterSpacing:0.4}}>
+                        {OPTIONAL_DATA_SHARING_SECTION_TITLE}
+                      </div>
+                      <div style={{fontSize:11,color:S.muted,lineHeight:1.45}}>
+                        {OPTIONAL_DATA_SHARING_PROTOTYPE_NOTICE}
+                      </div>
+                      <FieldSelect
+                        label="Hypothetical Data-Sharing Preference (Illustrative Only)"
+                        value={privacyState.choice}
+                        onChange={v=>{
+                          upd("optionalDataSharingChoice", v);
+                        }}
+                        options={[
+                          [OPTIONAL_DATA_SHARING_CHOICES.NO_REQUEST_MADE, "No optional sharing request"],
+                          [OPTIONAL_DATA_SHARING_CHOICES.CONSENT_GRANTED, "Demonstration preference granted (hypothetical scenario only — not actual consent)"],
+                          [OPTIONAL_DATA_SHARING_CHOICES.CONSENT_DECLINED, "Demonstration preference declined (hypothetical scenario only)"],
+                          [
+                            OPTIONAL_DATA_SHARING_CHOICES.CONSENT_WITHDRAWN,
+                            privacyState.hasPriorConsentRecord
+                              ? "Demonstration preference withdrawn (relative to prior session preference)"
+                              : "Withdrawal unavailable (no prior demonstration preference recorded)",
+                            !privacyState.hasPriorConsentRecord
+                          ],
+                          [OPTIONAL_DATA_SHARING_CHOICES.PROCESSING_OBJECTION_RECORDED, "Draft processing-objection note — Demonstration record only (not submitted to SHA or ODPC)"]
+                        ]}
+                      />
+                      <div style={{fontSize:11,color:S.muted,lineHeight:1.45,background:S.faint,padding:8,borderRadius:6,border:`1px solid ${S.border}`}}>
+                        {privacyState.choice === OPTIONAL_DATA_SHARING_CHOICES.PROCESSING_OBJECTION_RECORDED
+                          ? <><strong>{PROCESSING_OBJECTION_DEMO_NOTICE}</strong> {DATA_PROTECTION_DECLARATION_NOTE}</>
+                          : DATA_PROTECTION_DECLARATION_NOTE}
+                      </div>
+                    </div>
+                  );
+                })()}
+                <Toggle
+                  label="Request Optional Assistance Pathway? (Illustrative only — no real CHP referral sent)"
+                  value={Boolean(d.memberAssistanceRequested)}
+                  onChange={v=>upd("memberAssistanceRequested", v)}
+                  hideSpacer
+                />
               </div>
             </div>
           )}
@@ -1676,7 +1773,7 @@ function FormPanel({d,upd,toggleAsset,step,setStep,onClassify,classifying,hasAck
                     (()=>{
                       const earnedBase = liveIncomeSnapshot.annualisedEarnedNetKsh ?? ((d.monthlyNetEarnedIncome || 0) * 12);
                       const est = calculateCurrentModelContribution(earnedBase);
-                      return `KSh ${est.monthly.toLocaleString()}/month`;
+                      return `KSh ${est.authoritativeAnnualContribution.toLocaleString()}/year (${est.isMonthlyEquivalentRounded ? "~" : ""}KSh ${est.monthly.toLocaleString()}/mo)`;
                     })()
                   )}
                 </div>
@@ -1891,7 +1988,7 @@ function ComparisonTab({results, adminParams}) {
           <div className="grid-2">
             {[
               {src:"IPRS identity records",status:"NOT CONNECTED",detail:"No identity lookup is performed in this prototype."},
-              {src:"NTSA vehicle records",status:(d.assets.includes("CAR") || d.isNtsaVerified) ? "USER-ENTERED INDICATOR" : "NO VEHICLE DECLARED",detail:"Displayed from the demonstration form only; no NTSA/TIMS query is made."},
+              {src:"NTSA vehicle records",status:"NOT CHECKED — NO INDEPENDENT REGISTRY RECORD AVAILABLE",detail:"No NTSA/TIMS registry query is connected in this prototype; member vehicle inputs never substitute for an external record."},
               {src:"MNO / M-Pesa records",status:d.isGroupTreasurer ? "USER-ENTERED CHAMA CLAIM" : "USER-ENTERED VALUES",detail:"Transaction and retained-balance fields are entered manually for this demonstration."},
               {src:"KRA tax records",status:(d.kraPinType && d.kraPinType !== "NONE") ? "USER-ENTERED PIN TYPE" : "NO PIN TYPE ENTERED",detail:"No KRA iTax or eTIMS records are retrieved or verified."},
             ].map(sig=>(
@@ -1975,45 +2072,57 @@ function SHAPTab({results, adminParams}) {
 
 function USSDTab({results}) {
   const [screen,setScreen]=useState(0);
-  const {current:cur,next:nxt} = results;
+  const {next:nxt} = results;
+  const display = buildIllustrativeContributionDisplay(nxt, results.d || {});
   const screens=[
     {title:"Main Menu · *147#",content:[
       {t:"SHA Kenya — Afya Yangu",y:true},{t:"—".repeat(22),y:false},
-      {t:"1. My status & contribution",y:false},{t:"2. Payment options (illustrative)",y:false},
+      {t:"1. Illustrative status",y:false},{t:"2. Contribution info (demo)",y:false},
       {t:"Contributions Appeal",y:false},{t:"Why this amount?",y:false},
-      {t:"0. Cancel",y:false},{t:"",y:false},{t:"Enter option:",y:false},
+      {t:"0. Cancel",y:false},{t:"",y:false},{t:"Demo preview only",y:false},
     ]},
-    {title:"My Status",content:[
-      {t:"SHA — My Account",y:true},{t:"—".repeat(22),y:false},
+    {title:"My Status (Illustrative)",content:[
+      {t:"SHA — Illustrative Account",y:true},{t:"—".repeat(22),y:false},
       {t:`County: ${results.d.county}`,y:false},
-      {t:`Tier: ${nxt.tier}`,y:false},
-      {t:`Status: ${nxt.minimumContributionFloorApplied?"MINIMUM RULE (KSh 300)":"ACTIVE"}`,col:nxt.minimumContributionFloorApplied?"#4ADE80":"#4ADE80"},
-      {t:`Monthly: KSh ${nxt.monthly}`,col:"#4ADE80"},{t:"",y:false},
-      {t:"1. Why this amount?",y:false},{t:"2. Pay now",y:false},{t:"0. Back",y:false},
+      {t:`Tier: ${nxt.tier || "—"}`,y:false},
+      {t:`Status: ${display.statusLine}`,col:display.showAmount ? "#4ADE80" : "#FCD34D"},
+      display.showAmount
+        ? {t:display.monthlyLabel,col:"#4ADE80"}
+        : {t:"No member amount displayed",col:"#FCD34D"},
+      {t:"",y:false},
+      {t:"1. Why this amount?",y:false},{t:"2. Contribution info",y:false},{t:"0. Back",y:false},
     ]},
     {title:"Calculation explanation · mock",content:[
       {t:"SHA — Explanation",y:true},{t:"—".repeat(22),y:false},
-      {t:`Assessment: KSh ${nxt.monthly}/mo`,col:"#4ADE80"},{t:"",y:false},
-      {t:"Key factors (AGI Model v2.1):",y:false},
+      display.showAmount
+        ? {t:display.monthlyLabel,col:"#4ADE80"}
+        : {t:display.statusLine,col:"#FCD34D"},
+      {t:"",y:false},
+      {t:"Key factors (research prototype):",y:false},
       {t:`Household: ${results.d.householdSize} members`,y:false},
-      {t:`Retained Bal: KSh ${results.d.avgRetainedBalance.toLocaleString()}`,y:false},
-      {t:`Assets: ${results.d.assets.length} declared`,y:false},{t:"",y:false},
+      {t:`Retained Bal: KSh ${(results.d.avgRetainedBalance || 0).toLocaleString()}`,y:false},
+      {t:`Assets: ${(results.d.assets || []).length} declared`,y:false},{t:"",y:false},
       {t:"Explanation screen: demonstration only",col:"#38BDF8"},{t:"1. Appeal  0. Back",y:false},
     ]},
-    {title:"Pay · Lipa Pole Pole",content:[
-      {t:"SHA — Flexible Payment",y:true},{t:"—".repeat(22),y:false},
-      {t:`Due this month: KSh ${nxt.monthly}`,y:false},{t:"",y:false},
-      {t:"1. Full month",y:false},
-      {t:`   KSh ${nxt.monthly}`,col:"#4ADE80"},
-      {t:"2. Weekly",y:false},
-      {t:`   KSh ${Math.ceil(nxt.monthly/4)}`,col:"#4ADE80"},
-      {t:"3. Daily",y:false},
-      {t:`   KSh ${Math.ceil(nxt.monthly/30)}`,col:"#4ADE80"},
-      {t:"Use official SHA payment instructions  0. Back",y:false},
+    {title:"Illustrative contribution info",content:[
+      {t:display.title,y:true},{t:"—".repeat(22),y:false},
+      ...(display.showAmount
+        ? [
+            {t:display.monthlyLabel,col:"#4ADE80"},
+            {t:display.annualLabel,y:false},
+            {t:`Basis: ${display.statusLine}`,y:false},
+          ]
+        : [
+            {t:display.statusLine,col:"#FCD34D"},
+            {t:display.detailLine,y:false},
+          ]),
+      {t:"",y:false},
+      {t:display.disclaimer,col:"#38BDF8"},
+      {t:"0. Back",y:false},
     ]},
     {title:"Contributions Appeal route · illustrative",content:[
       {t:"SHA — Appeal entry (mock)",y:true},{t:"—".repeat(22),y:false},
-      {t:`Your tier: ${nxt.tier}`,y:false},
+      {t:`Your tier: ${nxt.tier || "—"}`,y:false},
       {t:"Select the information you want reviewed:",y:false},{t:"",y:false},
       {t:"1. KRA PIN",y:false},{t:"2. M-Pesa Velocity",y:false},{t:"3. NTSA Assets",y:false},{t:"",y:false},
       {t:"A real SHA review is not performed by this demo.",col:"#94A3B8"},
@@ -2292,48 +2401,42 @@ function FairnessTab({results}) {
         </div>
       </div>
 
-      {/* Sector Context */}
+      {/* Declared Livelihood Sources (Descriptive Summary Only — No Proxy Scores) */}
       <div style={{padding:"20px",background:S.surface,border:`1px solid ${S.border}`,borderRadius:10}}>
-        <div style={{fontSize:14,fontWeight:700,color:S.text,marginBottom:14}}>Demographic & Livelihood Sector: {s.sector}</div>
-        <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:12,marginBottom:16}}>
-          <div>
-            <div style={{fontSize:11,fontWeight:600,color:S.muted,textTransform:"uppercase",marginBottom:4}}>Sector Resilience</div>
-            <div style={{fontSize:20,fontWeight:800,color:s.sustainability === 'HIGH' ? S.sage : s.sustainability === 'MEDIUM' ? S.blue : S.terra}}>{s.sustainability}</div>
-          </div>
-          <div>
-            <div style={{fontSize:11,fontWeight:600,color:S.muted,textTransform:"uppercase",marginBottom:4}}>Sector Score</div>
-            <div style={{display:"flex",alignItems:"center",gap:8}}>
-              <div style={{flex:1,height:8,background:S.border,borderRadius:4,overflow:"hidden"}}>
-                <div style={{width:`${s.sectorScore}%`,height:"100%",background:s.sectorScore >= 70 ? S.sage : s.sectorScore >= 50 ? S.blue : S.terra}}/>
-              </div>
-              <div style={{fontSize:13,fontWeight:700,color:S.text}}>{s.sectorScore}/100</div>
-            </div>
-          </div>
+        <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",flexWrap:"wrap",gap:8,marginBottom:12}}>
+          <div style={{fontSize:14,fontWeight:700,color:S.text,letterSpacing:"0.3px"}}>DECLARED LIVELIHOOD SOURCES</div>
+          <span style={{fontSize:11,fontWeight:700,padding:"2px 8px",borderRadius:4,background:S.blueD,color:S.blue}}>
+            {s.status || "MEMBER_DECLARED"} · External verification: {s.externalVerification || "NOT_CONNECTED"}
+          </span>
         </div>
 
-        {s.vulnerabilities.length > 0 && (
-          <div style={{marginBottom:14}}>
-            <div style={{fontSize:12,fontWeight:600,color:S.terra,marginBottom:6}}>Declared Vulnerabilities</div>
-            {s.vulnerabilities.map((v, i) => (
-              <div key={i} style={{fontSize:12,color:S.muted,marginBottom:3,display:"flex",gap:6}}>
-                <span style={{color:S.terra}}>⚠</span>
-                <span>{v}</span>
+        {(s.livelihoodSources || []).length > 0 ? (
+          <div style={{display:"grid",gap:10,marginBottom:14}}>
+            {s.livelihoodSources.map((src, idx) => (
+              <div key={src.sourceId || idx} style={{display:"flex",justifyContent:"space-between",alignItems:"center",flexWrap:"wrap",gap:8,padding:"10px 12px",background:S.faint,borderRadius:8,border:`1px solid ${S.border}`}}>
+                <div>
+                  <div style={{fontSize:13,fontWeight:700,color:S.text}}>{src.label}{src.declaredTitle ? ` · ${src.declaredTitle}` : ""}</div>
+                  <div style={{fontSize:11,color:S.muted,marginTop:2}}>
+                    Source type: {src.sourceType} · Observation: {src.observationMonths != null ? `${src.observationMonths} month(s)` : "Not stated"}{src.isSeasonal ? " (Seasonal)" : ""}
+                  </div>
+                </div>
+                <div style={{textAlign:"right"}}>
+                  <span style={{fontSize:11,fontWeight:600,padding:"2px 8px",borderRadius:4,background:S.surface,border:`1px solid ${S.border}`,color:S.text}}>
+                    Member declared · {src.assessmentStatus}
+                  </span>
+                </div>
               </div>
             ))}
+          </div>
+        ) : (
+          <div style={{padding:"12px 14px",background:S.faint,borderRadius:8,border:`1px solid ${S.border}`,fontSize:13,color:S.muted,marginBottom:14}}>
+            {s.summaryLabel || "Not specified"}
           </div>
         )}
 
-        {s.opportunities.length > 0 && (
-          <div>
-            <div style={{fontSize:12,fontWeight:600,color:S.sage,marginBottom:6}}>Policy Safeguards</div>
-            {s.opportunities.map((o, i) => (
-              <div key={i} style={{fontSize:12,color:S.muted,marginBottom:3,display:"flex",gap:6}}>
-                <span style={{color:S.sage}}>✓</span>
-                <span>{o}</span>
-              </div>
-            ))}
-          </div>
-        )}
+        <div style={{fontSize:12,color:S.muted,lineHeight:1.5}}>
+          These livelihood descriptions are based on information supplied for the prototype assessment. They do not independently establish employment, business registration, asset ownership or income sustainability.
+        </div>
       </div>
 
       {/* Disclaimers & Governance */}
@@ -2344,147 +2447,70 @@ function FairnessTab({results}) {
   );
 }
 
-function FraudRiskTab({results}) {
-  if (!results.fraudRisk) return <div>No fraud assessment available</div>;
-  
-  const fraud = results.fraudRisk;
-  const getSeverityColor = (severity) => {
-    switch(severity) {
-      case 'CRITICAL': return S.terra;
-      case 'HIGH': return '#DC2626';
-      case 'MEDIUM': return '#D97706';
-      default: return S.muted;
-    }
-  };
+function DiscrepancyRecordsTab({results}) {
+  const report = results.discrepancyReport;
+  if (!report) return <div>No discrepancy evaluation recorded</div>;
 
-  const getSeverityBgColor = (severity) => {
-    switch(severity) {
-      case 'CRITICAL': return S.terraD;
-      case 'HIGH': return '#FEE2E2';
-      case 'MEDIUM': return S.amberD;
-      default: return S.faint;
-    }
+  const records = report.discrepancyRecords || [];
+  const registryStatus = report.registryCheckStatus || {
+    ntsa: "NOT CHECKED — NO INDEPENDENT REGISTRY RECORD AVAILABLE",
+    kra: "NOT CHECKED — NO INDEPENDENT REGISTRY RECORD AVAILABLE",
+    iprs: "NOT CHECKED — NO INDEPENDENT REGISTRY RECORD AVAILABLE"
   };
 
   return (
     <div style={{display:"grid",gap:24}}>
       <div>
-        <div style={{fontFamily:"'Inter',sans-serif",fontSize:24,fontWeight:700,color:S.text,marginBottom:10}}>Prototype fraud-risk rules</div>
+        <div style={{fontFamily:"'Inter',sans-serif",fontSize:24,fontWeight:700,color:S.text,marginBottom:10}}>Discrepancy Records &amp; Registry Boundary</div>
         <div style={{fontSize:14,color:S.text,lineHeight:1.6}}>
-          The prototype applies hand-authored rules to demonstration inputs. It does not query KRA, NTSA or mobile-network records, and its heuristic score is not a calibrated fraud probability. Flags are prompts for human examination, not findings of fraud and not grounds for automatic rejection. No officer is notified by this demo.
+          Discrepancy records compare member-declared details against a separately supplied external or synthetic registry record. Unresolved discrepancies never automatically adjust income or contribution calculations and never assign a fraud probability score.
         </div>
       </div>
 
-      {results.next && results.next.requiresChpVerification && (
-        <div style={{padding:"20px",background:"#FEF2F2",border:"2px solid #DC2626",borderRadius:12,display:"flex",gap:16,alignItems:"flex-start"}}>
-          <AlertTriangle size={24} color="#DC2626" style={{flexShrink:0}}/>
-          <div>
-            <div style={{fontSize:16,fontWeight:700,color:"#991B1B",marginBottom:4}}>Offline / cash-only pathway · demonstration only</div>
-            <div style={{fontSize:14,color:"#991B1B",lineHeight:1.5}}>The entered demonstration profile meets the prototype’s offline-pathway rule. No external database has been checked, no subsidy has been granted, and no CHP referral has been created. Any real-world pathway would require a defined human-review process.</div>
+      {/* Registry Check Status Cards */}
+      <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit, minmax(220px, 1fr))",gap:14}}>
+        {[
+          { label: "NTSA Registry Check", value: registryStatus.ntsa },
+          { label: "KRA Registry Check", value: registryStatus.kra },
+          { label: "IPRS Identity Check", value: registryStatus.iprs }
+        ].map((item) => (
+          <div key={item.label} style={{padding:16,background:S.surface,border:`1px solid ${S.border}`,borderRadius:10}}>
+            <div style={{fontSize:11,fontWeight:700,textTransform:"uppercase",letterSpacing:"0.5px",color:S.muted,marginBottom:6}}>{item.label}</div>
+            <div style={{fontSize:13,fontWeight:600,color:S.text}}>{item.value}</div>
           </div>
-        </div>
-      )}
-
-      {/* Overall Risk Score */}
-      <div style={{padding:"24px",background:getSeverityBgColor(fraud.severityLevel),border:`2px solid ${getSeverityColor(fraud.severityLevel)}`,borderRadius:12}}>
-        <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",marginBottom:16}}>
-          <div>
-            <div style={{fontSize:12,fontWeight:700,letterSpacing:"0.5px",textTransform:"uppercase",color:getSeverityColor(fraud.severityLevel),marginBottom:8}}>Heuristic rule score · not a probability</div>
-            <div className="big-number-val" style={{fontSize:42,fontWeight:800,color:getSeverityColor(fraud.severityLevel),lineHeight:1}}>{(fraud.heuristicRiskScore ?? fraud.fraudRiskPercentile)}%</div>
-          </div>
-          <div style={{textAlign:"right"}}>
-            <div style={{fontSize:13,fontWeight:600,color:fraud.severityLevel==="CRITICAL"?S.terra:fraud.severityLevel==="HIGH"?"#DC2626":S.text}}>
-              {fraud.severityLevel}
-            </div>
-            <div style={{fontSize:12,color:S.muted,marginTop:4}}>
-              {fraud.flagCount} flag{fraud.flagCount !== 1 ? 's' : ''} detected
-            </div>
-          </div>
-        </div>
-        <div style={{fontSize:13,color:S.text,fontWeight:500}}>
-          {fraud.recommendation}
-        </div>
+        ))}
       </div>
 
-      {/* Fraud Flags */}
-      {fraud.flagCount > 0 ? (
+      {/* Structured Discrepancy Table / Empty State */}
+      {records.length > 0 ? (
         <div style={{display:"grid",gap:12}}>
-          <div style={{fontSize:16,fontWeight:600,color:S.text}}>Detected Fraud Flags</div>
-          {fraud.fraudFlags.map((flag, i) => (
-            <div key={i} style={{
-              background: getSeverityBgColor(flag.severity),
-              border: `1px solid ${getSeverityColor(flag.severity)}`,
-              borderRadius:10,
-              padding:16,
-              display:"flex",
-              gap:12,
-              alignItems:"flex-start"
-            }}>
-              <AlertTriangle size={20} color={getSeverityColor(flag.severity)} style={{flexShrink:0,marginTop:2}}/>
-              <div style={{flex:1}}>
-                <div style={{fontSize:14,fontWeight:600,color:getSeverityColor(flag.severity),marginBottom:4}}>
-                  {flag.name}
-                  <span style={{fontSize:11,fontWeight:500,color:S.muted,marginLeft:8}}>
-                    Uncalibrated rule weight: {Math.round(flag.confidence * 100)}%
-                  </span>
-                </div>
-                <div style={{fontSize:12,color:S.muted,lineHeight:1.5,marginBottom:8}}>{flag.reason}</div>
-                <div style={{
-                  fontSize:11,
-                  color:getSeverityColor(flag.severity),
-                  fontWeight:600,
-                  background:"rgba(255,255,255,0.5)",
-                  padding:"6px 10px",
-                  borderRadius:4,
-                  display:"inline-block"
-                }}>
-                  {flag.action}
-                </div>
+          <div style={{fontSize:16,fontWeight:600,color:S.text}}>Recorded Discrepancies ({records.length})</div>
+          {records.map((rec) => (
+            <div key={rec.id} style={{background:S.surface,border:`1px solid ${S.border}`,borderRadius:10,padding:16,display:"grid",gap:8}}>
+              <div style={{display:"flex",justifyContent:"space-between",flexWrap:"wrap",gap:8}}>
+                <strong style={{fontSize:14,color:S.text}}>{rec.id} · Field: {rec.field}</strong>
+                <span style={{fontSize:11,fontWeight:700,padding:"2px 8px",borderRadius:4,background:S.amberD,color:S.amber}}>
+                  {rec.reviewStatus} · Effect: {rec.effectOnCalculation}
+                </span>
+              </div>
+              <div style={{fontSize:12,color:S.text}}>
+                <strong>Declared:</strong> {rec.declaredValue} · <strong>Recorded ({rec.source}):</strong> {rec.recordedValue} · <strong>Provenance:</strong> {rec.provenance}
+              </div>
+              <div style={{fontSize:12,color:S.muted}}>
+                <strong>Evidence requested:</strong> {rec.evidenceRequested} · <strong>Member explanation:</strong> {rec.memberExplanation || "None submitted yet"}
               </div>
             </div>
           ))}
         </div>
       ) : (
-        <div style={{padding:"24px",background:S.sageD,border:`1px solid ${S.sageBd}`,borderRadius:10,display:"flex",gap:12,alignItems:"center"}}>
-          <CheckCircle2 size={24} color={S.sage} style={{flexShrink:0}}/>
+        <div style={{padding:"24px",background:S.surface,border:`1px solid ${S.border}`,borderRadius:10,display:"flex",gap:12,alignItems:"center"}}>
+          <Info size={24} color={S.blue} style={{flexShrink:0}}/>
           <div>
-            <div style={{fontSize:14,fontWeight:600,color:S.sage,marginBottom:4}}>No configured rules were triggered</div>
-            <div style={{fontSize:12,color:S.muted}}>This is not a fraud clearance. The prototype has no live registry checks, and normal verification may still be required.</div>
+            <div style={{fontSize:14,fontWeight:600,color:S.text,marginBottom:4}}>No registry discrepancies recorded</div>
+            <div style={{fontSize:12,color:S.muted}}>{report.notice}</div>
           </div>
         </div>
       )}
-
-      {/* Fraud Prevention Framework */}
-      <div style={{padding:"20px",background:S.surface,border:`1px solid ${S.border}`,borderRadius:10}}>
-        <div style={{fontSize:14,fontWeight:600,color:S.text,marginBottom:12}}>Fraud Prevention Framework</div>
-        <div style={{display:"grid",gap:10}}>
-          {[
-            {label:"Triangulation Trinity",desc:"Would require authenticated, consented agency integrations; none are connected here."},
-            {label:"Phantom Dependent Detection",desc:"Can flag unusual declared household sizes for a human check; size alone is not evidence of fraud."},
-            {label:"Asset-Liquidity Consistency",desc:"Flags mismatches (luxury car + near-zero M-Pesa)"},
-            {label:"Geographic Impossibility",desc:"Flags simultaneous registrations across separate time-stamped records"},
-            {label:"Behavioral Anomalies",desc:"Rapid re-classification attempts, income suppression patterns"}
-          ].map((item,i)=>(
-            <div key={i} style={{display:"flex",gap:12,alignItems:"flex-start"}}>
-              <CheckCircle2 size={16} color={S.blue} style={{marginTop:4,flexShrink:0}}/>
-              <div>
-                <div style={{fontSize:12,fontWeight:600,color:S.text}}>{item.label}</div>
-                <div style={{fontSize:11,color:S.muted,marginTop:2}}>{item.desc}</div>
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-
-      {/* Escalation Protocol */}
-      <div style={{padding:"20px",background:S.blueD,border:`1px solid ${S.blueBd}`,borderRadius:10}}>
-        <div style={{fontSize:12,fontWeight:700,letterSpacing:"0.5px",textTransform:"uppercase",color:S.blue,marginBottom:12}}>Escalation Protocol</div>
-        <div style={{display:"grid",gap:8,fontSize:13,color:S.text,lineHeight:1.5}}>
-          <div><strong style={{color:S.blue}}>Heuristic score above 70:</strong> Prototype suggestion is human review. No real assessment is held, no officer or DPO is notified, and no response deadline is started.</div>
-          <div><strong style={{color:S.blue}}>Heuristic score 50–70:</strong> Prototype suggestion is manual verification. No officer workflow or response deadline is implemented.</div>
-          <div><strong style={{color:S.blue}}>Heuristic score below 50:</strong> No configured high-risk threshold was reached. This is not an approval or a fraud-free determination.</div>
-        </div>
-      </div>
     </div>
   );
 }
@@ -2504,7 +2530,7 @@ function BiasComplianceTab() {
   const [population, setPopulation] = useState(() => generateSyntheticPopulation(300));
   const countyTest = testCurrentModelDisparityByCounty(population, 'county');
   const genderTest = testCurrentModelDisparityByCounty(population, 'headGender');
-  const fraudStats = generateFraudStatistics(population);
+  const discrepancyStats = summarizeDiscrepancyStatistics(population);
 
   const ResultCard = ({ test, label }) => {
     const insufficient = !test.groupCount;
@@ -2559,21 +2585,25 @@ function BiasComplianceTab() {
       </div>
 
       <div style={{padding:20,background:S.surface,border:`1px solid ${S.border}`,borderRadius:10}}>
-        <div style={{fontSize:13,fontWeight:700,letterSpacing:"0.5px",textTransform:"uppercase",color:S.muted,marginBottom:12}}>Fraud Engine Population Statistics</div>
+        <div style={{fontSize:13,fontWeight:700,letterSpacing:"0.5px",textTransform:"uppercase",color:S.muted,marginBottom:12}}>Population Discrepancy Summary (Synthetic Demo Sample)</div>
         <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit, minmax(160px, 1fr))",gap:16,marginBottom:12}}>
-          <div><div style={{fontSize:11,color:S.muted}}>Assessments</div><div style={{fontSize:20,fontWeight:800,color:S.text}}>{fraudStats.totalAssessments}</div></div>
-          <div><div style={{fontSize:11,color:S.muted}}>Flagged</div><div style={{fontSize:20,fontWeight:800,color:S.text}}>{fraudStats.flaggedAssessments}</div></div>
-          <div><div style={{fontSize:11,color:S.muted}}>Flag rate</div><div style={{fontSize:20,fontWeight:800,color:S.text}}>{fraudStats.flagRate}</div></div>
-          <div><div style={{fontSize:11,color:S.muted}}>Contribution under review</div><div style={{fontSize:20,fontWeight:800,color:S.text}}>KSh {fraudStats.contributionValueUnderReview?.toLocaleString()}</div></div>
+          <div><div style={{fontSize:11,color:S.muted}}>Assessments</div><div style={{fontSize:20,fontWeight:800,color:S.text}}>{discrepancyStats.totalAssessments}</div></div>
+          <div><div style={{fontSize:11,color:S.muted}}>With discrepancies</div><div style={{fontSize:20,fontWeight:800,color:S.text}}>{discrepancyStats.casesWithDiscrepancies}</div></div>
+          <div><div style={{fontSize:11,color:S.muted}}>Open records</div><div style={{fontSize:20,fontWeight:800,color:S.text}}>{discrepancyStats.openCount}</div></div>
+          <div><div style={{fontSize:11,color:S.muted}}>Discrepancy rate</div><div style={{fontSize:20,fontWeight:800,color:S.text}}>{discrepancyStats.discrepancyRate}</div></div>
         </div>
-        <div style={{fontSize:12,color:S.muted,marginBottom:12,fontStyle:"italic"}}>{fraudStats.contributionValueUnderReviewCaveat}</div>
-        <div style={{fontSize:12,fontWeight:700,color:S.muted,marginBottom:8,textTransform:"uppercase"}}>Most common flags</div>
+        <div style={{fontSize:12,color:S.muted,marginBottom:12,fontStyle:"italic"}}>{discrepancyStats.note}</div>
+        <div style={{fontSize:12,fontWeight:700,color:S.muted,marginBottom:8,textTransform:"uppercase"}}>Discrepancy fields</div>
         <div style={{display:"grid",gap:6}}>
-          {fraudStats.mostCommonFlags.map(f=>(
-            <div key={f.name} style={{display:"flex",justifyContent:"space-between",fontSize:13,padding:"6px 10px",background:S.faint,borderRadius:6}}>
-              <span>{f.name}</span><span style={{fontWeight:700}}>{f.count}</span>
-            </div>
-          ))}
+          {discrepancyStats.mostCommonDiscrepancies.length === 0 ? (
+            <div style={{fontSize:12,color:S.muted}}>No synthetic registry discrepancies attached in population sample.</div>
+          ) : (
+            discrepancyStats.mostCommonDiscrepancies.map(f=>(
+              <div key={f.field} style={{display:"flex",justifyContent:"space-between",fontSize:13,padding:"6px 10px",background:S.faint,borderRadius:6}}>
+                <span>{f.field}</span><span style={{fontWeight:700}}>{f.count}</span>
+              </div>
+            ))
+          )}
         </div>
       </div>
     </div>
@@ -2587,8 +2617,15 @@ function BiasComplianceTab() {
 const DEFAULT_SCENARIO = "Wanjiru — Retail Market Trader";
 
 export default function SHADemo() {
+  const isMeetingMode = isMeetingPresentationMode();
   const [hasAcknowledgedDemo, setHasAcknowledgedDemo] = useState(true);
-  const [viewMode, setViewMode] = useState("guided");
+  const [viewMode, setViewModeState] = useState("guided");
+  const effectiveViewMode = isMeetingMode ? "guided" : viewMode;
+  const setViewMode = (mode) => {
+    if (!isMeetingMode) {
+      setViewModeState(mode);
+    }
+  };
   const [inputs, setInputs] = useState(() =>
     applyPresentationScenarioSeed(DEFAULT_SCENARIO, {
       ...DEFAULTS,
@@ -2622,7 +2659,11 @@ export default function SHADemo() {
   };
 
   const upd=(k,v)=>{
-    setInputs(p=>({...p,[k]:v}));
+    setInputs(p=>(
+      k === "optionalDataSharingChoice"
+        ? { ...p, ...buildUpdatedPrivacyPreferenceFields(p, v) }
+        : { ...p, [k]: v }
+    ));
     setFormError(null);
     setResults(null);
     if(demoPaymentEntries.length > 0) setDemoPaymentEntries([]);
@@ -2894,7 +2935,8 @@ export default function SHADemo() {
         tier: curRaw.minimumContributionFloorApplied ? "LOW" : lassoAnnual <= 450000 ? "MIDDLE" : "HIGH"
       };
       
-      const modelVersions = calculateProposedModelVersions(assessmentInputs, adminParams);
+      const effectiveAdminParams = getEffectiveAdminParamsForMode(adminParams, isMeetingMode);
+      const modelVersions = calculateProposedModelVersions(assessmentInputs, effectiveAdminParams);
       const nxtRaw = modelVersions.declaredIncome.result;
       const nxt = {
         ...nxtRaw,
@@ -2904,12 +2946,8 @@ export default function SHADemo() {
         incomeAssessmentSnapshot: assessmentInputs.incomeAssessmentSnapshot
       };
       
-      // Calculate fraud risk with this assessment
-      const fraudRisk = calculateFraudRisk(assessmentInputs, {
-        ntsaCarExists: assessmentInputs.assets.includes('CAR') || assessmentInputs.isNtsaVerified || assessmentInputs.hiddenWealthDiscovered,
-        vehicleValue: assessmentInputs.hiddenWealthDiscovered ? 1500000 : undefined,
-        kraIncomeLevel: undefined,
-      });
+      // Record discrepancy check only against a separately supplied independent registry source (null = Not Checked)
+      const discrepancyReport = evaluateAssessmentDiscrepancies(assessmentInputs, null);
       
       // Calculate sector analysis
       const sectorAnalysis = analyzeSector(assessmentInputs);
@@ -2919,16 +2957,16 @@ export default function SHADemo() {
       const fairnessMetrics = modelOutputDifference;
       
       // Create and log audit record (P-77/P-31)
-      const auditRecord = createAuditRecord(assessmentInputs, cur, nxt, fraudRisk, "SYSTEM", modelVersions, adminParams);
+      const auditRecord = createAuditRecord(assessmentInputs, cur, nxt, discrepancyReport, "SYSTEM", modelVersions, effectiveAdminParams);
       logger.audit('assessment_run', { auditRecord });
       
       setResults({
         current: cur,
         next: nxt,
         modelVersions,
-        adminParamsSnapshot: JSON.parse(JSON.stringify(adminParams)),
+        adminParamsSnapshot: JSON.parse(JSON.stringify(effectiveAdminParams)),
         d: JSON.parse(JSON.stringify(assessmentInputs)),
-        fraudRisk: fraudRisk,
+        discrepancyReport,
         sectorAnalysis: sectorAnalysis,
         fairnessMetrics: fairnessMetrics,
         modelOutputDifference: modelOutputDifference,
@@ -2954,7 +2992,7 @@ export default function SHADemo() {
     ["challenge","Prepare Challenge"],
     ["officer","Officer Review (Demo)"],
     ["fairness","Model Output Differences"],
-    ["fraud","Fraud Risk Assessment"],
+    ["discrepancies","Discrepancy Records"],
     ["bias","Bias & Compliance"],
     ["shap","Calculation Breakdown"],
     ["ussd","USSD Simulation"],
@@ -2967,12 +3005,12 @@ export default function SHADemo() {
       <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous"/>
       <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=DM+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400;6..72,500;6..72,600&display=swap" rel="stylesheet"/>
       <style>{`
-        ${viewMode === "workspace" ? `
+        ${effectiveViewMode === "workspace" ? `
         *{box-sizing:border-box;margin:0;padding:0;}
         select,input,button{font-family:'Inter',sans-serif;}
         select option{background:${S.surface};color:${S.text};}
         ` : ""}
-        body{margin:0;background:${viewMode === "guided" ? "#E6E5DE" : S.bg};font-family:'Inter',sans-serif;-webkit-font-smoothing:antialiased;}
+        body{margin:0;background:${effectiveViewMode === "guided" ? "#F5F9FC" : S.bg};font-family:'Inter',sans-serif;-webkit-font-smoothing:antialiased;}
         ::-webkit-scrollbar{width:8px;height:8px;}
         ::-webkit-scrollbar-track{background:transparent;}
         ::-webkit-scrollbar-thumb{background:${S.borderUp};border-radius:4px;}
@@ -3075,11 +3113,11 @@ export default function SHADemo() {
       `}</style>
 
 
-      <div style={{background:viewMode === "guided" ? "#E6E5DE" : S.bg,color:S.text,minHeight:"100vh"}} role="application" aria-label="SHA Algorithm Reform Assessment Tool">
+      <div style={{background:effectiveViewMode === "guided" ? "#F5F9FC" : S.bg,color:S.text,minHeight:"100vh"}} role="application" aria-label="SHA Algorithm Reform Assessment Tool">
         <a href="#main-content" style={{position:'absolute',left:'-9999px',top:'auto',width:'1px',height:'1px',overflow:'hidden',zIndex:999}} onFocus={e=>{e.target.style.left='10px';e.target.style.width='auto';e.target.style.height='auto';}} onBlur={e=>{e.target.style.left='-9999px';}}>Skip to main content</a>
 
         {/* Header (Workspace mode only; PresentationV3 renders its own header) */}
-        {viewMode === "workspace" && (
+        {effectiveViewMode === "workspace" && (
         <div className="header-layout" style={{borderBottom:`1px solid ${S.border}`,position:"sticky",top:0,background:S.surface,zIndex:20,boxShadow:"0 1px 2px rgba(0,0,0,0.03)"}}>
           <div style={{display:"flex",alignItems:"center",gap:16}}>
             <div style={{width:36,height:36,borderRadius:8,background:S.blueD,border:`1px solid ${S.blueBd}`,display:"flex",alignItems:"center",justifyContent:"center",color:S.blue,flexShrink:0}}>
@@ -3140,7 +3178,7 @@ export default function SHADemo() {
         )}
 
         {/* Main layout */}
-        {viewMode === "guided" ? (
+        {effectiveViewMode === "guided" ? (
           <div id="main-content">
             <PresentationV3
               inputs={inputs}
@@ -3158,7 +3196,7 @@ export default function SHADemo() {
               scenarios={SCENARIOS}
               loadScenario={loadScenario}
               onSelectCustom={selectCustomScenario}
-              adminParams={adminParams}
+              adminParams={getEffectiveAdminParamsForMode(adminParams, isMeetingMode)}
               setAdminParams={setAdminParams}
               results={results}
               onRunCalculation={classify}
@@ -3166,8 +3204,9 @@ export default function SHADemo() {
               formError={formError}
               setFormError={setFormError}
               setHasAcknowledgedDemo={setHasAcknowledgedDemo}
-              onSwitchToWorkspace={() => setViewMode("workspace")}
+              onSwitchToWorkspace={isMeetingMode ? undefined : () => setViewMode("workspace")}
               counties={COUNTIES}
+              isMeetingMode={isMeetingMode}
             />
           </div>
         ) : (
@@ -3351,7 +3390,7 @@ export default function SHADemo() {
                   onRemoveSyntheticDemo={handleRemoveSyntheticDemo}
                 />}
                 {activeTab==="fairness"&&<FairnessTab results={results}/>}
-                {activeTab==="fraud"&&<FraudRiskTab results={results}/>}
+                {activeTab==="discrepancies"&&<DiscrepancyRecordsTab results={results}/>}
                 {activeTab==="bias"&&<BiasComplianceTab/>}
                 {activeTab==="shap"&&<SHAPTab results={results} adminParams={adminParams}/>}
                 {activeTab==="ussd"&&<USSDTab results={results}/>}

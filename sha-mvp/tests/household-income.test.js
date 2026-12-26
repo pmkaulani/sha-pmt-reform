@@ -4,6 +4,10 @@ import assert from "node:assert/strict";
 import {
   validateIncomeSources,
   calculateHouseholdIncome,
+  calculateIncomeSourcePreview,
+  calculateIncomeSourcesPreviewMap,
+  resolveEffectiveIncomeSources,
+  DEFAULT_COMMON_ASSESSMENT_PERIOD,
   reproduceHouseholdIncome,
   calculateMonthsFromDates,
   OPERATING_EXPENSE_CATEGORIES,
@@ -340,7 +344,8 @@ test("group funds are classified as fiduciary flow when confirmed custodial and 
   assert.equal(unreviewed.monthlyAmbiguousFlowsKsh, 20000);
 
   const result = calculateHouseholdIncome(sources, undefined, {
-    trustedFlowDecisions: {
+    allowDemonstrationDecisions: true,
+    demonstrationFlowDecisions: {
       chama: {
         flowId: "chama",
         decisionId: "TEST-SYNTH-CHAMA-330",
@@ -379,7 +384,8 @@ test("one-month loan or chama flow does not block calculation of valid earned in
     source({ id: "loan", sourceType: "LOAN_PROCEEDS", amountReceivedKsh: 5000, monthsObserved: 1 }),
     source({ id: "chama", sourceType: "GROUP_FUNDS", amountReceivedKsh: 3000, monthsObserved: 1 }),
   ], undefined, {
-    trustedFlowDecisions: {
+    allowDemonstrationDecisions: true,
+    demonstrationFlowDecisions: {
       chama: {
         flowId: "chama",
         decisionId: "TEST-SYNTH-CHAMA-359",
@@ -454,4 +460,584 @@ test("12. Historical AGI v2.1 output preservation and confidence interval remova
   assert.equal(versions.declaredIncome.result.confidenceTier, null);
   assert.equal(versions.declaredIncome.result.agiRangeLow, null);
   assert.equal(versions.declaredIncome.result.agiRangeHigh, null);
+});
+
+// ─── 7. AUTHORITATIVE PER-SOURCE PREVIEW CONSISTENCY ──────────────────────────
+
+test("13. Stage 1 & Slide 06 previews match calculateHouseholdIncome for inventory/COGS, itemised expenses, combined costs, and legacy directCostsKsh", () => {
+  const period = DEFAULT_COMMON_ASSESSMENT_PERIOD;
+
+  // Case A: Business source with opening stock, stock purchases, and closing stock (COGS = 100,000 + 200,000 - 80,000 = 220,000)
+  const invOnly = source({
+    id: "src-inv",
+    sourceType: "SELF_EMPLOYMENT",
+    amountReceivedKsh: 500000,
+    openingStockKsh: 100000,
+    closingStockKsh: 80000,
+    observationStartDate: period.startDate,
+    observationEndDate: period.endDate,
+    expenses: [
+      { id: "e1", category: "STOCK_PURCHASES", amountKsh: 200000, description: "Wholesale stock" },
+    ],
+  });
+  const invLedger = calculateHouseholdIncome([invOnly], period);
+  const invPreview = calculateIncomeSourcePreview(invOnly, [invOnly], period);
+  assert.equal(invPreview.isPreviewResolved, true);
+  assert.equal(invPreview.costOfGoodsSoldKsh, invLedger.lines[0].costOfGoodsSoldKsh);
+  assert.equal(invPreview.costOfGoodsSoldKsh, 220000);
+  assert.equal(invPreview.totalReportedCostsKsh, invLedger.lines[0].totalReportedCostsKsh);
+  assert.equal(invPreview.reportedNetKsh, invLedger.lines[0].reportedNetKsh);
+  assert.equal(invPreview.reportedNetKsh, 280000);
+  assert.equal(invPreview.averageMonthlyNetKsh, invLedger.lines[0].averageMonthlyNetKsh);
+
+  // Case B: Opening stock consumed without new purchases (COGS = 100,000; stale directCostsKsh = 0 ignored in favour of COGS)
+  const openingOnly = source({
+    id: "src-open-only",
+    sourceType: "SELF_EMPLOYMENT",
+    amountReceivedKsh: 540000,
+    openingStockKsh: 100000,
+    closingStockKsh: 0,
+    directCostsKsh: 0,
+    observationStartDate: period.startDate,
+    observationEndDate: period.endDate,
+    expenses: [],
+  });
+  const openingLedger = calculateHouseholdIncome([openingOnly], period);
+  const openingPreview = calculateIncomeSourcePreview(openingOnly, [openingOnly], period);
+  assert.equal(openingPreview.costOfGoodsSoldKsh, 100000);
+  assert.equal(openingPreview.reportedNetKsh, openingLedger.lines[0].reportedNetKsh);
+  assert.equal(openingPreview.reportedNetKsh, 440000);
+  assert.equal(openingPreview.averageMonthlyNetKsh, openingLedger.lines[0].averageMonthlyNetKsh);
+
+  // Case C: Source with itemised operating expenses only (stale directCostsKsh: 0 must not hide itemised expenses)
+  const itemisedOnly = source({
+    id: "src-ops",
+    sourceType: "SELF_EMPLOYMENT",
+    amountReceivedKsh: 360000,
+    directCostsKsh: 0,
+    observationStartDate: period.startDate,
+    observationEndDate: period.endDate,
+    expenses: [
+      { id: "e-rent", category: "RENT_UTILITIES", amountKsh: 48000, description: "Stall rent" },
+      { id: "e-trans", category: "TRANSPORT", amountKsh: 24000, description: "Transport" },
+    ],
+  });
+  const opsLedger = calculateHouseholdIncome([itemisedOnly], period);
+  const opsPreview = calculateIncomeSourcePreview(itemisedOnly, [itemisedOnly], period);
+  assert.equal(opsPreview.totalReportedCostsKsh, opsLedger.lines[0].totalReportedCostsKsh);
+  assert.equal(opsPreview.totalReportedCostsKsh, 72000);
+  assert.equal(opsPreview.reportedNetKsh, opsLedger.lines[0].reportedNetKsh);
+  assert.equal(opsPreview.reportedNetKsh, 288000);
+  assert.equal(opsPreview.averageMonthlyNetKsh, opsLedger.lines[0].averageMonthlyNetKsh);
+
+  // Case D: Both inventory and operating expenses
+  const combined = source({
+    id: "src-combo",
+    sourceType: "SELF_EMPLOYMENT",
+    amountReceivedKsh: 600000,
+    openingStockKsh: 50000,
+    closingStockKsh: 30000,
+    observationStartDate: period.startDate,
+    observationEndDate: period.endDate,
+    expenses: [
+      { id: "e-stk", category: "STOCK_PURCHASES", amountKsh: 100000, description: "Stock" },
+      { id: "e-rent", category: "RENT_UTILITIES", amountKsh: 60000, description: "Shop rent" },
+    ],
+  });
+  const comboLedger = calculateHouseholdIncome([combined], period);
+  const comboPreview = calculateIncomeSourcePreview(combined, [combined], period);
+  assert.equal(comboPreview.costOfGoodsSoldKsh, 120000);
+  assert.equal(comboPreview.otherOperatingCostsKsh, 60000);
+  assert.equal(comboPreview.totalReportedCostsKsh, comboLedger.lines[0].totalReportedCostsKsh);
+  assert.equal(comboPreview.reportedNetKsh, comboLedger.lines[0].reportedNetKsh);
+  assert.equal(comboPreview.reportedNetKsh, 420000);
+  assert.equal(comboPreview.averageMonthlyNetKsh, comboLedger.lines[0].averageMonthlyNetKsh);
+
+  // Case E: Legacy directCostsKsh populated with empty expenses array
+  const legacyDirect = source({
+    id: "src-legacy",
+    sourceType: "SELF_EMPLOYMENT",
+    amountReceivedKsh: 300000,
+    directCostsKsh: 90000,
+    expenses: [],
+    observationStartDate: period.startDate,
+    observationEndDate: period.endDate,
+  });
+  const legacyLedger = calculateHouseholdIncome([legacyDirect], period);
+  const legacyPreview = calculateIncomeSourcePreview(legacyDirect, [legacyDirect], period);
+  assert.equal(legacyPreview.totalReportedCostsKsh, legacyLedger.lines[0].totalReportedCostsKsh);
+  assert.equal(legacyPreview.reportedNetKsh, legacyLedger.lines[0].reportedNetKsh);
+  assert.equal(legacyPreview.reportedNetKsh, 210000);
+  assert.equal(legacyPreview.averageMonthlyNetKsh, legacyLedger.lines[0].averageMonthlyNetKsh);
+});
+
+test("14. Stage 1 & Slide 06 previews fail closed on missing/invalid inventory, respect partial observation windows, exclude non-earned flows, and agree across Workspace & Deck paths", () => {
+  const period = DEFAULT_COMMON_ASSESSMENT_PERIOD;
+
+  // 1. Missing closing stock: preview must NOT resolve a misleading numeric net
+  const missingClosing = source({
+    id: "src-missing-inv",
+    sourceType: "SELF_EMPLOYMENT",
+    amountReceivedKsh: 400000,
+    openingStockKsh: 80000,
+    closingStockKsh: null,
+    observationStartDate: period.startDate,
+    observationEndDate: period.endDate,
+    expenses: [
+      { id: "e-stk", category: "STOCK_PURCHASES", amountKsh: 100000, description: "Stock" },
+    ],
+  });
+  const missingLedger = calculateHouseholdIncome([missingClosing], period);
+  const missingPreview = calculateIncomeSourcePreview(missingClosing, [missingClosing], period);
+  assert.equal(missingLedger.lines[0].costOfGoodsSoldKsh, null);
+  assert.equal(missingLedger.canPopulatePrototypeEarnedIncomeBase, false);
+  assert.equal(missingPreview.isPreviewResolved, false);
+  assert.equal(missingPreview.inventoryNeedsReview, true);
+  assert.equal(missingPreview.hasMissingInventoryValues, true);
+  assert.equal(missingPreview.previewStatus, "INCOMPLETE_INVENTORY");
+  assert.equal(missingPreview.reportedNetKsh, null);
+  assert.equal(missingPreview.averageMonthlyNetKsh, null);
+
+  // 2. Closing stock exceeding available (invalid inventory): fail closed
+  const impossibleClosing = source({
+    id: "src-bad-inv",
+    sourceType: "SELF_EMPLOYMENT",
+    amountReceivedKsh: 400000,
+    openingStockKsh: 50000,
+    closingStockKsh: 90000,
+    observationStartDate: period.startDate,
+    observationEndDate: period.endDate,
+    expenses: [],
+  });
+  const badInvPreview = calculateIncomeSourcePreview(impossibleClosing, [impossibleClosing], period);
+  assert.equal(badInvPreview.isPreviewResolved, false);
+  assert.equal(badInvPreview.hasInvalidClosingStock, true);
+  assert.equal(badInvPreview.previewStatus, "INVALID_INVENTORY");
+  assert.equal(badInvPreview.reportedNetKsh, null);
+
+  // 3. Partial 6-month observation period derived from observationStartDate..observationEndDate (not assumed 12 months)
+  const sixMonthEnd = period.endDate;
+  const [ey, em] = sixMonthEnd.split("-").map(Number);
+  const startDt = new Date(Date.UTC(ey, em - 6, 1));
+  const sixMonthStart = `${startDt.getUTCFullYear()}-${String(startDt.getUTCMonth() + 1).padStart(2, "0")}-01`;
+
+  const sixMonthSource = source({
+    id: "src-6mo",
+    sourceType: "SELF_EMPLOYMENT",
+    amountReceivedKsh: 180000,
+    monthsObserved: 12, // even if stale UI default is 12, dates establish 6 months
+    manuallyEditedDuration: false,
+    observationStartDate: sixMonthStart,
+    observationEndDate: sixMonthEnd,
+    expenses: [
+      { id: "e-rent", category: "RENT_UTILITIES", amountKsh: 30000, description: "Stall rent" },
+    ],
+  });
+  const sixMonthLedger = calculateHouseholdIncome([sixMonthSource], period);
+  const sixMonthPreview = calculateIncomeSourcePreview(sixMonthSource, [sixMonthSource], period);
+  assert.equal(sixMonthPreview.observationMonths, sixMonthLedger.lines[0].observationMonths);
+  assert.equal(sixMonthPreview.observationMonths, 6);
+  assert.equal(sixMonthPreview.reportedNetKsh, 150000);
+  assert.equal(sixMonthPreview.averageMonthlyNetKsh, sixMonthLedger.lines[0].averageMonthlyNetKsh);
+  assert.equal(sixMonthPreview.averageMonthlyNetKsh, 25000);
+
+  // 4. Non-earned / ineligible flow source (REMITTANCES, LOAN_PROCEEDS)
+  const loanSource = source({
+    id: "src-loan",
+    sourceType: "LOAN_PROCEEDS",
+    amountReceivedKsh: 120000,
+    observationStartDate: period.startDate,
+    observationEndDate: period.endDate,
+  });
+  const loanLedger = calculateHouseholdIncome([loanSource], period);
+  const loanPreview = calculateIncomeSourcePreview(loanSource, [loanSource], period);
+  assert.equal(loanPreview.entersEarnedIncomeBase, false);
+  assert.equal(loanPreview.reportedNetKsh, null);
+  assert.equal(loanPreview.averageMonthlyNetKsh, null);
+  assert.equal(loanPreview.totalReceivedKsh, loanLedger.lines[0].totalReceivedKsh);
+  assert.equal(loanPreview.averageMonthlyReceivedKsh, 10000);
+
+  // 5. Parity between Workspace preview map (App.jsx) and Guided Presentation path (PresentationV3.jsx)
+  const rawSources = [
+    source({
+      id: "src-retail",
+      sourceType: "SELF_EMPLOYMENT",
+      amountReceivedKsh: 480000,
+      openingStockKsh: 60000,
+      closingStockKsh: 20000,
+      observationStartDate: period.startDate,
+      observationEndDate: period.endDate,
+      expenses: [
+        { id: "e-1", category: "STOCK_PURCHASES", amountKsh: 140000, description: "Stock" },
+        { id: "e-2", category: "RENT_UTILITIES", amountKsh: 40000, description: "Rent" },
+      ],
+    }),
+    loanSource,
+  ];
+  const effective = resolveEffectiveIncomeSources(rawSources, false);
+  const workspaceMap = calculateIncomeSourcesPreviewMap(effective, period);
+  const deckSnapshot = calculateHouseholdIncome(effective, period);
+
+  for (const src of effective) {
+    const wsPreview = workspaceMap.get(src.id);
+    const deckPreview = calculateIncomeSourcePreview(src, effective, period, {
+      snapshot: deckSnapshot,
+    });
+    assert.deepEqual(wsPreview, deckPreview);
+  }
+});
+
+// ─── MULTI-SOURCE PREVIEW FALLBACK & INTEGRITY REGRESSIONS ───────────────────
+
+test("multi-source preview regression A: valid overlap parent keeps child pending review with no deduction", () => {
+  const period = {
+    startDate: "2025-12-01",
+    endDate: "2026-11-30",
+    label: "Dec 2025 – Nov 2026",
+    enforceReferenceWindow: true,
+  };
+  const parent = source({
+    id: "parent-shop",
+    sourceType: "SELF_EMPLOYMENT",
+    amountReceivedKsh: 300000,
+    observationStartDate: period.startDate,
+    observationEndDate: period.endDate,
+  });
+  const child = source({
+    id: "child-deliveries",
+    sourceType: "CASUAL_LABOUR",
+    amountReceivedKsh: 60000,
+    includedInSourceId: "parent-shop",
+    overlapAmountKsh: 40000,
+    observationStartDate: period.startDate,
+    observationEndDate: period.endDate,
+  });
+
+  const ledger = calculateHouseholdIncome([parent, child], period);
+  const map = calculateIncomeSourcesPreviewMap([parent, child], period);
+  const isolatedChild = calculateIncomeSourcePreview(child, [parent, child], period);
+  const childPreview = map.get("child-deliveries");
+
+  assert.equal(ledger.isValid, true);
+  assert.equal(ledger.calculationStatus, "BLOCKED_MANUAL_REVIEW");
+  assert.equal(ledger.canPopulatePrototypeEarnedIncomeBase, false);
+  assert.equal(ledger.duplicateRelationships[0].appliedOverlapAmountKsh, 0);
+  assert.equal(childPreview.isDeclaredDuplicate, true);
+  assert.equal(childPreview.previewStatus, "PENDING_OVERLAP_REVIEW");
+  assert.notEqual(childPreview.previewStatus, "RESOLVED_EARNED");
+  assert.equal(childPreview.reportedNetKsh, 60000);
+  assert.equal(childPreview.averageMonthlyNetKsh, 5000);
+  assert.deepEqual(isolatedChild, childPreview);
+});
+
+test("multi-source preview regression B: incomplete overlap parent preserves child PENDING_OVERLAP_REVIEW", () => {
+  const period = {
+    startDate: "2025-12-01",
+    endDate: "2026-11-30",
+    label: "Dec 2025 – Nov 2026",
+    enforceReferenceWindow: true,
+  };
+  const incompleteAmountParent = source({
+    id: "parent-null-amount",
+    sourceType: "SELF_EMPLOYMENT",
+    amountReceivedKsh: null,
+    observationStartDate: period.startDate,
+    observationEndDate: period.endDate,
+  });
+  const incompleteStockParent = source({
+    id: "parent-missing-closing",
+    sourceType: "SELF_EMPLOYMENT",
+    amountReceivedKsh: 180000,
+    openingStockKsh: 25000,
+    observationStartDate: period.startDate,
+    observationEndDate: period.endDate,
+  });
+  const childVsNullParent = source({
+    id: "child-vs-null",
+    sourceType: "CASUAL_LABOUR",
+    amountReceivedKsh: 60000,
+    includedInSourceId: "parent-null-amount",
+    overlapAmountKsh: 30000,
+    observationStartDate: period.startDate,
+    observationEndDate: period.endDate,
+  });
+  const childVsStockParent = source({
+    id: "child-vs-stock",
+    sourceType: "CASUAL_LABOUR",
+    amountReceivedKsh: 48000,
+    includedInSourceId: "parent-missing-closing",
+    overlapAmountKsh: 20000,
+    observationStartDate: period.startDate,
+    observationEndDate: period.endDate,
+  });
+
+  const nullMap = calculateIncomeSourcesPreviewMap([incompleteAmountParent, childVsNullParent], period);
+  const nullIsolated = calculateIncomeSourcePreview(childVsNullParent, [incompleteAmountParent, childVsNullParent], period);
+  const nullChildPreview = nullMap.get("child-vs-null");
+
+  assert.equal(nullChildPreview.isDeclaredDuplicate, true);
+  assert.equal(nullChildPreview.previewStatus, "PENDING_OVERLAP_REVIEW");
+  assert.notEqual(nullChildPreview.previewStatus, "RESOLVED_EARNED");
+  assert.equal(nullChildPreview.reportedNetKsh, 60000);
+  assert.deepEqual(nullIsolated, nullChildPreview);
+
+  const stockMap = calculateIncomeSourcesPreviewMap([incompleteStockParent, childVsStockParent], period);
+  const stockChildPreview = stockMap.get("child-vs-stock");
+  assert.equal(stockMap.get("parent-missing-closing").previewStatus, "INCOMPLETE_INVENTORY");
+  assert.equal(stockMap.get("parent-missing-closing").reportedNetKsh, null);
+  assert.equal(stockChildPreview.isDeclaredDuplicate, true);
+  assert.equal(stockChildPreview.previewStatus, "PENDING_OVERLAP_REVIEW");
+  assert.notEqual(stockChildPreview.previewStatus, "RESOLVED_EARNED");
+  assert.equal(stockChildPreview.reportedNetKsh, 48000);
+});
+
+test("multi-source preview regression C: invalid overlap parent keeps child pending overlap review", () => {
+  const period = {
+    startDate: "2025-12-01",
+    endDate: "2026-11-30",
+    label: "Dec 2025 – Nov 2026",
+    enforceReferenceWindow: true,
+  };
+  const invalidParent = source({
+    id: "parent-bad-inv",
+    sourceType: "SELF_EMPLOYMENT",
+    amountReceivedKsh: 200000,
+    openingStockKsh: 10000,
+    closingStockKsh: 50000,
+    expenses: [{ id: "e-stock", category: "STOCK_PURCHASES", amountKsh: 10000, description: "Stock" }],
+    observationStartDate: period.startDate,
+    observationEndDate: period.endDate,
+  });
+  const child = source({
+    id: "child-vs-bad-inv",
+    sourceType: "CASUAL_LABOUR",
+    amountReceivedKsh: 60000,
+    includedInSourceId: "parent-bad-inv",
+    observationStartDate: period.startDate,
+    observationEndDate: period.endDate,
+  });
+
+  const ledger = calculateHouseholdIncome([invalidParent, child], period);
+  const map = calculateIncomeSourcesPreviewMap([invalidParent, child], period);
+  const childPreview = map.get("child-vs-bad-inv");
+  const parentPreview = map.get("parent-bad-inv");
+
+  assert.equal(ledger.isValid, false);
+  assert.equal(parentPreview.previewStatus, "INVALID_INVENTORY");
+  assert.equal(parentPreview.reportedNetKsh, null);
+  assert.equal(childPreview.isDeclaredDuplicate, true);
+  assert.equal(childPreview.previewStatus, "PENDING_OVERLAP_REVIEW");
+  assert.notEqual(childPreview.previewStatus, "RESOLVED_EARNED");
+  assert.equal(childPreview.reportedNetKsh, 60000);
+});
+
+test("multi-source preview regression D: missing overlap parent or parentless flag stays visible and reviewable", () => {
+  const period = {
+    startDate: "2025-12-01",
+    endDate: "2026-11-30",
+    label: "Dec 2025 – Nov 2026",
+    enforceReferenceWindow: true,
+  };
+  const missingParentChild = source({
+    id: "child-missing-parent",
+    sourceType: "CASUAL_LABOUR",
+    amountReceivedKsh: 54000,
+    includedInSourceId: "non-existent-parent",
+    observationStartDate: period.startDate,
+    observationEndDate: period.endDate,
+  });
+  const parentlessFlagSource = source({
+    id: "child-flag-only",
+    sourceType: "CASUAL_LABOUR",
+    amountReceivedKsh: 36000,
+    alreadyIncludedElsewhere: true,
+    includedInSourceId: null,
+    observationStartDate: period.startDate,
+    observationEndDate: period.endDate,
+  });
+
+  const missingLedger = calculateHouseholdIncome([missingParentChild], period);
+  const missingPreview = calculateIncomeSourcePreview(missingParentChild, [missingParentChild], period);
+  assert.equal(missingLedger.isValid, false);
+  assert.equal(missingPreview.isDeclaredDuplicate, true);
+  assert.equal(missingPreview.previewStatus, "PENDING_OVERLAP_REVIEW");
+  assert.notEqual(missingPreview.previewStatus, "RESOLVED_EARNED");
+  assert.equal(missingPreview.reportedNetKsh, 54000);
+
+  const flagLedger = calculateHouseholdIncome([parentlessFlagSource], period);
+  const flagPreview = calculateIncomeSourcePreview(parentlessFlagSource, [parentlessFlagSource], period);
+  assert.equal(flagLedger.isValid, false);
+  assert.equal(flagPreview.isDeclaredDuplicate, true);
+  assert.equal(flagPreview.previewStatus, "PENDING_OVERLAP_REVIEW");
+  assert.notEqual(flagPreview.previewStatus, "RESOLVED_EARNED");
+  assert.equal(flagPreview.reportedNetKsh, 36000);
+});
+
+test("multi-source preview regression E: mixed household with invalid sibling keeps valid preview while household fails validation", () => {
+  const period = {
+    startDate: "2025-12-01",
+    endDate: "2026-11-30",
+    label: "Dec 2025 – Nov 2026",
+    enforceReferenceWindow: true,
+  };
+  const validSource = source({
+    id: "valid-wages",
+    sourceType: "EMPLOYMENT_WAGES",
+    amountReceivedKsh: 180000,
+    observationStartDate: period.startDate,
+    observationEndDate: period.endDate,
+  });
+  const invalidSibling = source({
+    id: "null-casual",
+    sourceType: "CASUAL_LABOUR",
+    amountReceivedKsh: null,
+    observationStartDate: period.startDate,
+    observationEndDate: period.endDate,
+  });
+
+  const ledger = calculateHouseholdIncome([validSource, invalidSibling], period);
+  const map = calculateIncomeSourcesPreviewMap([validSource, invalidSibling], period);
+  const validPreview = map.get("valid-wages");
+  const invalidPreview = map.get("null-casual");
+
+  assert.equal(ledger.isValid, false);
+  assert.equal(ledger.calculationStatus, "VALIDATION_FAILED");
+  assert.equal(validPreview.isPreviewResolved, true);
+  assert.equal(validPreview.previewStatus, "RESOLVED_EARNED");
+  assert.equal(validPreview.reportedNetKsh, 180000);
+  assert.equal(invalidPreview.isPreviewResolved, false);
+  assert.equal(invalidPreview.previewStatus, "AWAITING_INPUT");
+  assert.equal(invalidPreview.reportedNetKsh, null);
+  assert.notEqual(invalidPreview.reportedNetKsh, 0);
+});
+
+test("multi-source preview regression F: differing observation periods resolve source windows while blocking household alignment", () => {
+  const period = {
+    startDate: "2025-12-01",
+    endDate: "2026-11-30",
+    label: "Dec 2025 – Nov 2026",
+    enforceReferenceWindow: true,
+  };
+  const twelveMonthBiz = source({
+    id: "biz-12m",
+    sourceType: "SELF_EMPLOYMENT",
+    amountReceivedKsh: 240000,
+    monthsObserved: 12,
+    observationStartDate: "2025-12-01",
+    observationEndDate: "2026-11-30",
+  });
+  const sixMonthCasual = source({
+    id: "casual-6m",
+    sourceType: "CASUAL_LABOUR",
+    amountReceivedKsh: 60000,
+    monthsObserved: 6,
+    observationStartDate: "2026-06-01",
+    observationEndDate: "2026-11-30",
+  });
+
+  const ledger = calculateHouseholdIncome([twelveMonthBiz, sixMonthCasual], period);
+  const map = calculateIncomeSourcesPreviewMap([twelveMonthBiz, sixMonthCasual], period);
+
+  assert.equal(ledger.isValid, true);
+  assert.equal(ledger.calculationStatus, "BLOCKED_PERIOD_ALIGNMENT");
+  assert.equal(ledger.canPopulatePrototypeEarnedIncomeBase, false);
+  assert.ok(ledger.reviewFlags.some((f) => f.code === "ASSESSMENT_PERIOD_MISMATCH"));
+
+  assert.equal(map.get("biz-12m").observationMonths, 12);
+  assert.equal(map.get("biz-12m").reportedNetKsh, 240000);
+  assert.equal(map.get("biz-12m").averageMonthlyNetKsh, 20000);
+  assert.equal(map.get("casual-6m").observationMonths, 6);
+  assert.equal(map.get("casual-6m").reportedNetKsh, 60000);
+  assert.equal(map.get("casual-6m").averageMonthlyNetKsh, 10000);
+});
+
+test("multi-source preview regression G: negative net preserves actual negative amounts and flags manual review", () => {
+  const period = {
+    startDate: "2025-12-01",
+    endDate: "2026-11-30",
+    label: "Dec 2025 – Nov 2026",
+    enforceReferenceWindow: true,
+  };
+  const negativeSource = source({
+    id: "biz-negative",
+    sourceType: "SELF_EMPLOYMENT",
+    amountReceivedKsh: 50000,
+    expenses: [{ id: "e-rent", category: "RENT_UTILITIES", amountKsh: 80000, description: "Shop rent" }],
+    observationStartDate: period.startDate,
+    observationEndDate: period.endDate,
+  });
+
+  const ledger = calculateHouseholdIncome([negativeSource], period);
+  const map = calculateIncomeSourcesPreviewMap([negativeSource], period);
+  const isolated = calculateIncomeSourcePreview(negativeSource, [negativeSource], period);
+  const preview = map.get("biz-negative");
+
+  assert.equal(ledger.isValid, true);
+  assert.equal(ledger.calculationStatus, "BLOCKED_MANUAL_REVIEW");
+  assert.ok(ledger.reviewFlags.some((f) => f.code === "NEGATIVE_REPORTED_NET"));
+
+  assert.equal(preview.isPreviewResolved, true);
+  assert.equal(preview.hasNegativeNet, true);
+  assert.equal(preview.reportedNetKsh, -30000);
+  assert.equal(preview.averageMonthlyNetKsh, -2500);
+  assert.notEqual(preview.reportedNetKsh, 0);
+  assert.match(preview.previewMessage, /manual review required/i);
+  assert.deepEqual(isolated, preview);
+});
+
+test("multi-source preview regression H: non-earned and policy-review flows keep earned net null and distinct statuses", () => {
+  const period = {
+    startDate: "2025-12-01",
+    endDate: "2026-11-30",
+    label: "Dec 2025 – Nov 2026",
+    enforceReferenceWindow: true,
+  };
+  const loan = source({
+    id: "flow-loan",
+    sourceType: "LOAN_PROCEEDS",
+    amountReceivedKsh: 100000,
+    observationStartDate: period.startDate,
+    observationEndDate: period.endDate,
+  });
+  const remittance = source({
+    id: "flow-remit",
+    sourceType: "REMITTANCES",
+    amountReceivedKsh: 48000,
+    observationStartDate: period.startDate,
+    observationEndDate: period.endDate,
+  });
+  const chama = source({
+    id: "flow-chama",
+    sourceType: "GROUP_FUNDS",
+    amountReceivedKsh: 60000,
+    groupFundRole: "CUSTODIAL_ON_BEHALF_OF_OTHERS",
+    observationStartDate: period.startDate,
+    observationEndDate: period.endDate,
+  });
+
+  const ledger = calculateHouseholdIncome([loan, remittance, chama], period);
+  const map = calculateIncomeSourcesPreviewMap([loan, remittance, chama], period);
+
+  assert.equal(ledger.isValid, true);
+  assert.equal(ledger.calculationStatus, "BLOCKED_MANUAL_REVIEW");
+
+  const loanPreview = map.get("flow-loan");
+  const remitPreview = map.get("flow-remit");
+  const chamaPreview = map.get("flow-chama");
+
+  for (const flowPreview of [loanPreview, remitPreview, chamaPreview]) {
+    assert.equal(flowPreview.entersEarnedIncomeBase, false);
+    assert.equal(flowPreview.reportedNetKsh, null);
+    assert.equal(flowPreview.averageMonthlyNetKsh, null);
+    assert.notEqual(flowPreview.reportedNetKsh, 0);
+  }
+
+  assert.equal(loanPreview.effectiveBucket, "NON_EARNED_FLOW");
+  assert.equal(loanPreview.previewStatus, "NON_EARNED_FLOW");
+
+  assert.equal(remitPreview.effectiveBucket, "POLICY_REVIEW");
+  assert.equal(remitPreview.previewStatus, "POLICY_REVIEW");
+
+  assert.equal(chamaPreview.effectiveBucket, "PENDING_CLASSIFICATION");
+  assert.equal(chamaPreview.previewStatus, "PENDING_CLASSIFICATION");
 });

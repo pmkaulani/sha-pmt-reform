@@ -8,10 +8,14 @@ import "./presentation-v3.css";
 import ContributionStatementDocument from "./ContributionStatementDocument.jsx";
 import {
   calculateHouseholdIncome,
+  calculateIncomeSourcePreview,
   calculateMonthsFromDates,
   createZeroEarnedIncomeAssessment,
   INCOME_SOURCE_RULES,
   OPERATING_EXPENSE_CATEGORIES,
+  EVIDENCE_ROUTE_OPTIONS,
+  EVIDENCE_ROUTE_PLACEHOLDER,
+  EVIDENCE_ROUTE_HELPER_TEXT,
   resolveEffectiveIncomeSources,
   DEFAULT_COMMON_ASSESSMENT_PERIOD
 } from "../lib/household-income.js";
@@ -20,14 +24,32 @@ import {
   OTHER_MONEY_SOURCE_TYPES,
   getIncomeSourceUiRules
 } from "../lib/assessment-flow.js";
-import { validateAssessmentInputs } from "../lib/AlgorithmSimulation.js";
+import {
+  CURRENT_DECLARED_INCOME_MODEL_ID,
+  CURRENT_HOUSEHOLD_INCOME_LEDGER_VERSION
+} from "../lib/model-versions-constants.js";
+import {
+  validateAssessmentInputs,
+  OPTIONAL_DATA_SHARING_CHOICES,
+  OPTIONAL_DATA_SHARING_SECTION_TITLE,
+  OPTIONAL_DATA_SHARING_PROTOTYPE_NOTICE,
+  PROCESSING_OBJECTION_DEMO_NOTICE,
+  normalizeOptionalDataSharingChoice,
+  resolvePrivacyPreferenceState
+} from "../lib/AlgorithmSimulation.js";
 import {
   createDeclarationVerificationRecord,
   checkDeclarationVerificationStatus,
   DECLARATION_VERIFICATION_DISCLAIMER
 } from "../lib/declaration-verification.js";
 import { buildReceiptViewModel } from "./receipt-view-model.js";
+import { formatKshAmount } from "../lib/contribution-calculation.js";
 import { recalculateCorrectedSource } from "./recalculate-correction.js";
+import SourceCorrectionFields, {
+  buildCorrectionDraft,
+  buildCorrectionPayload,
+  resolveCorrectionComparisonDisplay
+} from "./SourceCorrectionFields.jsx";
 import {
   DWELLING_LABELS,
   OWNERSHIP_LABELS,
@@ -41,6 +63,11 @@ import {
 import DeckShell from "./DeckShell.jsx";
 import SlideOverview from "./SlideOverview.jsx";
 import PresenterNotes from "./PresenterNotes.jsx";
+import {
+  CoverProcessDiagram,
+  CaseStudyIllustration,
+  CashFlowBranchDiagram
+} from "./PresentationGraphics.jsx";
 import {
   SCENARIO_LEDGER_SEEDS,
   getPresentationScenarioMeta
@@ -148,7 +175,8 @@ export default function PresentationV3({
   formError,
   setHasAcknowledgedDemo,
   onSwitchToWorkspace,
-  counties = []
+  counties = [],
+  isMeetingMode = false
 }) {
   const [screen, setScreen] = useState("intro");
   const [statementTableView, setStatementTableView] = useState(true);
@@ -175,10 +203,24 @@ export default function PresentationV3({
   const [showDeckNotes, setShowDeckNotes] = useState(false);
   const [showDeckOverview, setShowDeckOverview] = useState(false);
 
+  // Interactive exhibit UI state (strictly view state; never feeds calculation inputs)
+  const [coverStage, setCoverStage] = useState("ledger");
+  const [openQuestionId, setOpenQuestionId] = useState("01");
+  const [livingSectionsOpen, setLivingSectionsOpen] = useState({
+    dwelling: true,
+    utilities: true
+  });
+  const [activeWaterfallStage, setActiveWaterfallStage] = useState("net");
+  const [activeFlowCategory, setActiveFlowCategory] = useState("chama");
+  const [activeProvenanceStep, setActiveProvenanceStep] = useState("CALCULATED");
+  const [showFingerprintDetails, setShowFingerprintDetails] = useState(false);
+  const [reviewSectionsExpanded, setReviewSectionsExpanded] = useState(true);
+  const [activeCalcStep, setActiveCalcStep] = useState(1);
+  const [complaintStep, setComplaintStep] = useState(1);
+
   // Appendix A1 correction state
   const [selectedCorrectionSourceId, setSelectedCorrectionSourceId] = useState("");
-  const [correctedGrossInput, setCorrectedGrossInput] = useState("");
-  const [correctedCostsInput, setCorrectedCostsInput] = useState("");
+  const [correctionDraft, setCorrectionDraft] = useState(null);
   const [correctionReason, setCorrectionReason] = useState(
     "A duplicated entry was found in the sales notebook."
   );
@@ -249,16 +291,6 @@ export default function PresentationV3({
   const hasStructuredSources = effectiveSources.length > 0;
   const assessmentPeriod = inputs.commonAssessmentPeriod || DEFAULT_COMMON_ASSESSMENT_PERIOD;
 
-  const verificationStatus = useMemo(
-    () =>
-      checkDeclarationVerificationStatus(verifiedDeclarationRecord, {
-        inputs,
-        commonAssessmentPeriod: assessmentPeriod,
-        adminParams
-      }),
-    [verifiedDeclarationRecord, inputs, assessmentPeriod, adminParams]
-  );
-
   // Live household income ledger preview (calculation engine runs only after Review confirmation)
   const liveIncomeSnapshot = useMemo(() => {
     if (hasStructuredSources) {
@@ -291,9 +323,35 @@ export default function PresentationV3({
       requiresManualReview: false,
       requiresPolicyDecision: false,
       assessmentInputMode: "PROFILE_ONLY_DEMO",
-      calculationVersion: "household-income-ledger-v1.2"
+      calculationVersion: CURRENT_HOUSEHOLD_INCOME_LEDGER_VERSION
     };
   }, [hasStructuredSources, effectiveSources, assessmentPeriod, inputs.hasNoEarnedIncome, inputs.monthlyNetEarnedIncome]);
+
+  const verificationModelVersion =
+    results?.next?.modelVersion || CURRENT_DECLARED_INCOME_MODEL_ID;
+  const verificationCalculationVersion =
+    liveIncomeSnapshot?.calculationVersion || CURRENT_HOUSEHOLD_INCOME_LEDGER_VERSION;
+
+  const verificationStatus = useMemo(
+    () =>
+      checkDeclarationVerificationStatus(verifiedDeclarationRecord, {
+        inputs,
+        commonAssessmentPeriod: assessmentPeriod,
+        adminParams,
+        calculationResult: liveIncomeSnapshot,
+        modelVersion: verificationModelVersion,
+        calculationVersion: verificationCalculationVersion
+      }),
+    [
+      verifiedDeclarationRecord,
+      inputs,
+      assessmentPeriod,
+      adminParams,
+      liveIncomeSnapshot,
+      verificationModelVersion,
+      verificationCalculationVersion
+    ]
+  );
 
   const inputValidation = useMemo(() => {
     const previewInputs = {
@@ -373,8 +431,7 @@ export default function PresentationV3({
   useEffect(() => {
     if (!receipt) {
       setSelectedCorrectionSourceId("");
-      setCorrectedGrossInput("");
-      setCorrectedCostsInput("");
+      setCorrectionDraft(null);
       setShowCorrectedStatement(false);
       return;
     }
@@ -385,45 +442,44 @@ export default function PresentationV3({
         primary.grossReceivedKsh >= 540000
           ? primary.grossReceivedKsh - 20000
           : primary.grossReceivedKsh;
-      setCorrectedGrossInput(String(suggestedGross));
-      setCorrectedCostsInput(String(primary.costsKsh ?? 0));
+      const rawSource = (Array.isArray(results?.d?.incomeSources) ? results.d.incomeSources : []).find(
+        (s) => String(s?.id) === String(primary.sourceId)
+      );
+      setCorrectionDraft(
+        rawSource ? buildCorrectionDraft(rawSource, { suggestedGross }) : null
+      );
     } else {
       setSelectedCorrectionSourceId("");
-      setCorrectedGrossInput("");
-      setCorrectedCostsInput("");
+      setCorrectionDraft(null);
     }
     setShowCorrectedStatement(false);
   }, [results, receipt]);
 
+  const selectedCorrectionRawSource = useMemo(() => {
+    if (!results?.d?.incomeSources || !selectedCorrectionSourceId) return null;
+    return (
+      results.d.incomeSources.find(
+        (s) => String(s?.id) === String(selectedCorrectionSourceId)
+      ) || null
+    );
+  }, [results, selectedCorrectionSourceId]);
+
   // Live Appendix A1 correction via immutable cloned snapshot
   const correctionPreview = useMemo(() => {
-    if (!results?.next || !receipt || !selectedCorrectionSourceId) {
+    if (!results?.next || !receipt || !selectedCorrectionSourceId || !selectedCorrectionRawSource || !correctionDraft) {
       return { error: null, output: null };
-    }
-    const selectedLine = receipt.incomeLines.find(
-      (l) => String(l.sourceId) === String(selectedCorrectionSourceId)
-    );
-    if (!selectedLine) return { error: null, output: null };
-
-    const grossTrimmed = String(correctedGrossInput ?? "").trim();
-    const costsTrimmed = String(correctedCostsInput ?? "").trim();
-    const origCostsNum = Number(selectedLine.costsKsh ?? 0);
-    const costsModified = costsTrimmed !== "" && Number(costsTrimmed) !== origCostsNum;
-
-    if (grossTrimmed === "" && !costsModified) {
-      return {
-        error: "Enter a corrected gross receipts or operating costs figure.",
-        output: null
-      };
     }
 
     try {
+      const payload = buildCorrectionPayload(selectedCorrectionRawSource, correctionDraft, {
+        includeGross: true,
+        includeCosts: true
+      });
       const output = recalculateCorrectedSource({
         originalInputs: results.d,
         originalResults: results,
         sourceId: selectedCorrectionSourceId,
-        correctedAmountReceivedKsh: grossTrimmed === "" ? null : Number(grossTrimmed),
-        correctedCostsKsh: costsModified ? Number(costsTrimmed) : null,
+        ...payload,
         explanation: correctionReason || "Corrected household declaration",
         evidenceRef: correctionEvidenceRef,
         adminParams: results.adminParamsSnapshot || adminParams
@@ -436,8 +492,8 @@ export default function PresentationV3({
     results,
     receipt,
     selectedCorrectionSourceId,
-    correctedGrossInput,
-    correctedCostsInput,
+    selectedCorrectionRawSource,
+    correctionDraft,
     correctionReason,
     correctionEvidenceRef,
     adminParams
@@ -727,41 +783,51 @@ export default function PresentationV3({
         setShowNotes={setShowDeckNotes}
         showOverview={showDeckOverview}
         setShowOverview={setShowDeckOverview}
+        isMeetingMode={isMeetingMode}
       >
         {/* ════════════════════════════════════════════════════════════════
-            SLIDE 01 · OPENING (DARK)
+            SLIDE 01 · OPENING (LIGHT EDITORIAL EXHIBIT COVER)
            ════════════════════════════════════════════════════════════════ */}
         {screen === "intro" && (
           <div className="v3-slide-body v3-slide-intro">
-            <div className="v3-cover-grid">
-              <div className="v3-cover-main">
-                <div className="v3-slide-eyebrow v3-eyebrow--gold">
-                  INDEPENDENT RESEARCH · KENYA
+            <div className="v3-cover-exhibit-grid">
+              <div className="v3-cover-lead">
+                <div className="v3-cover-kicker-row">
+                  <span className="v3-folio-num">01 / 12</span>
+                  <span className="v3-folio-eyebrow">INDEPENDENT RESEARCH · KENYA</span>
+                  <span className="v3-folio-badge v3-folio-badge--gold">
+                    Synthetic demonstration data
+                  </span>
                 </div>
-                <h1 className="v3-cover-title">
-                  A clearer way to assess household contributions.
+
+                <h1 className="v3-cover-headline">
+                  Understanding household income, beyond turnover.
                 </h1>
-                <p className="v3-slide-copy v3-copy--light">
-                  A practical research prototype for evaluating what non-salaried households can
-                  contribute — distinguishing business turnover from net earnings and keeping
-                  transfers separate from income.
+
+                <p className="v3-cover-subcopy">
+                  A structured research exhibit examining how non-salaried Kenyan households earn,
+                  spend, and contribute — separating gross business turnover from allowable costs and
+                  keeping custodial funds separate from earned income.
                 </p>
 
-                <div className="v3-cover-disclosure">
-                  SYNTHETIC DEMONSTRATION · NO LIVE SHA, KRA, NTSA, BANK OR M-PESA CONNECTION
+                <div className="v3-cover-pill-row">
+                  <span className="v3-folio-badge v3-folio-badge--blue">Research prototype</span>
+                  <span className="v3-folio-badge">
+                    No live SHA, KRA, NTSA, bank, or M-Pesa API
+                  </span>
                 </div>
 
-                <div className="v3-slide-actions">
+                <div className="v3-cover-actions">
                   <button
                     type="button"
-                    className="v3-btn v3-btn--gold"
+                    className="v3-btn primary"
                     onClick={() => navigate("question")}
                   >
                     Begin the briefing →
                   </button>
                   <button
                     type="button"
-                    className="v3-btn v3-btn--ghost-light"
+                    className="v3-btn"
                     onClick={() => navigate("scenario")}
                   >
                     Choose a household (03)
@@ -769,26 +835,75 @@ export default function PresentationV3({
                 </div>
               </div>
 
+              <div className="v3-cover-diagram-card">
+                <div className="v3-cover-kicker-row" style={{ justifyContent: "space-between", width: "100%" }}>
+                  <span className="v3-folio-eyebrow">Assessment method · 01 — 04</span>
+                  <span className="v3-folio-badge v3-folio-badge--green">{scenarioMeta.displayLabel}</span>
+                </div>
 
+                <CoverProcessDiagram
+                  activeStage={coverStage}
+                  onSelectStage={setCoverStage}
+                />
+
+                <div className="v3-cover-stage-note">
+                  {coverStage === "household" && (
+                    <>
+                      <strong>01 · Household context</strong>
+                      <p>Captures household composition, location, and dependants without turning dwelling features into silent income.</p>
+                    </>
+                  )}
+                  {coverStage === "sources" && (
+                    <>
+                      <strong>02 · Separate income sources</strong>
+                      <p>Each trade, casual wage, farm harvest, and non-earned cash transfer is recorded separately within one common period.</p>
+                    </>
+                  )}
+                  {coverStage === "ledger" && (
+                    <>
+                      <strong>03 · Accounting ledger</strong>
+                      <p>Computes cost of goods sold from opening stock, purchases, and closing stock before subtracting verified operating costs.</p>
+                    </>
+                  )}
+                  {coverStage === "statement" && (
+                    <>
+                      <strong>04 · Itemised statement</strong>
+                      <p>Produces a reviewable record showing what was declared, calculated, blocked for review, or open to citizen correction.</p>
+                    </>
+                  )}
+                </div>
+
+                <div className="v3-cover-live-strip">
+                  <span>Live ledger net annualised base</span>
+                  <strong>
+                    KSh {moneyNum(liveNetAnnual ?? liveIncomeSnapshot.annualisedEarnedNetKsh ?? liveIncomeSnapshot.reviewOnlyAnnualisedEarnedNetKsh ?? 0)}
+                  </strong>
+                </div>
+              </div>
             </div>
 
-            <div className="v3-cover-footer-strip">
-              <div>
+            <div className="v3-cover-index-strip">
+              <div className="v3-cover-index-item">
                 <strong>01 · Question</strong>
-                <span>Why turnover ≠ earnings</span>
+                <span>Why turnover ≠ earnings for informal households</span>
               </div>
-              <div>
+              <div className="v3-cover-index-item">
                 <strong>02 · Record</strong>
-                <span>Editable profile &amp; ledger</span>
+                <span>Editable profile, inventory ledger, and separated cash flows</span>
               </div>
-              <div>
+              <div className="v3-cover-index-item">
                 <strong>03 · Confirm</strong>
-                <span>Mandatory presenter gate</span>
+                <span>Fail-closed review checks and mandatory confirmation gate</span>
               </div>
-              <div>
+              <div className="v3-cover-index-item">
                 <strong>04 · Explain</strong>
-                <span>Trace &amp; itemised statement</span>
+                <span>Statutory steps, itemised statement, and correction audit</span>
               </div>
+            </div>
+
+            <div className="v3-slide-folio-foot">
+              <span>01 / OPENING · CONTEXT &amp; SCOPE</span>
+              <span>Prototype research model — not an official SHA assessment</span>
             </div>
           </div>
         )}
@@ -798,54 +913,99 @@ export default function PresentationV3({
            ════════════════════════════════════════════════════════════════ */}
         {screen === "question" && (
           <div className="v3-slide-body v3-problem-slide">
-            <div className="v3-slide-header">
+            <div className="v3-folio-header">
               <div>
-                <div className="v3-slide-eyebrow">02 / The problem we are addressing</div>
-                <h1 className="v3-slide-title">A statement should explain the assessment — not just show a figure.</h1>
+                <div className="v3-folio-eyebrow">02 / The assessment problem</div>
+                <h1 className="v3-folio-title v3-slide-title">
+                  A statement should explain the assessment — not just show a figure.
+                </h1>
               </div>
-              <span className="v3-case-chip">Explainability · itemisation · review</span>
-            </div>
-
-            <p className="v3-slide-copy v3-problem-intro">
-              A household should be able to understand how its assessment was reached. The statement
-              should make the information, treatment and reasoning visible so that a member or
-              reviewer can follow the decision and identify an error.
-            </p>
-
-            <div className="v3-problem-list" aria-label="Problems the research prototype is designed to address">
-              <div className="v3-problem-point">
-                <span className="v3-problem-index">01</span>
-                <div>
-                  <h2>What information was recorded?</h2>
-                  <p>The household profile, declared income sources, business costs and other cash flows should be visible in one coherent record.</p>
-                </div>
-              </div>
-              <div className="v3-problem-point">
-                <span className="v3-problem-index">02</span>
-                <div>
-                  <h2>How was each item treated?</h2>
-                  <p>The statement should distinguish what was included, excluded or held for review — and explain the reason for that treatment.</p>
-                </div>
-              </div>
-              <div className="v3-problem-point">
-                <span className="v3-problem-index">03</span>
-                <div>
-                  <h2>How was the assessment reached?</h2>
-                  <p>The calculation path, assumptions and adjustments should be presented in order, rather than hidden behind one unexplained result.</p>
-                </div>
-              </div>
-              <div className="v3-problem-point">
-                <span className="v3-problem-index">04</span>
-                <div>
-                  <h2>What happens when something is wrong?</h2>
-                  <p>A member and reviewer should be able to inspect the source information, record a correction and see what changed.</p>
-                </div>
+              <div className="v3-folio-meta">
+                <span className="v3-folio-badge v3-folio-badge--blue">Explainability · itemisation · review</span>
               </div>
             </div>
 
-            <div className="v3-problem-outcome">
-              <span>THE RESEARCH OBJECTIVE</span>
-              <strong>An understandable, itemised and reviewable assessment statement — from declared information to final outcome.</strong>
+            <div className="v3-question-layout">
+              <aside className="v3-question-thesis">
+                <div className="v3-folio-eyebrow">Why explanation matters</div>
+                <h2>Transparency before calculation.</h2>
+                <p>
+                  A household should be able to understand how its assessment was reached. The statement
+                  should make the information, treatment and reasoning visible so that a member or
+                  reviewer can follow the decision and identify an error.
+                </p>
+                <div className="v3-problem-outcome" style={{ marginTop: 18 }}>
+                  <span>THE RESEARCH OBJECTIVE</span>
+                  <strong>
+                    An understandable, itemised and reviewable assessment statement — from declared
+                    information to final outcome.
+                  </strong>
+                </div>
+              </aside>
+
+              <div className="v3-problem-list v3-disclosure-stack" aria-label="Problems the research prototype is designed to address">
+                {[
+                  {
+                    id: "01",
+                    tag: "INFORMATION",
+                    heading: "What information was recorded?",
+                    summary: "The household profile, declared income sources, business costs and other cash flows should be visible in one coherent record.",
+                    detail: "Instead of collapsing household attributes into an opaque score, every declared input remains identifiable by source, date range, and ownership."
+                  },
+                  {
+                    id: "02",
+                    tag: "TREATMENT",
+                    heading: "How was each item treated?",
+                    summary: "The statement should distinguish what was included, excluded or held for review — and explain the reason for that treatment.",
+                    detail: "Loans, custodial chama deposits, and unverified duplicate-income claims cannot silently alter earned income without documented human review."
+                  },
+                  {
+                    id: "03",
+                    tag: "CALCULATION",
+                    heading: "How was the assessment reached?",
+                    summary: "The calculation path, assumptions and adjustments should be presented in order, rather than hidden behind one unexplained result.",
+                    detail: "Gross sales, cost of goods sold, operating expenses, annualisation, and statutory contribution rules appear step by step."
+                  },
+                  {
+                    id: "04",
+                    tag: "CORRECTION",
+                    heading: "What happens when something is wrong?",
+                    summary: "A member and reviewer should be able to inspect the source information, record a correction and see what changed.",
+                    detail: "Corrections recalculate against the original frozen 12-month period without overwriting the original record."
+                  }
+                ].map((item) => {
+                  const isOpen = openQuestionId === item.id;
+                  return (
+                    <div
+                      key={item.id}
+                      className={`v3-problem-point v3-disclosure-item${isOpen ? " is-open" : ""}`}
+                    >
+                      <button
+                        type="button"
+                        className="v3-disclosure-trigger"
+                        aria-expanded={isOpen}
+                        onClick={() => setOpenQuestionId(isOpen ? "" : item.id)}
+                      >
+                        <span className="v3-disclosure-head">
+                          <span className="v3-problem-index v3-disclosure-code">
+                            {item.id} · {item.tag}
+                          </span>
+                          <h2 className="v3-disclosure-title">{item.heading}</h2>
+                        </span>
+                        <span className="v3-disclosure-toggle">
+                          {isOpen ? "Hide note −" : "Inspect note +"}
+                        </span>
+                      </button>
+                      {isOpen && (
+                        <div className="v3-disclosure-panel">
+                          <p>{item.summary}</p>
+                          <p>{item.detail}</p>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
             </div>
 
             <div className="v3-slide-actions">
@@ -863,10 +1023,10 @@ export default function PresentationV3({
            ════════════════════════════════════════════════════════════════ */}
         {screen === "scenario" && (
           <div className="v3-slide-body v3-scenario-slide">
-            <div className="v3-slide-header">
+            <div className="v3-folio-header">
               <div>
-                <div className="v3-slide-eyebrow">03 / Select a demonstration household</div>
-                <h1 className="v3-slide-title">Choose a household to walk through the process.</h1>
+                <div className="v3-folio-eyebrow">03 / Select a demonstration household</div>
+                <h1 className="v3-folio-title v3-slide-title">Choose a household to walk through the process.</h1>
                 <p className="v3-slide-copy v3-scenario-intro">
                   Select a synthetic example to prefill the assessment. You will inspect and can edit
                   its information before the prototype calculates anything.
@@ -879,6 +1039,40 @@ export default function PresentationV3({
               >
                 {activeScenario === "Custom" ? "✓ Blank manual entry selected" : "Start with a blank form"}
               </button>
+            </div>
+
+            {/* Featured visual case study index */}
+            <div className="v3-case-showcase-grid" aria-label="Featured synthetic household illustrations">
+              {(() => {
+                const preferredKeys = [
+                  "Wanjiru — Retail Market Trader",
+                  "Mama Wanjiku",
+                  "Samuel (Bodaboda)"
+                ];
+                const picked = preferredKeys.filter((k) => scenarioGroups.earningCases.includes(k));
+                const featuredKeys = picked.length === 3 ? picked : scenarioGroups.earningCases.slice(0, 3);
+                return featuredKeys;
+              })().map((name) => {
+                const seed = SCENARIO_LEDGER_SEEDS[name];
+                const isSelected = activeScenario === name;
+                return (
+                  <button
+                    key={name}
+                    type="button"
+                    className={`v3-case-feature-card${isSelected ? " is-selected" : ""}`}
+                    onClick={() => loadScenario(name)}
+                    aria-pressed={isSelected}
+                  >
+                    <CaseStudyIllustration scenarioKey={name} label={seed.displayLabel} />
+                    <div className="v3-case-feature-meta">
+                      <span className="v3-folio-badge v3-folio-badge--blue">{demoTypeBadgeLabel(seed)}</span>
+                      {isSelected && <span className="v3-folio-badge v3-folio-badge--green">Selected</span>}
+                    </div>
+                    <strong className="v3-case-feature-title">{seed.displayLabel}</strong>
+                    <span className="v3-case-feature-desc">{seed.shortRole}</span>
+                  </button>
+                );
+              })}
             </div>
 
             <div className="v3-scenario-groups" aria-label="Demonstration household categories">
@@ -998,19 +1192,22 @@ export default function PresentationV3({
            ════════════════════════════════════════════════════════════════ */}
         {screen === "household" && (
           <div className="v3-slide-body">
-            <div className="v3-slide-header">
+            <div className="v3-folio-header">
               <div>
-                <div className="v3-slide-eyebrow">04 / Household profile</div>
-                <h1 className="v3-slide-title">Enter the household details.</h1>
+                <div className="v3-folio-eyebrow">04 / Household profile</div>
+                <h1 className="v3-folio-title v3-slide-title">Enter the household details.</h1>
               </div>
-              <span className="v3-case-chip">Synthetic profile · Editable</span>
+              <div className="v3-folio-meta">
+                <span className="v3-folio-badge v3-folio-badge--blue">Synthetic profile · Editable</span>
+              </div>
             </div>
 
-            <form
-              className="v3-form-sheet v3-household-form"
-              aria-label="Household registration and assessment form"
-              onSubmit={(event) => event.preventDefault()}
-            >
+            <div className="v3-household-editorial-grid">
+              <form
+                className="v3-form-sheet v3-household-form"
+                aria-label="Household registration and assessment form"
+                onSubmit={(event) => event.preventDefault()}
+              >
                 <div className="v3-household-form-banner">
                   <div>
                     <span>SOCIAL HEALTH CONTRIBUTION RESEARCH · DATA CAPTURE</span>
@@ -1157,9 +1354,100 @@ export default function PresentationV3({
                         <option value="BOTH">Both reported</option>
                       </select>
                     </div>
+                    <div className="v3-field">
+                      <label htmlFor="v3-data-sharing">{OPTIONAL_DATA_SHARING_SECTION_TITLE}</label>
+                      <select
+                        id="v3-data-sharing"
+                        value={normalizeOptionalDataSharingChoice(inputs)}
+                        onChange={(e) => {
+                          upd("optionalDataSharingChoice", e.target.value);
+                        }}
+                      >
+                        <option value={OPTIONAL_DATA_SHARING_CHOICES.NO_REQUEST_MADE}>No optional sharing request</option>
+                        <option value={OPTIONAL_DATA_SHARING_CHOICES.CONSENT_GRANTED}>Demonstration preference granted (hypothetical scenario only — not actual consent)</option>
+                        <option value={OPTIONAL_DATA_SHARING_CHOICES.CONSENT_DECLINED}>Demonstration preference declined (hypothetical scenario only)</option>
+                        <option
+                          value={OPTIONAL_DATA_SHARING_CHOICES.CONSENT_WITHDRAWN}
+                          disabled={inputs.hasPriorOptionalConsentRecord !== true}
+                        >
+                          {inputs.hasPriorOptionalConsentRecord === true
+                            ? "Demonstration preference withdrawn (relative to prior session preference)"
+                            : "Withdrawal unavailable (no prior demonstration preference recorded)"}
+                        </option>
+                        <option value={OPTIONAL_DATA_SHARING_CHOICES.PROCESSING_OBJECTION_RECORDED}>Draft processing-objection note — Demonstration record only (not submitted to SHA or ODPC)</option>
+                      </select>
+                    </div>
+                    <div className="v3-field">
+                      <label htmlFor="v3-assistance-request">Optional assistance pathway</label>
+                      <select
+                        id="v3-assistance-request"
+                        value={inputs.memberAssistanceRequested ? "Yes" : "No"}
+                        onChange={(e) => upd("memberAssistanceRequested", e.target.value === "Yes")}
+                      >
+                        <option value="No">Not requested</option>
+                        <option value="Yes">Request optional assistance (illustrative only)</option>
+                      </select>
+                    </div>
                   </div>
+                  <p style={{ marginTop: 10, marginBottom: 0, fontSize: 12.5, color: "var(--sha-ink-secondary)", lineHeight: 1.45 }}>
+                    <strong>{OPTIONAL_DATA_SHARING_SECTION_TITLE}:</strong>{" "}
+                    {normalizeOptionalDataSharingChoice(inputs) === OPTIONAL_DATA_SHARING_CHOICES.PROCESSING_OBJECTION_RECORDED
+                      ? `${PROCESSING_OBJECTION_DEMO_NOTICE} `
+                      : ""}
+                    {OPTIONAL_DATA_SHARING_PROTOTYPE_NOTICE}
+                    {inputs.memberAssistanceRequested
+                      ? " Illustrative assistance pathway only — no actual CHP referral has been transmitted."
+                      : ""}
+                  </p>
                 </div>
             </form>
+
+            <aside className="v3-household-summary-panel" aria-label="Live household summary">
+              <div className="v3-folio-eyebrow">Live declaration summary</div>
+              <h3>{inputs.householdHead || headName || "Unassigned household head"}</h3>
+              <dl className="v3-summary-dl">
+                <div>
+                  <dt>County</dt>
+                  <dd>{inputs.county || "Not entered"}</dd>
+                </div>
+                <div>
+                  <dt>Household size</dt>
+                  <dd>{inputs.householdSize || 1} member(s)</dd>
+                </div>
+                <div>
+                  <dt>Dependants</dt>
+                  <dd>{inputs.dependantCount ?? 0}</dd>
+                </div>
+                <div>
+                  <dt>Social assistance</dt>
+                  <dd>{inputs.receivesAid ? "Yes (Cash transfer)" : "No"}</dd>
+                </div>
+                <div>
+                  <dt>Health / disability flag</dt>
+                  <dd>
+                    {inputs.hasChronicIllness && inputs.hasRegisteredDisability
+                      ? "Chronic illness & disability"
+                      : inputs.hasChronicIllness
+                        ? "Chronic illness"
+                        : inputs.hasRegisteredDisability
+                          ? "Registered disability"
+                          : "None reported"}
+                  </dd>
+                </div>
+                <div>
+                  <dt>Privacy preference (demo)</dt>
+                  <dd>{resolvePrivacyPreferenceState(inputs).effectiveStatus}</dd>
+                </div>
+                <div>
+                  <dt>Assistance pathway</dt>
+                  <dd>{inputs.memberAssistanceRequested ? "Requested (illustrative only)" : "Not requested"}</dd>
+                </div>
+              </dl>
+              <span className="v3-folio-badge v3-folio-badge--gold">
+                Profile edits reset any stale calculated output
+              </span>
+            </aside>
+            </div>
 
             <div className="v3-slide-actions">
               <button type="button" className="v3-btn" onClick={() => navigate("scenario")}>
@@ -1177,131 +1465,166 @@ export default function PresentationV3({
            ════════════════════════════════════════════════════════════════ */}
         {screen === "living" && (
           <div className="v3-slide-body">
-            <div className="v3-slide-header">
+            <div className="v3-folio-header">
               <div>
-                <div className="v3-slide-eyebrow">05 / Living circumstances</div>
-                <h1 className="v3-slide-title">Where and how does the household live?</h1>
+                <div className="v3-folio-eyebrow">05 / Living circumstances</div>
+                <h1 className="v3-folio-title v3-slide-title">Where and how does the household live?</h1>
               </div>
-              <span className="v3-case-chip">Context only · not converted into income</span>
+              <div className="v3-folio-meta">
+                <span className="v3-folio-badge v3-folio-badge--blue">Context only · not converted into income</span>
+              </div>
             </div>
 
             <div className="v3-two-col-grid">
-              <div className="v3-form-sheet">
-                <div className="v3-form-section">
-                  <div className="v3-form-section-title">
-                    <strong>Dwelling &amp; tenure</strong>
-                    <span>Recorded context</span>
-                  </div>
-                  <div className="v3-form-grid">
-                    <div className="v3-field">
-                      <label htmlFor="v3-dwelling">Dwelling type</label>
-                      <select
-                        id="v3-dwelling"
-                        value={inputs.dwellingType || "BUNGALOW"}
-                        onChange={(e) => upd("dwellingType", e.target.value)}
-                      >
-                        <option value="BUNGALOW">Bungalow</option>
-                        <option value="APARTMENT">Flat / Apartment</option>
-                        <option value="TRADITIONAL">Traditional</option>
-                        <option value="SHANTY">Informal / Shanty</option>
-                        <option value="ROOM">Single room</option>
-                        <option value="OTHER">Other</option>
-                      </select>
-                    </div>
-                    <div className="v3-field">
-                      <label htmlFor="v3-ownership">Ownership status</label>
-                      <select
-                        id="v3-ownership"
-                        value={inputs.ownershipStatus || "OWNED"}
-                        onChange={(e) => upd("ownershipStatus", e.target.value)}
-                      >
-                        <option value="OWNED">Owner-occupied</option>
-                        <option value="RENTED">Rented</option>
-                        <option value="FAMILY">Family-owned</option>
-                      </select>
-                    </div>
-                    {inputs.ownershipStatus === "RENTED" && (
-                      <div className="v3-field">
-                        <label htmlFor="v3-rent">Monthly rent paid (KSh)</label>
-                        <input
-                          id="v3-rent"
-                          type="number"
-                          min={0}
-                          value={inputs.monthlyRent === "" ? "" : (inputs.monthlyRent ?? "")}
-                          onChange={(e) => {
-                            const raw = e.target.value;
-                            upd("monthlyRent", raw === "" ? "" : Math.max(0, Number(raw) || 0));
-                          }}
-                          onBlur={() => {
-                            if (inputs.monthlyRent === "") upd("monthlyRent", 0);
-                          }}
-                        />
+              <div className="v3-form-sheet" style={{ display: "grid", gap: 16 }}>
+                <div className="v3-collapsible-section">
+                  <button
+                    type="button"
+                    className="v3-collapsible-trigger"
+                    aria-expanded={livingSectionsOpen.dwelling}
+                    onClick={() =>
+                      setLivingSectionsOpen((prev) => ({ ...prev, dwelling: !prev.dwelling }))
+                    }
+                  >
+                    <h3>Dwelling &amp; tenure</h3>
+                    <span className="v3-disclosure-toggle">
+                      {livingSectionsOpen.dwelling ? "Collapse −" : "Expand +"}
+                    </span>
+                  </button>
+                  {livingSectionsOpen.dwelling && (
+                    <div className="v3-collapsible-body">
+                      <div className="v3-form-grid">
+                        <div className="v3-field">
+                          <label htmlFor="v3-dwelling">Dwelling type</label>
+                          <select
+                            id="v3-dwelling"
+                            value={inputs.dwellingType || "BUNGALOW"}
+                            onChange={(e) => upd("dwellingType", e.target.value)}
+                          >
+                            <option value="BUNGALOW">Bungalow</option>
+                            <option value="APARTMENT">Flat / Apartment</option>
+                            <option value="TRADITIONAL">Traditional</option>
+                            <option value="SHANTY">Informal / Shanty</option>
+                            <option value="ROOM">Single room</option>
+                            <option value="OTHER">Other</option>
+                          </select>
+                        </div>
+                        <div className="v3-field">
+                          <label htmlFor="v3-ownership">Ownership status</label>
+                          <select
+                            id="v3-ownership"
+                            value={inputs.ownershipStatus || "OWNED"}
+                            onChange={(e) => upd("ownershipStatus", e.target.value)}
+                          >
+                            <option value="OWNED">Owner-occupied</option>
+                            <option value="RENTED">Rented</option>
+                            <option value="FAMILY">Family-owned</option>
+                          </select>
+                        </div>
+                        {inputs.ownershipStatus === "RENTED" && (
+                          <div className="v3-field">
+                            <label htmlFor="v3-rent">Monthly rent paid (KSh)</label>
+                            <input
+                              id="v3-rent"
+                              type="number"
+                              min={0}
+                              value={inputs.monthlyRent === "" ? "" : (inputs.monthlyRent ?? "")}
+                              onChange={(e) => {
+                                const raw = e.target.value;
+                                upd("monthlyRent", raw === "" ? "" : Math.max(0, Number(raw) || 0));
+                              }}
+                              onBlur={() => {
+                                if (inputs.monthlyRent === "") upd("monthlyRent", 0);
+                              }}
+                            />
+                          </div>
+                        )}
+                        <div className="v3-field">
+                          <label htmlFor="v3-wall">Wall construction</label>
+                          <select
+                            id="v3-wall"
+                            value={inputs.wallMaterial || "STONE"}
+                            onChange={(e) => upd("wallMaterial", e.target.value)}
+                          >
+                            <option value="STONE">Stone</option>
+                            <option value="BRICK">Brick</option>
+                            <option value="WOOD">Wood</option>
+                            <option value="IRON_SHEETS">Iron sheets</option>
+                            <option value="MUD">Mud</option>
+                            <option value="OTHER">Other</option>
+                          </select>
+                        </div>
                       </div>
-                    )}
-                    <div className="v3-field">
-                      <label htmlFor="v3-wall">Wall construction</label>
-                      <select
-                        id="v3-wall"
-                        value={inputs.wallMaterial || "STONE"}
-                        onChange={(e) => upd("wallMaterial", e.target.value)}
-                      >
-                        <option value="STONE">Stone</option>
-                        <option value="BRICK">Brick</option>
-                        <option value="WOOD">Wood</option>
-                        <option value="IRON_SHEETS">Iron sheets</option>
-                        <option value="MUD">Mud</option>
-                        <option value="OTHER">Other</option>
-                      </select>
                     </div>
-                    <div className="v3-field">
-                      <label htmlFor="v3-water">Water source</label>
-                      <select
-                        id="v3-water"
-                        value={inputs.waterSource || "PUBLIC_TAP"}
-                        onChange={(e) => upd("waterSource", e.target.value)}
-                      >
-                        <option value="PUBLIC_TAP">Public tap</option>
-                        <option value="PIPED_DWELLING">Piped into dwelling</option>
-                        <option value="PIPED_YARD">Piped into yard</option>
-                        <option value="BOREHOLE">Borehole</option>
-                        <option value="WELL">Protected well</option>
-                        <option value="RIVER">River / stream</option>
-                      </select>
-                    </div>
-                    <div className="v3-field">
-                      <label htmlFor="v3-lighting">Lighting energy</label>
-                      <select
-                        id="v3-lighting"
-                        value={inputs.lightingEnergy || "ELECTRICITY"}
-                        onChange={(e) => upd("lightingEnergy", e.target.value)}
-                      >
-                        <option value="ELECTRICITY">Electricity</option>
-                        <option value="SOLAR">Solar</option>
-                        <option value="KEROSENE">Kerosene</option>
-                        <option value="OTHER">Other</option>
-                      </select>
-                    </div>
-                    <div className="v3-field">
-                      <label htmlFor="v3-cooking">Cooking fuel</label>
-                      <select
-                        id="v3-cooking"
-                        value={inputs.cookingEnergy || "CHARCOAL"}
-                        onChange={(e) => upd("cookingEnergy", e.target.value)}
-                      >
-                        <option value="CHARCOAL">Charcoal</option>
-                        <option value="LPG">LPG / gas</option>
-                        <option value="ELECTRICITY">Electricity</option>
-                        <option value="FIREWOOD">Firewood</option>
-                        <option value="KEROSENE">Kerosene</option>
-                      </select>
-                    </div>
-                  </div>
+                  )}
                 </div>
 
-                
+                <div className="v3-collapsible-section">
+                  <button
+                    type="button"
+                    className="v3-collapsible-trigger"
+                    aria-expanded={livingSectionsOpen.utilities}
+                    onClick={() =>
+                      setLivingSectionsOpen((prev) => ({ ...prev, utilities: !prev.utilities }))
+                    }
+                  >
+                    <h3>Household utilities &amp; energy</h3>
+                    <span className="v3-disclosure-toggle">
+                      {livingSectionsOpen.utilities ? "Collapse −" : "Expand +"}
+                    </span>
+                  </button>
+                  {livingSectionsOpen.utilities && (
+                    <div className="v3-collapsible-body">
+                      <div className="v3-form-grid">
+                        <div className="v3-field">
+                          <label htmlFor="v3-water">Water source</label>
+                          <select
+                            id="v3-water"
+                            value={inputs.waterSource || "PUBLIC_TAP"}
+                            onChange={(e) => upd("waterSource", e.target.value)}
+                          >
+                            <option value="PUBLIC_TAP">Public tap</option>
+                            <option value="PIPED_DWELLING">Piped into dwelling</option>
+                            <option value="PIPED_YARD">Piped into yard</option>
+                            <option value="BOREHOLE">Borehole</option>
+                            <option value="WELL">Protected well</option>
+                            <option value="RIVER">River / stream</option>
+                          </select>
+                        </div>
+                        <div className="v3-field">
+                          <label htmlFor="v3-lighting">Lighting energy</label>
+                          <select
+                            id="v3-lighting"
+                            value={inputs.lightingEnergy || "ELECTRICITY"}
+                            onChange={(e) => upd("lightingEnergy", e.target.value)}
+                          >
+                            <option value="ELECTRICITY">Electricity</option>
+                            <option value="SOLAR">Solar</option>
+                            <option value="KEROSENE">Kerosene</option>
+                            <option value="OTHER">Other</option>
+                          </select>
+                        </div>
+                        <div className="v3-field">
+                          <label htmlFor="v3-cooking">Cooking fuel</label>
+                          <select
+                            id="v3-cooking"
+                            value={inputs.cookingEnergy || "CHARCOAL"}
+                            onChange={(e) => upd("cookingEnergy", e.target.value)}
+                          >
+                            <option value="CHARCOAL">Charcoal</option>
+                            <option value="LPG">LPG / gas</option>
+                            <option value="ELECTRICITY">Electricity</option>
+                            <option value="FIREWOOD">Firewood</option>
+                            <option value="KEROSENE">Kerosene</option>
+                          </select>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
               </div>
 
-              <aside className="v3-side-note">
+              <aside className="v3-side-note v3-surface-blue" style={{ padding: 20 }}>
                 <div className="v3-note-label">PMTI vs Declared-Income treatment</div>
                 <h4>A stone house or smartphone is not liquid earnings.</h4>
                 <p>
@@ -1324,7 +1647,8 @@ export default function PresentationV3({
                 </ul>
                 <button
                   type="button"
-                  className="v3-text-link v3-assets-open-link"
+                  className="v3-btn v3-assets-open-link"
+                  style={{ marginTop: 10 }}
                   onClick={() => setShowAssetsEditor(true)}
                 >
                   Edit assets, land & livestock →
@@ -1393,55 +1717,29 @@ export default function PresentationV3({
                 {earnedEntries.map(({ src, originalIndex }, idx) => {
                 const rule = INCOME_SOURCE_RULES[src.sourceType] || INCOME_SOURCE_RULES.OTHER_EARNED;
                 const uiRules = getIncomeSourceUiRules(src);
-                const matchedLine = (liveIncomeSnapshot.lines || []).find(
-                  (line) => line.sourceId === src.id
-                );
+                const preview = calculateIncomeSourcePreview(src, effectiveSources, assessmentPeriod, {
+                  snapshot: liveIncomeSnapshot
+                });
                 const period = getIncomeObservationPeriod(src);
-                const months = matchedLine?.observationMonths || period.months;
-                const gross = Number(src.amountReceivedKsh) || 0;
-                const showInventory = uiRules.showOperatingExpenses && hasInventoryLedger(src);
-                const opening = Number(src.openingStockKsh) || 0;
-                const purchases = getStockPurchases(src);
-                const closing = Number(src.closingStockKsh) || 0;
-                const hasMissingStockBalance =
-                  showInventory &&
-                  (src.openingStockKsh === "" ||
-                    src.openingStockKsh === null ||
-                    src.openingStockKsh === undefined ||
-                    src.closingStockKsh === "" ||
-                    src.closingStockKsh === null ||
-                    src.closingStockKsh === undefined);
-                const hasInvalidClosingStock =
-                  showInventory &&
-                  !hasMissingStockBalance &&
-                  opening + purchases - closing < 0;
-                const inventoryNeedsReview =
-                  showInventory &&
-                  (hasMissingStockBalance ||
-                    hasInvalidClosingStock ||
-                    (Boolean(matchedLine) && matchedLine.costOfGoodsSoldKsh === null));
-                const cogs = showInventory
-                  ? inventoryNeedsReview
-                    ? null
-                    : matchedLine?.costOfGoodsSoldKsh ?? Math.max(0, opening + purchases - closing)
-                  : 0;
+                const months = preview.observationMonths || period.months;
+                const gross = preview.totalReceivedKsh;
+                const showInventory = uiRules.showOperatingExpenses && (preview.hasInventory || hasInventoryLedger(src));
+                const opening = preview.openingStockKsh ?? (Number(src.openingStockKsh) || 0);
+                const purchases = preview.stockPurchasesKsh ?? getStockPurchases(src);
+                const closing = preview.closingStockKsh ?? (Number(src.closingStockKsh) || 0);
+                const hasInvalidClosingStock = preview.hasInvalidClosingStock;
+                const inventoryNeedsReview = showInventory && preview.inventoryNeedsReview;
+                const cogs = preview.costOfGoodsSoldKsh;
                 const nonStockExpenses = Array.isArray(src.expenses)
                   ? src.expenses
                       .map((expense, expenseIndex) => ({ expense, expenseIndex }))
                       .filter(({ expense }) => expense.category !== "STOCK_PURCHASES")
                   : [];
-                const otherOperatingCosts =
-                  matchedLine?.otherOperatingCostsKsh ??
-                  nonStockExpenses.reduce((sum, item) => sum + (Number(item.expense.amountKsh) || 0), 0);
-                const totalCosts = inventoryNeedsReview
-                  ? null
-                  : matchedLine?.totalReportedCostsKsh ??
-                    (uiRules.showOperatingExpenses
-                      ? Number(cogs || 0) + otherOperatingCosts
-                      : 0);
-                const net = inventoryNeedsReview
-                  ? null
-                  : matchedLine?.reportedNetKsh ?? gross - totalCosts;
+                const otherOperatingCosts = preview.otherOperatingCostsKsh;
+                const totalCosts = preview.totalReportedCostsKsh;
+                const net = preview.reportedNetKsh;
+                const averageMonthlyNetKsh = preview.averageMonthlyNetKsh;
+                const previewAwaiting = !preview.isPreviewResolved;
                 const sourceLabel = src.label || rule.label;
                 const grossFieldLabel =
                   src.sourceType === "EMPLOYMENT_WAGES"
@@ -1499,6 +1797,22 @@ export default function PresentationV3({
                               </option>
                             ))}
                           </select>
+                        </label>
+                        <label className="v3-income-field" htmlFor={`income-evidence-route-${idx}`}>
+                          <span>Recordkeeping / evidence basis</span>
+                          <select
+                            id={`income-evidence-route-${idx}`}
+                            value={src.evidenceRoute || ""}
+                            onChange={(e) => updListItem("incomeSources", originalIndex, "evidenceRoute", e.target.value || null)}
+                          >
+                            <option value="">{EVIDENCE_ROUTE_PLACEHOLDER}</option>
+                            {EVIDENCE_ROUTE_OPTIONS.map((opt) => (
+                              <option key={opt.value} value={opt.value}>{opt.label}</option>
+                            ))}
+                          </select>
+                          <small style={{ color: "var(--sha-muted)", fontSize: 12, lineHeight: 1.35, marginTop: 4 }}>
+                            {EVIDENCE_ROUTE_HELPER_TEXT}
+                          </small>
                         </label>
                         <label className="v3-income-field" htmlFor={`income-period-start-${idx}`}>
                           <span>Reporting period start date</span>
@@ -1756,12 +2070,12 @@ export default function PresentationV3({
                       <div className="v3-income-report-lines">
                         <div>
                           <span>Gross receipts reported</span>
-                          <strong>{formatKsh(gross)}</strong>
+                          <strong>{gross !== null ? formatKsh(gross) : "Awaiting valid amount"}</strong>
                         </div>
                         {showInventory && (
                           <div className={inventoryNeedsReview ? "v3-income-report-pending" : ""}>
                             <span>Cost of goods sold</span>
-                            <strong>{inventoryNeedsReview ? "Pending stock review" : formatKsh(cogs)}</strong>
+                            <strong>{inventoryNeedsReview || cogs === null ? "Pending stock review" : formatKsh(cogs)}</strong>
                             <small>
                               {hasInvalidClosingStock
                                 ? "Closing stock cannot exceed opening stock plus purchases."
@@ -1774,7 +2088,7 @@ export default function PresentationV3({
                         {uiRules.showOperatingExpenses ? (
                           <div>
                             <span>Other operating expenses</span>
-                            <strong>{formatKsh(otherOperatingCosts)}</strong>
+                            <strong>{otherOperatingCosts !== null ? formatKsh(otherOperatingCosts) : "Awaiting valid costs"}</strong>
                           </div>
                         ) : (
                           <div>
@@ -1782,26 +2096,38 @@ export default function PresentationV3({
                             <strong>Not deducted for this income type</strong>
                           </div>
                         )}
-                        <div className={inventoryNeedsReview ? "v3-income-report-pending" : ""}>
+                        <div className={previewAwaiting ? "v3-income-report-pending" : ""}>
                           <span>Total business costs</span>
-                          <strong>{inventoryNeedsReview ? "Pending stock review" : formatKsh(totalCosts)}</strong>
+                          <strong>{inventoryNeedsReview ? "Pending stock review" : totalCosts !== null ? formatKsh(totalCosts) : "Awaiting valid costs"}</strong>
                         </div>
-                        <div className={`v3-income-report-net ${inventoryNeedsReview ? "v3-income-report-pending" : ""}`}>
+                        <div className={`v3-income-report-net ${previewAwaiting ? "v3-income-report-pending" : preview.hasNegativeNet ? "v3-income-report-negative" : ""}`}>
                           <span>Net earned income for the period</span>
-                          <strong>{inventoryNeedsReview ? "Pending stock review" : formatKsh(net)}</strong>
+                          <strong>{inventoryNeedsReview ? "Pending stock review" : net !== null ? formatKsh(net) : "Awaiting valid inputs"}</strong>
                           <small>
                             {inventoryNeedsReview
                               ? "The report cannot confirm net income until the stock figures are completed."
-                              : "Gross receipts minus total business costs"}
+                              : previewAwaiting
+                                ? preview.previewMessage
+                                : preview.hasNegativeNet
+                                  ? (!preview.isDeclaredDuplicate && preview.previewMessage
+                                      ? preview.previewMessage
+                                      : "Operating costs exceed reported receipts; manual review required.")
+                                  : preview.isDeclaredDuplicate
+                                    ? preview.previewMessage
+                                    : "Gross receipts minus total business costs"}
                           </small>
                         </div>
-                        <div className={`v3-income-report-monthly ${inventoryNeedsReview ? "v3-income-report-pending" : ""}`}>
+                        <div className={`v3-income-report-monthly ${previewAwaiting ? "v3-income-report-pending" : preview.hasNegativeNet ? "v3-income-report-negative" : ""}`}>
                           <span>Average net earned income per month</span>
-                          <strong>{inventoryNeedsReview ? "Pending stock review" : formatKsh(net / months)}</strong>
+                          <strong>{inventoryNeedsReview ? "Pending stock review" : averageMonthlyNetKsh !== null ? formatKsh(averageMonthlyNetKsh) : "Awaiting valid inputs"}</strong>
                           <small>
                             {inventoryNeedsReview
                               ? "Complete the stock details to calculate the monthly average."
-                              : `${formatKsh(net)} divided by ${months} months`}
+                              : previewAwaiting
+                                ? preview.previewMessage
+                                : preview.hasNegativeNet
+                                  ? `${formatKsh(net)} divided by ${months} months (${!preview.isDeclaredDuplicate && preview.previewMessage ? preview.previewMessage : "Operating costs exceed reported receipts; manual review required."})`
+                                  : `${formatKsh(net)} divided by ${months} months`}
                           </small>
                         </div>
                       </div>
@@ -1922,6 +2248,94 @@ export default function PresentationV3({
               </div>
             )}
 
+            {/* Interactive Accounting Waterfall & Workbook Table */}
+            <div className="v3-waterfall-panel" aria-label="Accounting reconciliation waterfall">
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 12, flexWrap: "wrap" }}>
+                <div className="v3-folio-eyebrow">Accounting waterfall · Turnover to net earnings</div>
+                <span className="v3-folio-badge v3-folio-badge--green">
+                  Click any stage to inspect the formula
+                </span>
+              </div>
+              <div className="v3-waterfall-steps">
+                {[
+                  {
+                    id: "gross",
+                    label: "1. Gross receipts",
+                    value: liveGrossAnnual !== null ? formatKsh(liveGrossAnnual) : "Profile-only"
+                  },
+                  {
+                    id: "cogs",
+                    label: "2. Cost of goods sold",
+                    value: hasInventoryReview
+                      ? "Pending stock"
+                      : formatKsh(earnedLinesLive.reduce((s, l) => s + (l.costOfGoodsSoldKsh || 0), 0))
+                  },
+                  {
+                    id: "ops",
+                    label: "3. Operating costs",
+                    value: formatKsh(earnedLinesLive.reduce((s, l) => s + (l.otherOperatingCostsKsh || 0), 0))
+                  },
+                  {
+                    id: "net",
+                    label: "4. Annual net income",
+                    value: hasInventoryReview ? "Pending stock" : formatKsh(liveNetAnnual)
+                  },
+                  {
+                    id: "monthly",
+                    label: "5. Monthly average",
+                    value: hasInventoryReview ? "Pending stock" : formatKsh((liveNetAnnual || 0) / 12)
+                  }
+                ].map((stage) => (
+                  <button
+                    key={stage.id}
+                    type="button"
+                    className={`v3-waterfall-step${activeWaterfallStage === stage.id ? " is-active" : ""}`}
+                    onClick={() => setActiveWaterfallStage(stage.id)}
+                    aria-pressed={activeWaterfallStage === stage.id}
+                  >
+                    <small>{stage.label}</small>
+                    <strong>{stage.value}</strong>
+                  </button>
+                ))}
+              </div>
+              <div className="v3-waterfall-explain">
+                {activeWaterfallStage === "gross" && "Gross sales and wages across active sources over the common 12-month period before any deductions."}
+                {activeWaterfallStage === "cogs" && "Computed strictly as Opening Stock + Stock Purchases − Closing Stock. Missing or impossible stock values pause final classification."}
+                {activeWaterfallStage === "ops" && "Allowable itemised direct business costs (e.g., transport, stall fees, fuel, repairs) declared separately from stock purchases."}
+                {activeWaterfallStage === "net" && "Gross receipts minus allowable business costs, keeping full-year precision before statutory calculation."}
+                {activeWaterfallStage === "monthly" && "Illustrative monthly equivalent derived from the annual net earned income total."}
+              </div>
+
+              {earnedLinesLive.length > 0 && (
+                <table className="v3-income-workbook-table" aria-label="Household earned income workbook summary">
+                  <thead>
+                    <tr>
+                      <th>Source</th>
+                      <th>Period</th>
+                      <th className="num">Gross</th>
+                      <th className="num">COGS / Costs</th>
+                      <th className="num">Net Earnings</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {earnedLinesLive.map((line) => (
+                      <tr key={line.sourceId}>
+                        <td>{line.label}</td>
+                        <td>{line.observationMonths || 12} mo</td>
+                        <td className="num">{formatKsh(line.totalReceivedKsh || 0)}</td>
+                        <td className="num">
+                          {line.requiresInventoryReview ? "Pending stock" : formatKsh(line.totalReportedCostsKsh || 0)}
+                        </td>
+                        <td className="num">
+                          {line.requiresInventoryReview ? "Pending review" : formatKsh(line.reportedNetKsh || 0)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+
             <div className="v3-ledger-summary">
               <div>
                 <span>Total gross receipts (annualised)</span>
@@ -1953,12 +2367,48 @@ export default function PresentationV3({
            ════════════════════════════════════════════════════════════════ */}
         {screen === "other" && (
           <div className="v3-slide-body">
-            <div className="v3-slide-header">
+            <div className="v3-folio-header">
               <div>
-                <div className="v3-slide-eyebrow">07 / Other money and context</div>
-                <h1 className="v3-slide-title">Not every movement of money is income.</h1>
+                <div className="v3-folio-eyebrow">07 / Other money and context</div>
+                <h1 className="v3-folio-title v3-slide-title">Not every movement of money is income.</h1>
               </div>
-              <span className="v3-case-chip">Strictly separated from earned income</span>
+              <div className="v3-folio-meta">
+                <span className="v3-folio-badge v3-folio-badge--gold">Strictly separated from earned income</span>
+              </div>
+            </div>
+
+            <div className="v3-cashflow-diagram-grid">
+              <CashFlowBranchDiagram
+                selectedCategory={activeFlowCategory}
+                onSelectCategory={setActiveFlowCategory}
+              />
+              <aside className="v3-cashflow-inspector" aria-live="polite">
+                <span className="v3-folio-eyebrow">Classification treatment</span>
+                {activeFlowCategory === "earned" && (
+                  <>
+                    <h3>Earned trade &amp; services</h3>
+                    <p>Enters the Slide 06 ledger where receipts minus verified COGS and business operating expenses establish net earned income.</p>
+                  </>
+                )}
+                {activeFlowCategory === "chama" && (
+                  <>
+                    <h3>Custodial / Chama funds</h3>
+                    <p>Money held on behalf of other members is excluded only when verified. Unconfirmed custodial claims remain flagged for human review.</p>
+                  </>
+                )}
+                {activeFlowCategory === "credit" && (
+                  <>
+                    <h3>Loans &amp; SACCO credit</h3>
+                    <p>Borrowed money and member debt repayments represent liquidity financing, never new household earned income.</p>
+                  </>
+                )}
+                {activeFlowCategory === "transfers" && (
+                  <>
+                    <h3>Remittances &amp; social transfers</h3>
+                    <p>Internal household transfers, diaspora remittances, and cash assistance remain visibly documented without inflating business turnover.</p>
+                  </>
+                )}
+              </aside>
             </div>
 
             <div className="v3-other-form">
@@ -2287,6 +2737,56 @@ export default function PresentationV3({
               </span>
             </div>
 
+            {/* 4-stage provenance sequence */}
+            <div className="v3-provenance-pipeline" role="tablist" aria-label="Declaration provenance stages">
+              {[
+                {
+                  id: "DECLARED",
+                  title: "Member Declared",
+                  sub: "Profile, receipts, and overlap claims",
+                  desc: "All household inputs originate from declared answers in the prototype session and remain visible without silent alterations."
+                },
+                {
+                  id: "RECORDED",
+                  title: "Ledger Recorded",
+                  sub: "Frozen 12-month window & balances",
+                  desc: "Captured against the frozen common assessment period (" + assessmentPeriod.startDate + " to " + assessmentPeriod.endDate + ")."
+                },
+                {
+                  id: "CALCULATED",
+                  title: "Engine Calculated",
+                  sub: "Fail-closed duplicate & stock checks",
+                  desc: "Unverified duplicate-overlap claims and incomplete stock balances halt automated classification rather than subtracting unverified claims."
+                },
+                {
+                  id: "REVIEWED",
+                  title: "Human Review",
+                  sub: "No live external API or officer backend",
+                  desc: "Local SHA-256 declaration fingerprint detects any subsequent input edit; it is not a digital signature, and official approval requires an authenticated server-side SHA reviewer workflow."
+                }
+              ].map((st) => (
+                <button
+                  key={st.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={activeProvenanceStep === st.id}
+                  className={`v3-provenance-stage-btn${activeProvenanceStep === st.id ? " is-active" : ""}`}
+                  onClick={() => setActiveProvenanceStep(st.id)}
+                >
+                  <span>{st.id}</span>
+                  <strong>{st.title}</strong>
+                  <small>{st.sub}</small>
+                </button>
+              ))}
+            </div>
+
+            <div className="v3-waterfall-explain">
+              {activeProvenanceStep === "DECLARED" && "Stage 1 · Member Declared: Household figures and overlap or custodial claims are stored transparently as claims, never treated as pre-approved verification."}
+              {activeProvenanceStep === "RECORDED" && `Stage 2 · Ledger Recorded: Frozen window ${assessmentPeriod.startDate} to ${assessmentPeriod.endDate} prevents retrospective window shifting.`}
+              {activeProvenanceStep === "CALCULATED" && "Stage 3 · Engine Calculated: Arithmetic reconciliation and fail-closed guards block classification whenever stock or flow review is pending."}
+              {activeProvenanceStep === "REVIEWED" && "Stage 4 · Human Review Boundary: Local browser-only SHA-256 declaration fingerprint (DEMO-<64-hex>) detects changes client-side; it is not a digital signature or tamper-proof/server-authenticated record, and no live KRA/SHA/M-Pesa API is attached."}
+            </div>
+
             <div className="v3-verification-grid">
               <div className="v3-verification-card">
                 <div className="v3-slide-eyebrow">External verification boundary</div>
@@ -2327,6 +2827,21 @@ export default function PresentationV3({
                 <p className="v3-verification-disclaimer">
                   <strong>Important:</strong> {DECLARATION_VERIFICATION_DISCLAIMER} Stored in browser memory for this session only (resets on page refresh). Production integrity requires server-side authenticated records with HMAC or digital signature controls.
                 </p>
+                <div style={{ marginTop: 10 }}>
+                  <button
+                    type="button"
+                    className="v3-text-link"
+                    aria-expanded={showFingerprintDetails}
+                    onClick={() => setShowFingerprintDetails((v) => !v)}
+                  >
+                    {showFingerprintDetails ? "Hide fingerprinted fields −" : "Inspect what this fingerprint checks +"}
+                  </button>
+                  {showFingerprintDetails && (
+                    <div className="v3-surface-blue" style={{ marginTop: 10, padding: "10px 14px", fontSize: 13 }}>
+                      Canonical SHA-256 declaration fingerprint covers: household profile fields, monthly net input, common frozen assessment period, all source receipts/stock/expenses, overlap/reimbursement claims, active flags, admin policy parameters, and calculation review status. Client-side change detection only — this is not a digital signature or a tamper-proof or server-authenticated audit record.
+                    </div>
+                  )}
+                </div>
                 <div style={{ marginTop: 12 }}>
                   <button
                     type="button"
@@ -2336,7 +2851,10 @@ export default function PresentationV3({
                         createDeclarationVerificationRecord({
                           inputs,
                           commonAssessmentPeriod: assessmentPeriod,
-                          adminParams
+                          adminParams,
+                          calculationResult: liveIncomeSnapshot,
+                          modelVersion: verificationModelVersion,
+                          calculationVersion: verificationCalculationVersion
                         })
                       )
                     }
@@ -2365,22 +2883,32 @@ export default function PresentationV3({
            ════════════════════════════════════════════════════════════════ */}
         {screen === "review" && (
           <div className="v3-slide-body">
-            <div className="v3-slide-header">
+            <div className="v3-folio-header">
               <div>
-                <div className="v3-slide-eyebrow">09 / Declaration review &amp; confirmation</div>
-                <h1 className="v3-slide-title">Confirm the declaration before calculating.</h1>
+                <div className="v3-folio-eyebrow">09 / Declaration review &amp; confirmation</div>
+                <h1 className="v3-folio-title v3-slide-title">Confirm the declaration before calculating.</h1>
               </div>
-              <span
-                className={`v3-review-check ${
-                  isBlockedReview ? (isProvisionalPolicy ? "warn" : "error") : ""
-                }`}
-              >
-                {isBlockedReview
-                  ? isProvisionalPolicy
-                    ? "Provisional — policy rule pending"
-                    : "Review required — calculation blocked"
-                  : "Ready for confirmation"}
-              </span>
+              <div className="v3-folio-meta" style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+                <button
+                  type="button"
+                  className="v3-btn"
+                  aria-expanded={reviewSectionsExpanded}
+                  onClick={() => setReviewSectionsExpanded((v) => !v)}
+                >
+                  {reviewSectionsExpanded ? "Collapse details −" : "Expand all details +"}
+                </button>
+                <span
+                  className={`v3-review-check ${
+                    isBlockedReview ? (isProvisionalPolicy ? "warn" : "error") : ""
+                  }`}
+                >
+                  {isBlockedReview
+                    ? isProvisionalPolicy
+                      ? "Provisional — policy rule pending"
+                      : "Review required — calculation blocked"
+                    : "Ready for confirmation"}
+                </span>
+              </div>
             </div>
 
             <div className="v3-review-board">
@@ -2391,17 +2919,21 @@ export default function PresentationV3({
                     Edit profile ↗
                   </button>
                 </div>
-                <div className="v3-review-line">
-                  <span>Household head</span>
-                  <b>{headName} · {genderDisplay} · {inputs.headAge || "—"} yrs</b>
-                </div>
-                <div className="v3-review-line">
-                  <span>County &amp; size</span>
-                  <b>
-                    {countyDisplay} · {inputs.householdSize || "—"} members
-                    {inputs.dependantCount != null ? ` (${inputs.dependantCount} dep.)` : ""}
-                  </b>
-                </div>
+                {reviewSectionsExpanded && (
+                  <>
+                    <div className="v3-review-line">
+                      <span>Household head</span>
+                      <b>{headName} · {genderDisplay} · {inputs.headAge || "—"} yrs</b>
+                    </div>
+                    <div className="v3-review-line">
+                      <span>County &amp; size</span>
+                      <b>
+                        {countyDisplay} · {inputs.householdSize || "—"} members
+                        {inputs.dependantCount != null ? ` (${inputs.dependantCount} dep.)` : ""}
+                      </b>
+                    </div>
+                  </>
+                )}
               </div>
 
               <div className="v3-review-block">
@@ -2411,17 +2943,21 @@ export default function PresentationV3({
                     Edit living ↗
                   </button>
                 </div>
-                <div className="v3-review-line">
-                  <span>Dwelling &amp; tenure</span>
-                  <b>
-                    {formatEnumLabel(inputs.dwellingType, DWELLING_LABELS)} ·{" "}
-                    {formatEnumLabel(inputs.ownershipStatus, OWNERSHIP_LABELS).toLowerCase()}
-                  </b>
-                </div>
-                <div className="v3-review-line">
-                  <span>Services &amp; assets</span>
-                  <b>{formatAssetsSummary(inputs.assets)}</b>
-                </div>
+                {reviewSectionsExpanded && (
+                  <>
+                    <div className="v3-review-line">
+                      <span>Dwelling &amp; tenure</span>
+                      <b>
+                        {formatEnumLabel(inputs.dwellingType, DWELLING_LABELS)} ·{" "}
+                        {formatEnumLabel(inputs.ownershipStatus, OWNERSHIP_LABELS).toLowerCase()}
+                      </b>
+                    </div>
+                    <div className="v3-review-line">
+                      <span>Services &amp; assets</span>
+                      <b>{formatAssetsSummary(inputs.assets)}</b>
+                    </div>
+                  </>
+                )}
               </div>
 
               <div className="v3-review-block">
@@ -2431,20 +2967,24 @@ export default function PresentationV3({
                     Edit ledger ↗
                   </button>
                 </div>
-                <div className="v3-review-line">
-                  <span>Pathway</span>
-                  <b>
-                    {inputs.hasNoEarnedIncome
-                      ? "Explicit zero earned income"
-                      : earnedLinesLive.length > 0
-                        ? `${earnedLinesLive.length} structured source(s)`
-                        : "Profile-only baseline (no trade ledger)"}
-                  </b>
-                </div>
-                <div className="v3-review-line">
-                  <span>Annual net earned base</span>
-                  <b>{formatKsh(liveNetAnnual)} / year</b>
-                </div>
+                {reviewSectionsExpanded && (
+                  <>
+                    <div className="v3-review-line">
+                      <span>Pathway</span>
+                      <b>
+                        {inputs.hasNoEarnedIncome
+                          ? "Explicit zero earned income"
+                          : earnedLinesLive.length > 0
+                            ? `${earnedLinesLive.length} structured source(s)`
+                            : "Profile-only baseline (no trade ledger)"}
+                      </b>
+                    </div>
+                    <div className="v3-review-line">
+                      <span>Annual net earned base</span>
+                      <b>{formatKsh(liveNetAnnual)} / year</b>
+                    </div>
+                  </>
+                )}
               </div>
 
               <div className="v3-review-block">
@@ -2454,21 +2994,25 @@ export default function PresentationV3({
                     Edit context ↗
                   </button>
                 </div>
-                <div className="v3-review-line">
-                  <span>M-PESA / retained bal.</span>
-                  <b>
-                    {formatKsh(inputs.grossMpesaMonthly || 0)}/mo ·{" "}
-                    {formatKsh(inputs.avgRetainedBalance || 0)}
-                  </b>
-                </div>
-                <div className="v3-review-line">
-                  <span>Experimental deductions</span>
-                  <b>
-                    {adminParams.enableExperimentalPolicyAdjustments
-                      ? "ENABLED (unapproved research mode)"
-                      : "DISABLED (baseline)"}
-                  </b>
-                </div>
+                {reviewSectionsExpanded && (
+                  <>
+                    <div className="v3-review-line">
+                      <span>M-PESA / retained bal.</span>
+                      <b>
+                        {formatKsh(inputs.grossMpesaMonthly || 0)}/mo ·{" "}
+                        {formatKsh(inputs.avgRetainedBalance || 0)}
+                      </b>
+                    </div>
+                    <div className="v3-review-line">
+                      <span>Experimental deductions</span>
+                      <b>
+                        {adminParams.enableExperimentalPolicyAdjustments
+                          ? "ENABLED (unapproved research mode)"
+                          : "DISABLED (baseline)"}
+                      </b>
+                    </div>
+                  </>
+                )}
               </div>
             </div>
 
@@ -2502,19 +3046,25 @@ export default function PresentationV3({
                   {adminParams.enableExperimentalPolicyAdjustments ? "ENABLED" : "DISABLED (baseline)"}
                 </strong>
               </span>
-              <label className="v3-policy-toggle">
-                <input
-                  type="checkbox"
-                  checked={Boolean(adminParams.enableExperimentalPolicyAdjustments)}
-                  onChange={(e) =>
-                    setAdminParams((prev) => ({
-                      ...prev,
-                      enableExperimentalPolicyAdjustments: e.target.checked
-                    }))
-                  }
-                />
-                Test experimental deductions (unapproved policy assumption)
-              </label>
+              {!isMeetingMode ? (
+                <label className="v3-policy-toggle">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(adminParams.enableExperimentalPolicyAdjustments)}
+                    onChange={(e) =>
+                      setAdminParams((prev) => ({
+                        ...prev,
+                        enableExperimentalPolicyAdjustments: e.target.checked
+                      }))
+                    }
+                  />
+                  Test experimental deductions (unapproved policy assumption)
+                </label>
+              ) : (
+                <span className="v3-policy-locked-note">
+                  Locked to baseline in Meeting Mode (experimental deductions disabled)
+                </span>
+              )}
             </div>
 
             <div className="v3-slide-actions">
@@ -2554,6 +3104,27 @@ export default function PresentationV3({
 
             {!results?.next || !receipt ? (
               renderCalculationGate("Calculation trace")
+            ) : receipt.isAssessmentBlocked ? (
+              <div className="v3-gate-card v3-surface-red" role="status" style={{ padding: 26 }}>
+                <div className="v3-folio-badge v3-folio-badge--red">Classification exception · Blocked</div>
+                <div className="v3-slide-eyebrow" style={{ marginTop: 12, color: "var(--sha-red)" }}>
+                  {receipt.assessmentStatusTitle || "ASSESSMENT PENDING CLASSIFICATION REVIEW"}
+                </div>
+                <h2 className="v3-slide-subtitle" style={{ color: "var(--sha-ink)" }}>
+                  {receipt.assessmentPendingMessage || "No final contribution amount has been calculated because one or more income classifications require review."}
+                </h2>
+                <p className="v3-slide-copy" style={{ fontSize: 15 }}>
+                  Unverified duplicate-income overlaps, incomplete inventory records, or pending classification reviews halt automated calculation rather than deducting unverified claims or guessing a payable figure.
+                </p>
+                <div className="v3-slide-actions">
+                  <button type="button" className="v3-btn" onClick={() => navigate("income")}>
+                    Inspect income ledger (06)
+                  </button>
+                  <button type="button" className="v3-btn primary" onClick={() => navigate("receipt")}>
+                    View itemised pending statement →
+                  </button>
+                </div>
+              </div>
             ) : (
               <>
                 <div className="v3-calculation-result">
@@ -2656,19 +3227,23 @@ export default function PresentationV3({
                       <h3>Apply the contribution rate and minimum</h3>
                       <p>Calculate 2.75% of AGI, divide the annual amount by 12, then compare the monthly result with the KSh 300 minimum under Regulation 18(2).</p>
                       <div className="v3-calculation-formula">
-                        <div><span>AGI × 2.75% · Regulation 18(1)</span><strong>{formatKsh(receipt.reconciliation.adjustedGrossIncomeKsh)} × 0.0275 = {formatKsh(receipt.contribution.annualContributionAtRate)} per year</strong></div>
-                        <div><span>Annual contribution ÷ 12</span><strong>{formatKsh(receipt.contribution.annualContributionAtRate)} ÷ 12 = {formatKsh(receipt.contribution.monthlyEquivalentBeforeFloor)} per month</strong></div>
-                        <div><span>KSh 300 monthly minimum · Regulation 18(2)</span><strong>{receipt.contribution.minimumContributionFloorApplied ? "The calculated amount is below KSh 300, so the minimum applies." : "The calculated amount is above KSh 300, so the minimum does not change it."}</strong></div>
+                        <div><span>AGI × 2.75% · Regulation 18(1)</span><strong>{formatKshAmount(receipt.reconciliation.adjustedGrossIncomeKsh)} × 0.0275 = {formatKshAmount(receipt.contribution.annualContributionAtRate)} per year</strong></div>
+                        <div><span>Annual contribution ÷ 12</span><strong>{formatKshAmount(receipt.contribution.annualContributionAtRate)} ÷ 12 = {formatKshAmount(receipt.contribution.monthlyEquivalentBeforeFloor)} per month</strong></div>
+                        <div><span>KSh 300 monthly minimum · Regulation 18(2)</span><strong>{receipt.contribution.minimumContributionFloorApplied ? "The calculated amount is below KSh 300, so the minimum applies (KSh 3,600/yr equiv)." : "The calculated amount is at or above KSh 300, so the minimum does not change it."}</strong></div>
+                        <div><span>Authoritative annual contribution</span><strong>{formatKshAmount(receipt.contribution.authoritativeAnnualContribution ?? receipt.contribution.illustrativeAnnualEquivalent)} per year</strong></div>
                       </div>
                     </div>
                     <div className="v3-calculation-step-value v3-calculation-step-value--final">
-                      <span>{receipt.contribution.isMonthlyEquivalentRounded ? "Approx. monthly equivalent" : "Monthly contribution"}</span>
+                      <span>{receipt.contribution.isMonthlyEquivalentRounded ? "Approx. monthly equivalent" : "Monthly equivalent"}</span>
                       <strong>
                         {receipt.contribution.isMonthlyEquivalentRounded ? "~" : ""}
                         {formatKsh(receipt.contribution.finalMonthlyEquivalent)}
                       </strong>
                       {receipt.contribution.isMonthlyEquivalentRounded && (
-                        <small>Exact: KSh {Number(receipt.contribution.exactMonthlyEquivalent).toFixed(2)}/mo</small>
+                        <small>Exact: {formatKshAmount(receipt.contribution.exactMonthlyEquivalent)}/mo · do not multiply rounded monthly by 12</small>
+                      )}
+                      {receipt.financialAssistanceBoundary?.requiresAssistanceDisclaimer && (
+                        <small>{receipt.financialAssistanceBoundary.obligationLabel}</small>
                       )}
                     </div>
                   </section>
@@ -2692,22 +3267,25 @@ export default function PresentationV3({
         )}
 
         {/* ════════════════════════════════════════════════════════════════
-            SLIDE 11 · METHOD COMPARISON (DARK CONTRAST SLIDE)
+            SLIDE 11 · METHOD COMPARISON (LIGHT EDITORIAL TWO-COLUMN)
            ════════════════════════════════════════════════════════════════ */}
         {screen === "methods" && (
           <div className="v3-slide-body">
-            <div className="v3-slide-header">
+            <div className="v3-folio-header">
               <div>
-                <div className="v3-slide-eyebrow v3-eyebrow--gold">11 / Method comparison</div>
-                <h1 className="v3-slide-title">
+                <div className="v3-folio-eyebrow">11 / Method comparison</div>
+                <h1 className="v3-folio-title v3-slide-title">
                   Two instruments. Different questions. Different evidence.
                 </h1>
               </div>
+              <div className="v3-folio-meta">
+                <span className="v3-folio-badge v3-folio-badge--blue">Structural policy comparison</span>
+              </div>
             </div>
 
-            <div className="v3-method-compare">
-              <article className="v3-method-column v3-method-column--dark-muted">
-                <div className="v3-method-tag">Current statutory framework</div>
+            <div className="v3-methods-light-grid">
+              <article className="v3-method-panel-blue">
+                <span className="v3-folio-badge v3-folio-badge--blue">Current statutory framework</span>
                 <h3>Proxy Means Testing Instrument (Reg. 21)</h3>
                 <ul className="v3-method-list">
                   <li>
@@ -2722,14 +3300,14 @@ export default function PresentationV3({
                     publicly replicated in this prototype.
                   </li>
                 </ul>
-                <div className="v3-method-result">
+                <div className="v3-method-result" style={{ marginTop: 16 }}>
                   <b>Status here:</b> Structural comparison only. No official SHA PMTI score is
                   computed or invented for {headName}.
                 </div>
               </article>
 
-              <article className="v3-method-column v3-method-column--dark-green">
-                <div className="v3-method-tag">Proposed research alternative</div>
+              <article className="v3-method-panel-green">
+                <span className="v3-folio-badge v3-folio-badge--green">Proposed research alternative</span>
                 <h3>Declared-Income AGI Rules Engine</h3>
                 <ul className="v3-method-list">
                   <li>
@@ -2745,11 +3323,17 @@ export default function PresentationV3({
                     statement.
                   </li>
                 </ul>
-                <div className="v3-method-result">
-                  {receipt ? (
+                <div className="v3-method-result" style={{ marginTop: 16 }}>
+                  {receipt?.isAssessmentBlocked ? (
+                    <>
+                      <b>Snapshot for {headName}:</b>{" "}
+                      Pending classification review — final AGI and contribution remain blocked until resolved.
+                    </>
+                  ) : receipt ? (
                     <>
                       <b>Snapshot for {headName}:</b>{" "}
                       {formatKsh(receipt.reconciliation.adjustedGrossIncomeKsh)} AGI →{" "}
+                      {receipt.contribution.isMonthlyEquivalentRounded ? "~" : ""}
                       {formatKsh(receipt.contribution.finalMonthlyEquivalent)} / month (
                       {receipt.model.version}).
                     </>
@@ -2763,7 +3347,7 @@ export default function PresentationV3({
               </article>
             </div>
 
-            <div className="v3-method-caution-dark">
+            <div className="v3-method-policy-banner">
               <strong>Disclosure:</strong> This repository’s synthetic PMT-style comparator (accessible
               in Full Workspace) uses author-authored weights and is <strong>not</strong> SHA’s
               official production instrument. Operating-cost deductions require policy approval.
@@ -2772,14 +3356,14 @@ export default function PresentationV3({
             <div className="v3-slide-actions">
               <button
                 type="button"
-                className="v3-btn v3-btn--ghost-light"
+                className="v3-btn"
                 onClick={() => navigate("logic")}
               >
                 ← Calculation trace
               </button>
               <button
                 type="button"
-                className="v3-btn v3-btn--gold"
+                className="v3-btn primary"
                 onClick={() => navigate("receipt")}
               >
                 Open itemised statement →
@@ -2830,13 +3414,48 @@ export default function PresentationV3({
                   </div>
                 </div>
 
-                <div className="v3-receipt-inline-document" aria-label="Complete itemised contribution statement">
-                  <ContributionStatementDocument
-                    receipt={receipt}
-                    results={results}
-                    formatKsh={formatKsh}
-                    moneyNum={moneyNum}
-                  />
+                <div className="v3-receipt-exhibit-layout">
+                  <div className="v3-receipt-inline-document" aria-label="Complete itemised contribution statement">
+                    <ContributionStatementDocument
+                      receipt={receipt}
+                      results={results}
+                      formatKsh={formatKsh}
+                      moneyNum={moneyNum}
+                    />
+                  </div>
+
+                  <aside className="v3-receipt-sidebar" aria-label="Statement provenance and explanation">
+                    <div className="v3-folio-eyebrow">Provenance &amp; reading guide</div>
+                    <h3>How to read this document</h3>
+                    <dl className="v3-summary-dl">
+                      <div>
+                        <dt>Reference</dt>
+                        <dd>{receipt.reference}</dd>
+                      </div>
+                      <div>
+                        <dt>Frozen period</dt>
+                        <dd>{assessmentPeriod.startDate} to {assessmentPeriod.endDate}</dd>
+                      </div>
+                      <div>
+                        <dt>Verification status</dt>
+                        <dd>{verificationStatus.isMatch ? "Confirmed (local)" : "Pending"}</dd>
+                      </div>
+                      <div>
+                        <dt>Classification status</dt>
+                        <dd>{receipt.isAssessmentBlocked ? "Blocked pending review" : "Calculated"}</dd>
+                      </div>
+                    </dl>
+                    <p style={{ margin: 0, fontSize: 13.5, color: "var(--sha-ink-secondary)", lineHeight: 1.5 }}>
+                      Declared figures come directly from the household session; no figure is fetched from live SHA, KRA, or mobile-money registries.
+                    </p>
+                    <button
+                      type="button"
+                      className="v3-btn"
+                      onClick={() => navigate("correction")}
+                    >
+                      Inspect correction audit (A1) →
+                    </button>
+                  </aside>
                 </div>
 
                 <div className="v3-receipt-payment-disclosure">
@@ -2916,7 +3535,39 @@ export default function PresentationV3({
                 </p>
               </div>
             ) : (
-              <div className="v3-two-col-grid">
+              <>
+                <div className="v3-timeline-rail" aria-label="Correction audit lifecycle">
+                  <div className="v3-timeline-node">
+                    <span className="v3-folio-eyebrow">Step 01</span>
+                    <strong style={{ display: "block", marginTop: 4 }}>Original snapshot</strong>
+                    <small style={{ color: "var(--sha-ink-secondary)" }}>
+                      Frozen period {assessmentPeriod.startDate}–{assessmentPeriod.endDate} preserved intact.
+                    </small>
+                  </div>
+                  <div className="v3-timeline-node is-gold">
+                    <span className="v3-folio-eyebrow">Step 02</span>
+                    <strong style={{ display: "block", marginTop: 4 }}>Disputed input</strong>
+                    <small style={{ color: "var(--sha-ink-secondary)" }}>
+                      Member or reviewer identifies altered gross receipts or allowable costs.
+                    </small>
+                  </div>
+                  <div className="v3-timeline-node is-green">
+                    <span className="v3-folio-eyebrow">Step 03</span>
+                    <strong style={{ display: "block", marginTop: 4 }}>Isolated clone</strong>
+                    <small style={{ color: "var(--sha-ink-secondary)" }}>
+                      Recalculates in an independent deep clone against the same frozen window.
+                    </small>
+                  </div>
+                  <div className="v3-timeline-node">
+                    <span className="v3-folio-eyebrow">Step 04</span>
+                    <strong style={{ display: "block", marginTop: 4 }}>Awaiting review</strong>
+                    <small style={{ color: "var(--sha-ink-secondary)" }}>
+                      {correctionPreview.output ? `${correctionPreview.output.correctionReference} (local only)` : "Pending submission"}
+                    </small>
+                  </div>
+                </div>
+
+                <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
                 <div className="v3-form-sheet">
                   {receipt.incomeLines.length > 1 && (
                     <div className="v3-field" style={{ marginBottom: 12 }}>
@@ -2927,13 +3578,10 @@ export default function PresentationV3({
                         onChange={(e) => {
                           const nextId = e.target.value;
                           setSelectedCorrectionSourceId(nextId);
-                          const line = receipt.incomeLines.find(
-                            (l) => String(l.sourceId) === nextId
+                          const nextRaw = (Array.isArray(results?.d?.incomeSources) ? results.d.incomeSources : []).find(
+                            (s) => String(s?.id) === nextId
                           );
-                          if (line) {
-                            setCorrectedGrossInput(String(line.grossReceivedKsh));
-                            setCorrectedCostsInput(String(line.costsKsh));
-                          }
+                          setCorrectionDraft(nextRaw ? buildCorrectionDraft(nextRaw) : null);
                         }}
                       >
                         {receipt.incomeLines.map((l) => (
@@ -2951,53 +3599,42 @@ export default function PresentationV3({
                         (l) => String(l.sourceId) === String(selectedCorrectionSourceId)
                       ) || receipt.incomeLines[0];
                     return (
-                      <div className="v3-form-grid">
-                        <div className="v3-field">
-                          <label>Original gross receipts</label>
-                          <input value={formatKsh(origLine.grossReceivedKsh)} readOnly />
-                        </div>
-                        <div className="v3-field">
-                          <label htmlFor="corrected-gross">Corrected gross receipts</label>
-                          <input
-                            id="corrected-gross"
-                            type="number"
-                            min={0}
-                            value={correctedGrossInput}
-                            onChange={(e) => setCorrectedGrossInput(e.target.value)}
-                          />
-                        </div>
-                        <div className="v3-field">
-                          <label htmlFor="corrected-costs">Corrected total costs</label>
-                          <input
-                            id="corrected-costs"
-                            type="number"
-                            min={0}
-                            value={correctedCostsInput}
-                            onChange={(e) => setCorrectedCostsInput(e.target.value)}
-                          />
-                        </div>
-                        <div className="v3-field">
-                          <label htmlFor="correction-evidence">Evidence reference</label>
-                          <input
-                            id="correction-evidence"
-                            value={correctionEvidenceRef}
-                            onChange={(e) => setCorrectionEvidenceRef(e.target.value)}
-                          />
-                        </div>
-                        <div className="v3-field" style={{ gridColumn: "1 / -1" }}>
-                          <label htmlFor="correction-reason">Reason for correction</label>
-                          <input
-                            id="correction-reason"
-                            value={correctionReason}
-                            onChange={(e) => setCorrectionReason(e.target.value)}
-                          />
+                      <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                        <SourceCorrectionFields
+                          source={selectedCorrectionRawSource}
+                          draft={correctionDraft}
+                          onChangeDraft={setCorrectionDraft}
+                          idPrefix="corrected"
+                          includeGross={true}
+                          originalGrossLabel={formatKsh(origLine.grossReceivedKsh)}
+                        />
+                        <div className="v3-form-grid">
+                          <div className="v3-field">
+                            <label htmlFor="correction-evidence">Evidence reference (optional, member-supplied)</label>
+                            <input
+                              id="correction-evidence"
+                              value={correctionEvidenceRef}
+                              onChange={(e) => setCorrectionEvidenceRef(e.target.value)}
+                            />
+                            <small style={{ color: "var(--sha-muted)", fontSize: 12 }}>
+                              Supporting information only — does not prove independent verification.
+                            </small>
+                          </div>
+                          <div className="v3-field">
+                            <label htmlFor="correction-reason">Reason for correction</label>
+                            <input
+                              id="correction-reason"
+                              value={correctionReason}
+                              onChange={(e) => setCorrectionReason(e.target.value)}
+                            />
+                          </div>
                         </div>
                       </div>
                     );
                   })()}
 
                   {correctionPreview.error && (
-                    <div className="v3-alert-box" style={{ marginTop: 12 }}>
+                    <div role="alert" className="v3-alert-box" style={{ marginTop: 12 }}>
                       {correctionPreview.error}
                     </div>
                   )}
@@ -3054,7 +3691,9 @@ export default function PresentationV3({
 
                     <div className="v3-correction-pane new">
                       <h3>Revised clone (local preview)</h3>
-                      {correctionPreview.output ? (
+                      {correctionPreview.output ? (() => {
+                        const compDisplay = resolveCorrectionComparisonDisplay(correctionPreview.output);
+                        return (
                         <>
                           <div className="v3-review-line">
                             <span>Correction ref</span>
@@ -3079,32 +3718,46 @@ export default function PresentationV3({
                           <div className="v3-review-line">
                             <span>Annual (auth.)</span>
                             <b>
-                              {formatKsh(
-                                correctionPreview.output.comparison.revisedAuthoritativeAnnualContribution
-                              )}
+                              {compDisplay.revisedAnnual !== null
+                                ? formatKsh(compDisplay.revisedAnnual)
+                                : "Unavailable"}
                             </b>
                           </div>
                           <div className="v3-review-line">
                             <span>Monthly equiv.</span>
                             <b>
-                              {correctionPreview.output.comparison.revisedIsMonthlyEquivalentRounded ? "~" : ""}
-                              {formatKsh(correctionPreview.output.comparison.revisedMonthlyContribution)}
-                              {correctionPreview.output.comparison.monthlyDifference !== 0 && (
-                                <span style={{ marginLeft: 5 }}>
-                                  ({correctionPreview.output.comparison.monthlyDifference > 0 ? "+" : "−"}
-                                  {formatKsh(correctionPreview.output.comparison.monthlyDifference, { abs: true })})
-                                </span>
+                              {compDisplay.revisedMonthly !== null ? (
+                                <>
+                                  {compDisplay.revisedIsMonthlyRounded ? "~" : ""}
+                                  {formatKsh(compDisplay.revisedMonthly)}
+                                  {compDisplay.monthlyDifference !== null &&
+                                    compDisplay.monthlyDifference !== 0 && (
+                                    <span style={{ marginLeft: 5 }}>
+                                      ({compDisplay.monthlyDifference > 0 ? "+" : "−"}
+                                      {formatKsh(compDisplay.monthlyDifference, { abs: true })})
+                                    </span>
+                                  )}
+                                </>
+                              ) : (
+                                "Unavailable"
                               )}
                             </b>
                           </div>
+                          {correctionPreview.output.explanation && (
+                            <div className="v3-review-line">
+                              <span>Member reason</span>
+                              <b>{correctionPreview.output.explanation}</b>
+                            </div>
+                          )}
                           {correctionPreview.output.evidenceRef && (
                             <div className="v3-review-line">
-                              <span>Evidence ref</span>
-                              <b>{correctionPreview.output.evidenceRef}</b>
+                              <span>Evidence ref (member-supplied)</span>
+                              <b>{correctionPreview.output.evidenceRef} — not independently verified</b>
                             </div>
                           )}
                         </>
-                      ) : (
+                        );
+                      })() : (
                         <p style={{ fontSize: 13, color: "var(--sha-muted)" }}>
                           Enter corrected figures to recalculate via live engine.
                         </p>
@@ -3118,15 +3771,15 @@ export default function PresentationV3({
                     </div>
                   )}
                 </div>
-              </div>
-            )}
-
-            {results?.next && receipt && showCorrectedStatement && correctedStatementText && (
-              <div ref={correctedStatementRef} style={{ marginTop: 20 }}>
-                <div className="v3-receipt-ascii">
-                  <pre>{correctedStatementText}</pre>
                 </div>
-              </div>
+                {results?.next && receipt && showCorrectedStatement && correctedStatementText && (
+                  <div ref={correctedStatementRef} style={{ marginTop: 20 }}>
+                    <div className="v3-receipt-ascii">
+                      <pre>{correctedStatementText}</pre>
+                    </div>
+                  </div>
+                )}
+              </>
             )}
           </div>
         )}
@@ -3203,106 +3856,177 @@ export default function PresentationV3({
                     </div>
                   </section>
                 ) : (
-                  <form className="v3-citizen-complaint-form" onSubmit={handleComplaintSubmit}>
-                    <div className="v3-complaint-form-heading">
-                      <div>
-                        <span>COMPLAINT FORM · CITIZEN COPY</span>
-                        <h2>What do you believe is incorrect?</h2>
-                        <p>Complete the required fields. Use the statement in front of you when describing the entry.</p>
+                  <div className="v3-complaint-exhibit-grid">
+                    <form className="v3-citizen-complaint-form" onSubmit={handleComplaintSubmit}>
+                      <div className="v3-complaint-form-heading">
+                        <div>
+                          <span>COMPLAINT FORM · CITIZEN COPY</span>
+                          <h2>What do you believe is incorrect?</h2>
+                          <p>Follow Steps 1–3 below using the statement in front of you when describing the entry.</p>
+                        </div>
+                        <strong>FORM 02 · REVIEW</strong>
                       </div>
-                      <strong>FORM 02 · REVIEW</strong>
-                    </div>
 
-                    {complaintError && <div className="v3-alert-box" role="alert">{complaintError}</div>}
-
-                    <div className="v3-complaint-form-grid">
-                      <label className="v3-complaint-field" htmlFor="v3-complaint-category">
-                        <span>1. Select the type of problem</span>
-                        <select
-                          id="v3-complaint-category"
-                          value={complaintCategory}
-                          required
-                          onChange={(event) => setComplaintCategory(event.target.value)}
+                      <div className="v3-timeline-rail" style={{ gridTemplateColumns: "repeat(3, minmax(0, 1fr))", marginBottom: 16 }}>
+                        <button
+                          type="button"
+                          className={`v3-timeline-node${complaintStep === 1 ? " is-green" : ""}`}
+                          style={{ textAlign: "left" }}
+                          onClick={() => setComplaintStep(1)}
                         >
-                          <option value="">Choose the item you are complaining about</option>
-                          {COMPLAINT_ISSUE_OPTIONS.map((option) => (
-                            <option key={option.value} value={option.value}>{option.label}</option>
-                          ))}
-                        </select>
-                      </label>
+                          <span className="v3-folio-eyebrow">Step 1</span>
+                          <strong style={{ display: "block" }}>Problem category</strong>
+                        </button>
+                        <button
+                          type="button"
+                          className={`v3-timeline-node${complaintStep === 2 ? " is-green" : ""}`}
+                          style={{ textAlign: "left" }}
+                          onClick={() => setComplaintStep(2)}
+                        >
+                          <span className="v3-folio-eyebrow">Step 2</span>
+                          <strong style={{ display: "block" }}>Entry &amp; correction</strong>
+                        </button>
+                        <button
+                          type="button"
+                          className={`v3-timeline-node${complaintStep === 3 ? " is-green" : ""}`}
+                          style={{ textAlign: "left" }}
+                          onClick={() => setComplaintStep(3)}
+                        >
+                          <span className="v3-folio-eyebrow">Step 3</span>
+                          <strong style={{ display: "block" }}>Explanation &amp; evidence</strong>
+                        </button>
+                      </div>
 
-                      <label className="v3-complaint-field" htmlFor="v3-complaint-entry">
-                        <span>2. Which entry or line on the statement?</span>
-                        <input
-                          id="v3-complaint-entry"
-                          value={complaintEntry}
-                          required
-                          placeholder="e.g. Gross receipts for my market business"
-                          onChange={(event) => setComplaintEntry(event.target.value)}
-                        />
-                      </label>
+                      {complaintError && <div className="v3-alert-box" role="alert">{complaintError}</div>}
 
-                      <label className="v3-complaint-field" htmlFor="v3-complaint-current">
-                        <span>3. What does the statement currently show?</span>
-                        <input
-                          id="v3-complaint-current"
-                          value={complaintCurrentValue}
-                          required
-                          placeholder="Enter the figure or information printed"
-                          onChange={(event) => setComplaintCurrentValue(event.target.value)}
-                        />
-                      </label>
+                      <div className="v3-complaint-form-grid">
+                        <label className="v3-complaint-field" htmlFor="v3-complaint-category">
+                          <span>1. Select the type of problem</span>
+                          <select
+                            id="v3-complaint-category"
+                            value={complaintCategory}
+                            required
+                            onFocus={() => setComplaintStep(1)}
+                            onChange={(event) => {
+                              setComplaintCategory(event.target.value);
+                              if (event.target.value) setComplaintStep(2);
+                            }}
+                          >
+                            <option value="">Choose problem category</option>
+                            {COMPLAINT_ISSUE_OPTIONS.map((option) => (
+                              <option key={option.value} value={option.value}>{option.label}</option>
+                            ))}
+                          </select>
+                        </label>
 
-                      <label className="v3-complaint-field" htmlFor="v3-complaint-correct">
-                        <span>4. What should it say instead?</span>
-                        <textarea
-                          id="v3-complaint-correct"
-                          value={complaintCorrectValue}
-                          required
-                          rows={3}
-                          placeholder="Enter the correct figure or information"
-                          onChange={(event) => setComplaintCorrectValue(event.target.value)}
-                        />
-                      </label>
+                        <label className="v3-complaint-field" htmlFor="v3-complaint-entry">
+                          <span>2. Which entry or line on the statement?</span>
+                          <input
+                            id="v3-complaint-entry"
+                            value={complaintEntry}
+                            required
+                            placeholder="e.g. Gross receipts for my market business"
+                            onFocus={() => setComplaintStep(2)}
+                            onChange={(event) => setComplaintEntry(event.target.value)}
+                          />
+                        </label>
 
-                      <label className="v3-complaint-field v3-complaint-field-wide" htmlFor="v3-complaint-comment">
-                        <span>5. Explain why you believe this is wrong</span>
-                        <textarea
-                          id="v3-complaint-comment"
-                          value={complaintComment}
-                          required
-                          rows={4}
-                          placeholder="Describe what happened and why the statement should be reviewed"
-                          onChange={(event) => setComplaintComment(event.target.value)}
-                        />
-                      </label>
+                        <label className="v3-complaint-field" htmlFor="v3-complaint-current">
+                          <span>3. What does the statement currently show?</span>
+                          <input
+                            id="v3-complaint-current"
+                            value={complaintCurrentValue}
+                            required
+                            placeholder="Enter the figure or information printed"
+                            onFocus={() => setComplaintStep(2)}
+                            onChange={(event) => setComplaintCurrentValue(event.target.value)}
+                          />
+                        </label>
 
-                      <label className="v3-complaint-field v3-complaint-field-wide" htmlFor="v3-complaint-evidence">
-                        <span>6. Supporting evidence reference (optional)</span>
-                        <input
-                          id="v3-complaint-evidence"
-                          value={complaintEvidenceRef}
-                          placeholder="e.g. sales notebook page, receipt number or document title"
-                          onChange={(event) => setComplaintEvidenceRef(event.target.value)}
-                        />
-                        <small>This demonstration records a reference only; it does not upload or verify documents.</small>
-                      </label>
-                    </div>
+                        <label className="v3-complaint-field" htmlFor="v3-complaint-correct">
+                          <span>4. What should it say instead?</span>
+                          <textarea
+                            id="v3-complaint-correct"
+                            value={complaintCorrectValue}
+                            required
+                            rows={3}
+                            placeholder="Enter the correct figure or information"
+                            onFocus={() => setComplaintStep(2)}
+                            onChange={(event) => setComplaintCorrectValue(event.target.value)}
+                          />
+                        </label>
 
-                    <div className="v3-complaint-disclosure">
-                      <strong>Important: demonstration only</strong>
-                      <p>Submitting this form creates a sample complaint record in the current presentation session. It is not transmitted to SHA, is not an official complaint reference, and does not change the assessment or contribution.</p>
-                    </div>
+                        <label className="v3-complaint-field v3-complaint-field-wide" htmlFor="v3-complaint-comment">
+                          <span>5. Explain why you believe this is wrong</span>
+                          <textarea
+                            id="v3-complaint-comment"
+                            value={complaintComment}
+                            required
+                            rows={4}
+                            placeholder="Describe what happened and why the statement should be reviewed"
+                            onFocus={() => setComplaintStep(3)}
+                            onChange={(event) => setComplaintComment(event.target.value)}
+                          />
+                        </label>
 
-                    <div className="v3-slide-actions">
-                      <button type="button" className="v3-btn" onClick={() => navigate("receipt")}>
-                        Cancel and return to statement
-                      </button>
-                      <button type="submit" className="v3-btn primary">
-                        Submit complaint in this demo →
-                      </button>
-                    </div>
-                  </form>
+                        <label className="v3-complaint-field v3-complaint-field-wide" htmlFor="v3-complaint-evidence">
+                          <span>6. Supporting evidence reference (optional)</span>
+                          <input
+                            id="v3-complaint-evidence"
+                            value={complaintEvidenceRef}
+                            placeholder="e.g. sales notebook page, receipt number or document title"
+                            onFocus={() => setComplaintStep(3)}
+                            onChange={(event) => setComplaintEvidenceRef(event.target.value)}
+                          />
+                          <small>This demonstration records a reference only; it does not upload or verify documents.</small>
+                        </label>
+                      </div>
+
+                      <div className="v3-complaint-disclosure">
+                        <strong>Important: demonstration only</strong>
+                        <p>Submitting this form creates a sample complaint record in the current presentation session. It is not transmitted to SHA, is not an official complaint reference, and does not change the assessment or contribution.</p>
+                      </div>
+
+                      <div className="v3-slide-actions">
+                        <button type="button" className="v3-btn" onClick={() => navigate("receipt")}>
+                          Cancel and return to statement
+                        </button>
+                        <button type="submit" className="v3-btn primary">
+                          Submit complaint in this demo →
+                        </button>
+                      </div>
+                    </form>
+
+                    <aside className="v3-complaint-preview-card" aria-label="Live complaint summary preview">
+                      <div className="v3-folio-eyebrow">Draft preview · Step {complaintStep} of 3</div>
+                      <h3 style={{ margin: 0, fontFamily: "var(--sha-display)", fontSize: 20 }}>
+                        Statement complaint summary
+                      </h3>
+                      <dl className="v3-summary-dl">
+                        <div>
+                          <dt>Category</dt>
+                          <dd>
+                            {COMPLAINT_ISSUE_OPTIONS.find((o) => o.value === complaintCategory)?.label || "Not selected"}
+                          </dd>
+                        </div>
+                        <div>
+                          <dt>Line cited</dt>
+                          <dd>{complaintEntry || "Pending"}</dd>
+                        </div>
+                        <div>
+                          <dt>Printed value</dt>
+                          <dd>{complaintCurrentValue || "Pending"}</dd>
+                        </div>
+                        <div>
+                          <dt>Requested correction</dt>
+                          <dd>{complaintCorrectValue || "Pending"}</dd>
+                        </div>
+                      </dl>
+                      <span className="v3-folio-badge v3-folio-badge--gold">
+                        Session-only demo record · clears on reload
+                      </span>
+                    </aside>
+                  </div>
                 )}
               </>
             )}

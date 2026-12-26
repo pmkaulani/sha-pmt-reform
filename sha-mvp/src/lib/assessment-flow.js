@@ -15,6 +15,7 @@ import {
   INCOME_SOURCE_RULES,
   OPERATING_EXPENSE_CATEGORIES
 } from "./household-income.js";
+import { MISSING_LEDGER_VERSION } from "./model-versions-constants.js";
 
 export const MEMBER_ASSESSMENT_STEPS = Object.freeze([
   {
@@ -244,7 +245,7 @@ export function buildAssessmentReview({
     status: "MEMBER_REPORTED",
     calculationStatus,
     provenance: "Unverified household declaration",
-    calculationVersion: snapshot.calculationVersion ?? "household-income-ledger-v1.1",
+    calculationVersion: snapshot.calculationVersion || MISSING_LEDGER_VERSION,
     assessmentPeriod: snapshot.assessmentPeriod ?? snapshot.commonAssessmentPeriod ?? {
       startDate: null,
       endDate: null,

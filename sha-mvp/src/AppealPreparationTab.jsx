@@ -18,6 +18,7 @@ import {
   validateChallengeData,
   createNormalizedChallengeDraft
 } from "./lib/appeal-workflow.js";
+import { MISSING_MODEL_VERSION } from "./lib/model-versions-constants.js";
 import { DEFAULT_COMMON_ASSESSMENT_PERIOD } from "./lib/household-income.js";
 
 const GROUNDS = [
@@ -269,10 +270,10 @@ export default function AppealPreparationTab({
       attachmentMetadata: attachments,
       requestedResolution: requestedAction,
       generalExplanation: generalExplanation.trim(),
-      modelVersionId: results?.next?.modelVersion || results?.modelVersions?.declaredIncome?.id || "declared-income-agi-v1",
+      modelVersionId: results?.next?.modelVersion || results?.modelVersions?.declaredIncome?.id || results?.auditRecord?.algorithmVersion || MISSING_MODEL_VERSION,
       modelParameterSnapshot: results?.adminParamsSnapshot || {},
       prototypeComparisonSnapshot: {
-        modelVersionId: results?.next?.modelVersion || results?.modelVersions?.declaredIncome?.id || "declared-income-agi-v1",
+        modelVersionId: results?.next?.modelVersion || results?.modelVersions?.declaredIncome?.id || results?.auditRecord?.algorithmVersion || MISSING_MODEL_VERSION,
         modelParameterSnapshot: results?.adminParamsSnapshot || {},
         county: results?.d?.county || null,
         householdSize: results?.d?.householdSize ?? null,

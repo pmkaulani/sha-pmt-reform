@@ -2,17 +2,26 @@
  * Local Declaration Verification & Change Detector
  *
  * IMPORTANT BOUNDARY:
- * This module implements a deterministic client-side FNV-1a fingerprint used
- * strictly as a local demonstration change detector. It is NOT a cryptographic
- * security mechanism and does NOT provide tamper-proof integrity.
+ * This module implements a deterministic client-side SHA-256 fingerprint used
+ * strictly as a local demonstration change detector. It is NOT a signed record,
+ * server-authenticated integrity mechanism, or live SHA verification.
  * Production integrity requires server-side authenticated records with
  * appropriate HMAC or digital signature controls.
  */
 
 import { DEFAULT_COMMON_ASSESSMENT_PERIOD } from "./household-income.js";
+import { sha256Hex } from "./hash.js";
+import {
+  CURRENT_DECLARED_INCOME_MODEL_ID,
+  CURRENT_HOUSEHOLD_INCOME_LEDGER_VERSION
+} from "./model-versions-constants.js";
+import {
+  normalizeOptionalDataSharingChoice,
+  deriveLegacyConsentWithheld
+} from "./privacy-preferences.js";
 
 export const DECLARATION_VERIFICATION_DISCLAIMER =
-  "Local demonstration change detector only (non-cryptographic FNV-1a fingerprint). Not a cryptographic integrity mechanism or live SHA verification.";
+  "Local demonstration change detector only (client-side SHA-256 digest with DEMO- prefix). Not a signed record, server-authenticated integrity mechanism, or live SHA verification.";
 
 export function canonicalizeForFingerprint(value) {
   if (Array.isArray(value)) {
@@ -36,12 +45,9 @@ export function canonicalizeForFingerprint(value) {
 
 export function fingerprintDeclaration(value) {
   const serialized = JSON.stringify(canonicalizeForFingerprint(value ?? {}));
-  let hash = 2166136261;
-  for (let i = 0; i < serialized.length; i++) {
-    hash ^= serialized.charCodeAt(i);
-    hash = Math.imul(hash, 16777619);
-  }
-  return "DEMO-" + (hash >>> 0).toString(16).toUpperCase().padStart(8, "0");
+  // Full SHA-256 digest, not a shortened prefix.
+  // DEMO identifies this as a prototype fingerprint, not a signed record.
+  return `DEMO-${sha256Hex(serialized).toUpperCase()}`;
 }
 
 function normalizeExpenseSnapshot(expense) {
@@ -87,46 +93,66 @@ function normalizeIncomeSourceSnapshot(source) {
   };
 }
 
-function normalizeReviewDecisions(trustedFlowDecisions, calculationResult) {
-  const decisionMap =
-    trustedFlowDecisions &&
-    typeof trustedFlowDecisions === "object" &&
-    !Array.isArray(trustedFlowDecisions)
-      ? trustedFlowDecisions
-      : {};
+function normalizeReviewDecisions(
+  demonstrationFlowDecisions,
+  calculationResult,
+  demonstrationOverlapDecisions = null,
+  demonstrationCostEvidenceDecisions = null
+) {
+  const toDecisionList = (map) => {
+    const cleanMap =
+      map && typeof map === "object" && !Array.isArray(map) ? map : {};
+    return Object.keys(cleanMap)
+      .sort()
+      .map((key) => {
+        const dec = cleanMap[key];
+        return {
+          flowId: dec?.flowId ?? dec?.sourceId ?? key,
+          decisionId: dec?.decisionId ?? null,
+          status: dec?.status ?? null,
+          outcome: dec?.outcome ?? null,
+          demonstrationReviewerLabel: dec?.reviewerSubject ?? null,
+          decidedAt: dec?.decidedAt ?? null,
+          reviewBasis: dec?.reviewBasis ?? null,
+          mode: dec?.mode ?? null,
+          authoritative: false,
+        };
+      });
+  };
 
-  const decisions = Object.keys(decisionMap)
-    .sort()
-    .map((key) => {
-      const dec = decisionMap[key];
-      return {
-        flowId: dec?.flowId ?? key,
-        decisionId: dec?.decisionId ?? null,
-        status: dec?.status ?? null,
-        outcome: dec?.outcome ?? null,
-        reviewerSubject: dec?.reviewerSubject ?? null,
-        decidedAt: dec?.decidedAt ?? null,
-        reviewBasis: dec?.reviewBasis ?? null,
-        mode: dec?.mode ?? null,
-      };
-    });
+  const decisions = toDecisionList(demonstrationFlowDecisions);
+  const overlapDecisions = toDecisionList(demonstrationOverlapDecisions);
+  const costEvidenceDecisions = toDecisionList(demonstrationCostEvidenceDecisions);
 
   const outcomes = Array.isArray(calculationResult?.lines)
     ? calculationResult.lines
-        .filter((line) => line.flowReviewStatus || line.reviewDecisionId || line.requiresFlowReview)
+        .filter(
+          (line) =>
+            line.flowReviewStatus ||
+            line.reviewDecisionId ||
+            line.requiresFlowReview ||
+            line.duplicateReviewStatus ||
+            (line.costEvidenceVerificationStatus &&
+              line.costEvidenceVerificationStatus !== "NOT_REQUIRED")
+        )
         .map((line) => ({
           sourceId: line.sourceId ?? null,
           flowReviewStatus: line.flowReviewStatus ?? null,
           flowReviewReason: line.flowReviewReason ?? null,
+          duplicateReviewStatus: line.duplicateReviewStatus ?? null,
+          costEvidenceVerificationStatus: line.costEvidenceVerificationStatus ?? null,
           classificationCode: line.classificationCode ?? null,
           earnedBaseTreatment: line.earnedBaseTreatment ?? null,
           reviewDecisionId: line.reviewDecisionId ?? null,
           verificationProvenance: line.verificationProvenance ?? null,
+          authoritative: line.authoritative === true,
         }))
     : [];
 
   return {
     decisions,
+    overlapDecisions,
+    costEvidenceDecisions,
     outcomes,
   };
 }
@@ -147,19 +173,26 @@ export function buildDeclarationVerificationPayload({
   inputs = {},
   commonAssessmentPeriod = null,
   adminParams = {},
-  trustedFlowDecisions = null,
+  demonstrationFlowDecisions = null,
+  demonstrationOverlapDecisions = null,
+  demonstrationCostEvidenceDecisions = null,
   calculationResult = null,
-  modelVersion = "declared-income-agi-v1.1",
-  calculationVersion = "household-income-ledger-v1.2"
+  modelVersion = CURRENT_DECLARED_INCOME_MODEL_ID,
+  calculationVersion = CURRENT_HOUSEHOLD_INCOME_LEDGER_VERSION
 } = {}) {
+  // Retain the complete incomeSources objects in the canonical snapshot so
+  // any newly added calculation-affecting fields are never omitted.
   const incomeSources = Array.isArray(inputs?.incomeSources)
-    ? inputs.incomeSources.map(normalizeIncomeSourceSnapshot)
+    ? inputs.incomeSources
     : [];
-  const effectiveDecisions = trustedFlowDecisions ?? inputs?.trustedFlowDecisions ?? null;
-  const effectiveCalculationResult =
-    calculationResult ?? inputs?.incomeAssessmentSnapshot ?? null;
+  // Only explicitly supplied demonstration/test arguments may enter
+  // this snapshot. Never read reviewer decisions from member inputs.
+  const effectiveDecisions = demonstrationFlowDecisions ?? null;
+  const effectiveOverlapDecisions = demonstrationOverlapDecisions ?? null;
+  const effectiveCostEvidenceDecisions = demonstrationCostEvidenceDecisions ?? null;
+  const effectiveCalculationResult = calculationResult ?? null;
 
-  return {
+  return canonicalizeForFingerprint({
     versions: {
       modelVersion,
       calculationVersion,
@@ -192,7 +225,13 @@ export function buildDeclarationVerificationPayload({
       isRefugee: Boolean(inputs?.isRefugee),
       headAge: inputs?.headAge ?? null,
       headGender: inputs?.headGender ?? null,
-      consentWithheld: Boolean(inputs?.consentWithheld),
+      consentWithheld: deriveLegacyConsentWithheld(
+        normalizeOptionalDataSharingChoice(inputs),
+        inputs?.hasPriorOptionalConsentRecord === true
+      ),
+      optionalDataSharingChoice: normalizeOptionalDataSharingChoice(inputs),
+      hasPriorOptionalConsentRecord: Boolean(inputs?.hasPriorOptionalConsentRecord),
+      memberAssistanceRequested: Boolean(inputs?.memberAssistanceRequested || inputs?.requestAssistance),
       isSeasonalWorker: Boolean(inputs?.isSeasonalWorker),
       lowSeasonRetainedBalance: inputs?.lowSeasonRetainedBalance ?? null,
       isGroupTreasurer: Boolean(inputs?.isGroupTreasurer),
@@ -205,7 +244,7 @@ export function buildDeclarationVerificationPayload({
       saccoShareCapital: inputs?.saccoShareCapital ?? null,
       kraPinType: inputs?.kraPinType ?? null,
       isNtsaVerified: Boolean(inputs?.isNtsaVerified),
-      assets: Array.isArray(inputs?.assets) ? [...inputs.assets] : [],
+      assets: Array.isArray(inputs?.assets) ? inputs.assets : [],
       vehicles: Array.isArray(inputs?.vehicles) ? inputs.vehicles : [],
       motorcycles: Array.isArray(inputs?.motorcycles) ? inputs.motorcycles : [],
       landParcels: Array.isArray(inputs?.landParcels) ? inputs.landParcels : [],
@@ -217,12 +256,17 @@ export function buildDeclarationVerificationPayload({
     },
     incomeSources,
     // Separate record for independently supplied review decisions & guard outcomes
-    reviewDecisions: normalizeReviewDecisions(effectiveDecisions, effectiveCalculationResult)
-  };
+    reviewDecisions: normalizeReviewDecisions(
+      effectiveDecisions,
+      effectiveCalculationResult,
+      effectiveOverlapDecisions,
+      effectiveCostEvidenceDecisions
+    )
+  });
 }
 
 export function createDeclarationVerificationRecord(params = {}) {
-  const payload = buildDeclarationVerificationPayload(params);
+  const payload = canonicalizeForFingerprint(buildDeclarationVerificationPayload(params));
   const fingerprint = fingerprintDeclaration(payload);
   return {
     fingerprint,

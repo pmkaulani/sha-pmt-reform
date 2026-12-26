@@ -12,6 +12,10 @@
 import { validateAssessmentInputs } from "./AlgorithmSimulation.js";
 import { calculateProposedModelVersions } from "./model-versioning.js";
 import { createPreviousCompletedTwelveMonthPeriod } from "./household-income.js";
+import {
+  CURRENT_DECLARED_INCOME_MODEL_ID,
+  MISSING_MODEL_VERSION
+} from "./model-versions-constants.js";
 
 export const DEMO_REVIEW_STATUSES = {
   AWAITING: "DEMO_AWAITING_REVIEW",
@@ -31,10 +35,10 @@ export const DEMO_REVIEW_ACTIONS = {
 };
 
 export const RECOMMENDATION_OPTIONS = [
-  { key: "DEMO_UPHOLD_ASSESSMENT", label: "Uphold Original Assessment (No change recommended)" },
-  { key: "DEMO_RECOMMEND_ADJUSTMENT", label: "Recommend Assessment Adjustment (Based on evidence)" },
-  { key: "DEMO_REQUIRE_CHP_FIELD_VERIFICATION", label: "Require Field Verification by Community Health Promoter (CHP)" },
-  { key: "DEMO_REQUEST_ADDITIONAL_DOCUMENTS", label: "Request Additional Substantiating Documents" }
+  { key: "DEMO_UPHOLD_ASSESSMENT", label: "Uphold Original Assessment (Demo Only)" },
+  { key: "DEMO_RECOMMEND_ADJUSTMENT", label: "Recommend Assessment Adjustment (Demo Only)" },
+  { key: "DEMO_REQUIRE_CHP_FIELD_VERIFICATION", label: "Recommend Local Manual Verification (Demonstration Only — Not Transmitted)" },
+  { key: "DEMO_REQUEST_ADDITIONAL_DOCUMENTS", label: "Request Additional Substantiating Documents (Demo Only)" }
 ];
 
 export const EVIDENCE_ANNOTATION_STATUSES = [
@@ -310,9 +314,15 @@ export function getIllustrativeImpactSimulation(draft) {
 
     // Re-run the exact model version and administrative parameters recorded
     // with the challenge. A saved draft never silently changes algorithms.
-    const savedModelVersionId = draft.modelVersionId ||
+    const recordedSavedVersion =
+      draft.modelVersionId ||
       draft.prototypeComparisonSnapshot?.modelVersionId ||
-      "declared-income-agi-v1.1";
+      null;
+    const isMissingVersionMetadata =
+      !recordedSavedVersion || recordedSavedVersion === MISSING_MODEL_VERSION;
+    const savedModelVersionId = isMissingVersionMetadata
+      ? CURRENT_DECLARED_INCOME_MODEL_ID
+      : recordedSavedVersion;
     const savedModelParameters = draft.modelParameterSnapshot ||
       draft.prototypeComparisonSnapshot?.modelParameterSnapshot ||
       {};
@@ -320,7 +330,11 @@ export function getIllustrativeImpactSimulation(draft) {
     const calculateSavedModel = (snapshot) => {
       const versions = calculateProposedModelVersions(snapshot, savedModelParameters);
       if (savedModelVersionId === versions.originalAgi.id) return versions.originalAgi.result;
-      if (savedModelVersionId === versions.declaredIncome.id || savedModelVersionId === "declared-income-agi-v1") return versions.declaredIncome.result;
+      if (
+        savedModelVersionId === versions.declaredIncome.id ||
+        savedModelVersionId === "declared-income-agi-v1" ||
+        savedModelVersionId === "declared-income-agi-v1.1"
+      ) return versions.declaredIncome.result;
       throw new Error(`Saved model version is not available: ${savedModelVersionId}`);
     };
 
@@ -335,6 +349,8 @@ export function getIllustrativeImpactSimulation(draft) {
       canSimulate: true,
       disclaimer: "ILLUSTRATIVE PROTOTYPE SCENARIO — NOT AN SHA REASSESSMENT.",
       modelVersionId: savedModelVersionId,
+      recordedModelVersionId: recordedSavedVersion || MISSING_MODEL_VERSION,
+      usedCurrentVersionFallback: isMissingVersionMetadata,
       modelParametersUsed: JSON.parse(JSON.stringify(savedModelParameters)),
       mappedCategory: mappableDispute.fieldKey,
       mappedFieldLabel,

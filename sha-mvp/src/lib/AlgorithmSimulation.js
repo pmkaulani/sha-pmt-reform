@@ -21,98 +21,68 @@
 // the formulas below guarantee by construction.
 
 import { hashMsisdn } from './hash.js';
-import { DEFAULT_COMMON_ASSESSMENT_PERIOD } from './household-income.js';
+import {
+  DEFAULT_COMMON_ASSESSMENT_PERIOD,
+  INCOME_SOURCE_RULES
+} from './household-income.js';
 import { createDeclarationVerificationRecord } from './declaration-verification.js';
 import { STATUTORY_CITATIONS } from './statutory-citations.js';
+import {
+  CONTRIBUTION_POLICY_CONFIG,
+  MAX_MONTHLY_CONTRIBUTION_BASE_KSH,
+  MAX_ANNUAL_CONTRIBUTION_BASE_KSH,
+  parseStrictFiniteNumber,
+  calculateContributionFromAnnualBase
+} from './contribution-calculation.js';
+import {
+  CURRENT_DECLARED_INCOME_MODEL_ID,
+  CURRENT_HOUSEHOLD_INCOME_LEDGER_VERSION
+} from './model-versions-constants.js';
+import {
+  OPTIONAL_SHARING_SERVICE_CONFIGURED,
+  OPTIONAL_DATA_SHARING_SECTION_TITLE,
+  OPTIONAL_DATA_SHARING_PROTOTYPE_NOTICE,
+  PROCESSING_OBJECTION_DEMO_NOTICE,
+  OPTIONAL_DATA_SHARING_CHOICES,
+  DATA_PROTECTION_DECLARATION_NOTE,
+  normalizeOptionalDataSharingChoice,
+  deriveLegacyConsentWithheld,
+  resolvePrivacyPreferenceState,
+  buildUpdatedPrivacyPreferenceFields
+} from './privacy-preferences.js';
 
-export const MAX_MONTHLY_EARNED_INCOME_KSH = 1_000_000_000;
-export const MAX_ANNUAL_INCOME_KSH = MAX_MONTHLY_EARNED_INCOME_KSH * 12;
+export {
+  OPTIONAL_SHARING_SERVICE_CONFIGURED,
+  OPTIONAL_DATA_SHARING_SECTION_TITLE,
+  OPTIONAL_DATA_SHARING_PROTOTYPE_NOTICE,
+  PROCESSING_OBJECTION_DEMO_NOTICE,
+  OPTIONAL_DATA_SHARING_CHOICES,
+  DATA_PROTECTION_DECLARATION_NOTE,
+  normalizeOptionalDataSharingChoice,
+  deriveLegacyConsentWithheld,
+  resolvePrivacyPreferenceState,
+  buildUpdatedPrivacyPreferenceFields
+};
+
+export const REVIEW_ROUTING_STATUSES = Object.freeze({
+  NOT_REQUIRED: "NOT_REQUIRED",
+  MEMBER_ASSISTANCE_REQUESTED: "MEMBER_ASSISTANCE_REQUESTED",
+  EVIDENCE_UNAVAILABLE: "EVIDENCE_UNAVAILABLE",
+  MANUAL_REVIEW_REQUIRED: "MANUAL_REVIEW_REQUIRED",
+  EXTERNAL_REFERRAL_NOT_CONNECTED: "EXTERNAL_REFERRAL_NOT_CONNECTED"
+});
+
+export const MAX_MONTHLY_EARNED_INCOME_KSH = MAX_MONTHLY_CONTRIBUTION_BASE_KSH;
+export const MAX_ANNUAL_INCOME_KSH = MAX_ANNUAL_CONTRIBUTION_BASE_KSH;
 
 function getAssets(d) {
   return Array.isArray(d?.assets) ? d.assets : [];
 }
 
-function parseStrictFiniteNumber(raw) {
-  if (typeof raw === 'number') {
-    return Number.isFinite(raw) ? raw : null;
-  }
-  if (typeof raw === 'string') {
-    const trimmed = raw.trim();
-    if (!/^[+-]?(?:\d+(?:\.\d+)?|\.\d+)$/.test(trimmed)) {
-      return null;
-    }
-    const parsed = Number(trimmed);
-    return Number.isFinite(parsed) ? parsed : null;
-  }
-  return null;
-}
-
-function computeContributionSchedule(annualIncome) {
-  const contributionRate = STATUTORY_CITATIONS.annualRate;
-  const minimumMonthlyContribution = STATUTORY_CITATIONS.monthlyFloorKsh;
-  const annualContributionAtRate = annualIncome * contributionRate;
-  const monthlyEquivalentBeforeFloor = annualContributionAtRate / 12;
-  const roundedMonthlyEquivalentBeforeFloor = Math.round(monthlyEquivalentBeforeFloor);
-  const minimumContributionFloorApplied = monthlyEquivalentBeforeFloor < minimumMonthlyContribution;
-  const monthlyContribution = Math.max(minimumMonthlyContribution, roundedMonthlyEquivalentBeforeFloor);
-  const floorAnnualEquivalent = minimumMonthlyContribution * 12;
-  const authoritativeAnnualContribution = minimumContributionFloorApplied
-    ? floorAnnualEquivalent
-    : Math.round(annualContributionAtRate * 100) / 100;
-  const exactMonthlyEquivalent = minimumContributionFloorApplied
-    ? minimumMonthlyContribution
-    : monthlyEquivalentBeforeFloor;
-  const isMonthlyEquivalentRounded =
-    !minimumContributionFloorApplied && !Number.isInteger(monthlyEquivalentBeforeFloor);
-  const roundingNote = minimumContributionFloorApplied
-    ? `${STATUTORY_CITATIONS.nonSalariedFloor} statutory minimum of KSh ${minimumMonthlyContribution}/month (KSh ${floorAnnualEquivalent.toLocaleString("en-KE")}/year equivalent) applies because ${STATUTORY_CITATIONS.annualRatePct} of AGI (KSh ${annualContributionAtRate.toLocaleString("en-KE")}/year) is below the floor.`
-    : isMonthlyEquivalentRounded
-      ? `Authoritative annual contribution is KSh ${authoritativeAnnualContribution.toLocaleString("en-KE")} (${STATUTORY_CITATIONS.annualRatePct} of AGI). Displayed monthly figure (≈ KSh ${monthlyContribution.toLocaleString("en-KE")}/mo) is a rounded equivalent of KSh ${exactMonthlyEquivalent.toFixed(2)}/mo; do not multiply the rounded monthly figure by 12.`
-      : `Exact whole-shilling monthly equivalent (authoritative annual contribution KSh ${authoritativeAnnualContribution.toLocaleString("en-KE")} ÷ 12 = KSh ${monthlyContribution.toLocaleString("en-KE")}/mo).`;
-  const tier = minimumContributionFloorApplied
-    ? 'LOW'
-    : annualIncome <= 450000
-      ? 'MIDDLE'
-      : 'HIGH';
-
-  return {
-    contributionRate,
-    minimumMonthlyContribution,
-    annualContributionAtRate,
-    authoritativeAnnualContribution,
-    monthlyEquivalentBeforeFloor,
-    exactMonthlyEquivalent,
-    roundedMonthlyEquivalentBeforeFloor,
-    minimumContributionFloorApplied,
-    isMonthlyEquivalentRounded,
-    floorAnnualEquivalent,
-    roundingNote,
-    monthlyContribution,
-    tier,
-    contributionCalculation: {
-      rate: contributionRate,
-      annualContributionAtRate,
-      authoritativeAnnualContribution,
-      monthlyEquivalentBeforeFloor,
-      exactMonthlyEquivalent,
-      roundedMonthlyEquivalentBeforeFloor,
-      minimumMonthlyFloor: minimumMonthlyContribution,
-      minimumContributionFloorApplied,
-      isMonthlyEquivalentRounded,
-      floorAnnualEquivalent,
-      roundingNote,
-      finalMonthlyEquivalent: monthlyContribution,
-      illustrativeAnnualEquivalent: monthlyContribution * 12
-    }
-  };
-}
-
 // Shared helper (system design, post-audit-v2): derives the real vehicle
 // list from either the new `d.vehicles` array or, for backward
 // compatibility, the legacy single `d.assets`/`d.vehicleType` fields. Used
-// by both calculateProposedModel (valuation) and calculateFraudRisk (the
-// NTSA multi-vehicle cross-check) so the two can never disagree on how many
-// vehicles a household actually declared.
+// by calculateProposedModel and discrepancy checks so both use the same vehicle list.
 export function deriveVehicleList(d) {
   if (Array.isArray(d?.vehicles) && d.vehicles.length > 0) return d.vehicles;
   return getAssets(d).includes('CAR') ? [{ type: d?.vehicleType || 'STANDARD_OLD' }] : [];
@@ -237,29 +207,38 @@ export function calculateCurrentModel(rawD) {
  * non-numeric inputs instead of silently defaulting to the KSh 300 floor.
  */
 export function calculateCurrentModelContribution(annualIncome) {
-  const annual = parseStrictFiniteNumber(annualIncome);
-  if (annual === null || annual < 0 || annual > MAX_ANNUAL_INCOME_KSH) {
+  const schedule = calculateContributionFromAnnualBase(annualIncome, {
+    maxAnnualBase: MAX_ANNUAL_INCOME_KSH
+  });
+  if (!schedule.isValid) {
     return {
       isValid: false,
       error: 'Annual income must be a finite non-negative number within prototype limits.',
       annualIncome: null,
       monthly: null,
-      contributionRate: STATUTORY_CITATIONS.annualRate,
-      minimumMonthlyContribution: STATUTORY_CITATIONS.monthlyFloorKsh,
+      contributionRate: schedule.contributionRate,
+      minimumMonthlyContribution: schedule.minimumMonthlyContribution,
+      contributionPolicyVersion: schedule.policyVersion,
       minimumContributionFloorApplied: null,
       contributionCalculation: null,
       contributionClassification: 'INVALID_INPUT',
       isIndigent: null,
       financialAssistanceStatus: 'NOT_ASSESSED',
+      financialAssistanceSummary: {
+        status: 'NOT_ASSESSED',
+        reportedContext: [],
+        authorisedDetermination: false,
+        externalReviewConnection: 'NOT_CONNECTED',
+        statutoryBoundaryNote:
+          'Financial assistance under Regulation 19 is a separate statutory process and has not been assessed or determined by this prototype.'
+      },
       tier: null
     };
   }
 
-  const schedule = computeContributionSchedule(annual);
-
   return {
     isValid: true,
-    annualIncome: annual,
+    annualIncome: schedule.annualContributionBase,
     monthly: schedule.monthlyContribution,
     annualContributionAtRate: schedule.annualContributionAtRate,
     authoritativeAnnualContribution: schedule.authoritativeAnnualContribution,
@@ -268,13 +247,20 @@ export function calculateCurrentModelContribution(annualIncome) {
     roundingNote: schedule.roundingNote,
     contributionRate: schedule.contributionRate,
     minimumMonthlyContribution: schedule.minimumMonthlyContribution,
+    contributionPolicyVersion: schedule.policyVersion,
     minimumContributionFloorApplied: schedule.minimumContributionFloorApplied,
     contributionCalculation: schedule.contributionCalculation,
-    contributionClassification: schedule.minimumContributionFloorApplied
-      ? 'MINIMUM_CONTRIBUTION_FLOOR'
-      : 'RATE_BASED_CONTRIBUTION',
+    contributionClassification: schedule.contributionClassification,
     isIndigent: null,
     financialAssistanceStatus: 'NOT_ASSESSED',
+    financialAssistanceSummary: {
+      status: 'NOT_ASSESSED',
+      reportedContext: [],
+      authorisedDetermination: false,
+      externalReviewConnection: 'NOT_CONNECTED',
+      statutoryBoundaryNote:
+        'Financial assistance under Regulation 19 is a separate statutory process and has not been assessed or determined by this prototype. Applying the Regulation 18(2) minimum floor does not establish indigence.'
+    },
     tier: schedule.tier
   };
 }
@@ -322,29 +308,28 @@ export function calculateProposedModel(d, rawAdminParams = {}) {
     factors.push({ name: 'Group Treasurer Context', impact: 'High', direction: 'neutral', description: 'Retained balance discounted 80% for group fund holding (illustrative prototype policy assumption — requires SHA validation)', isFlaw: false });
   }
 
-  // Transaction-size distribution check to prevent misclassifying active-but-poor digital finance users
-  let avgTransactionSize = d.avgTransactionSize || (d.grossMpesaMonthly && d.transactionCount ? d.grossMpesaMonthly / d.transactionCount : 0);
-  if (!avgTransactionSize && d.grossMpesaMonthly && d.grossMpesaMonthly > 0) {
-    avgTransactionSize = d.grossMpesaMonthly / 80;
-  }
-  let isSubsistenceUser = false;
-  let requiresChpVerification = false;
-  if (d.grossMpesaMonthly && d.grossMpesaMonthly > 25000 && (d.avgRetainedBalance || 0) < 3000 && avgTransactionSize < 450) {
-    isSubsistenceUser = true;
-    effectiveBalance *= 0.4;
-    factors.push({ name: 'Subsistence Digital User', impact: 'Medium', direction: 'neutral', description: 'High transaction velocity with low average size reflects subsistence digital finance', isFlaw: false });
+  // Transaction activity is recorded solely as non-scoring contextual information.
+  // It is never used to infer subsistence status, livelihood, earned income, or contribution.
+  if (!isOffline && ((Number(d.grossMpesaMonthly) || 0) > 0 || (Number(d.transactionCount) || 0) > 0)) {
+    factors.push({
+      name: 'Transaction Activity Context',
+      impact: 'None',
+      direction: 'neutral',
+      description: 'Member-reported transaction activity — contextual information only. Not used to determine livelihood, earned income, eligibility or contribution.',
+      isFlaw: false
+    });
   }
 
   if (!isOffline) {
     if (d.isSeasonalWorker && d.lowSeasonRetainedBalance !== undefined) {
-      const SEASONAL_FLOOR = 500; // KSh 500 minimum prevents zero-balance exploit
-      const effectiveLow = Math.max(d.lowSeasonRetainedBalance, SEASONAL_FLOOR);
-      let seasonalBalance = Math.min(effectiveBalance, effectiveLow);
-      if (d.lowSeasonRetainedBalance === 0) {
-        requiresChpVerification = true;
-        factors.push({ name: "Zero Low-Season Balance", impact: "High", description: "Self-declared zero requires CHP verification within 30 days.", direction: "neutral", isFlaw: false });
-      }
-      factors.push({ name: 'Seasonal Worker Override', impact: 'Medium', direction: 'neutral', description: `Used low-season baseline (KSh ${seasonalBalance.toLocaleString()}/mo) to prevent seasonal peak extrapolation`, isFlaw: false });
+      const reportedLowSeasonBalance = Math.max(0, Number(d.lowSeasonRetainedBalance) || 0);
+      factors.push({
+        name: 'Seasonal Livelihood Context',
+        impact: 'Medium',
+        direction: 'neutral',
+        description: `Declared seasonal worker. Member-reported low-season retained liquidity: KSh ${reportedLowSeasonBalance.toLocaleString()} (contextual observation only; requires a 12-month structured ledger window for annualisation and creates no automatic field referral).`,
+        isFlaw: false
+      });
     } else {
       factors.push({ name: 'Retained Liquidity Context', impact: 'Medium', direction: 'neutral', description: `12-month rolling avg balance: KSh ${effectiveBalance.toLocaleString()} (used as liquidity context, not direct earned income)`, isFlaw: false });
     }
@@ -678,7 +663,12 @@ export function calculateProposedModel(d, rawAdminParams = {}) {
   };
 
   // --- STATUTORY CONTRIBUTION AND FINANCIAL ASSISTANCE ASSESSMENT ---
-  const schedule = computeContributionSchedule(adjustedGrossIncome);
+  const schedule = calculateContributionFromAnnualBase(adjustedGrossIncome, {
+    maxAnnualBase: MAX_ANNUAL_INCOME_KSH
+  });
+  if (!schedule.isValid) {
+    throw new Error(`Contribution calculation failed: ${schedule.reason}`);
+  }
   const {
     contributionRate,
     minimumMonthlyContribution,
@@ -690,79 +680,132 @@ export function calculateProposedModel(d, rawAdminParams = {}) {
     contributionCalculation
   } = schedule;
 
-  // These circumstances may warrant examination, but they do not
-  // automatically establish statutory indigence.
-  const financialAssistanceReviewReasons = [];
+  // Member-declared circumstances are recorded separately with provenance.
+  // They do not determine Regulation 19 financial assistance or generate an authorised SHA review.
+  const reportedFinancialAssistanceContext = [];
 
   if (d.receivesAid) {
-    financialAssistanceReviewReasons.push(
-      "SOCIAL_ASSISTANCE_REPORTED"
-    );
+    reportedFinancialAssistanceContext.push({
+      code: "SOCIAL_ASSISTANCE_REPORTED",
+      label: "Member reported social assistance receipt",
+      provenance: "MEMBER_DECLARED"
+    });
   }
 
   if (d.isRefugee) {
-    financialAssistanceReviewReasons.push(
-      "REFUGEE_OR_DISPLACED_STATUS_REQUIRES_REVIEW"
-    );
+    reportedFinancialAssistanceContext.push({
+      code: "REFUGEE_OR_DISPLACED_STATUS_REPORTED",
+      label: "Member reported refugee or displaced status",
+      provenance: "MEMBER_DECLARED"
+    });
   }
 
-  if (d.headAge >= 65 && effectiveBalance < 5000) {
-    financialAssistanceReviewReasons.push(
-      "OLDER_PERSON_FINANCIAL_CIRCUMSTANCES_REQUIRE_REVIEW"
-    );
+  if (d.headAge >= 65) {
+    reportedFinancialAssistanceContext.push({
+      code: "AGE_65_OR_OVER_REPORTED",
+      label: "Member reported household head aged 65 or over",
+      provenance: "MEMBER_DECLARED"
+    });
   }
 
   if (d.headAge < 21 && d.householdSize > 1) {
-    financialAssistanceReviewReasons.push(
-      "YOUNG_HOUSEHOLD_HEAD_REQUIRES_REVIEW"
-    );
+    reportedFinancialAssistanceContext.push({
+      code: "YOUNG_HOUSEHOLD_HEAD_REPORTED",
+      label: "Member reported household head under 21 with dependants",
+      provenance: "MEMBER_DECLARED"
+    });
   }
 
-  const financialAssistanceStatus =
-    financialAssistanceReviewReasons.length > 0
-      ? "REQUIRES_AUTHORISED_REVIEW"
-      : "NOT_ASSESSED";
+  const financialAssistanceStatus = "NOT_ASSESSED";
+  const financialAssistanceSummary = {
+    status: "NOT_ASSESSED",
+    reportedContext: reportedFinancialAssistanceContext,
+    authorisedDetermination: false,
+    externalReviewConnection: "NOT_CONNECTED",
+    statutoryBoundaryNote:
+      "Financial assistance under Regulation 19 is a separate statutory process and has not been assessed or determined by this prototype. Applying the Regulation 18(2) KSh 300 minimum floor does not establish indigence or approve financial assistance."
+  };
+  const financialAssistanceReviewReasons = reportedFinancialAssistanceContext.map(item => item.code);
 
   if (minimumContributionFloorApplied) {
     factors.push({
       name: 'Minimum Contribution Rule',
       impact: 'Medium',
       direction: 'down',
-      description: `Calculated contribution below statutory minimum (KSh ${STATUTORY_CITATIONS.monthlyFloorKsh}/mo) under ${STATUTORY_CITATIONS.nonSalariedFloor} — minimum contribution floor applied`,
+      description: `Calculated contribution below statutory minimum (KSh ${STATUTORY_CITATIONS.monthlyFloorKsh}/mo) under ${STATUTORY_CITATIONS.nonSalariedFloor} — minimum contribution floor applied (not an indigence determination under ${STATUTORY_CITATIONS.financialAssistance})`,
       isFlaw: false
     });
   }
 
-  if (d.headAge >= 65) {
-    if (deriveVehicleList(d).length > 0) {
-      requiresChpVerification = true;
-      factors.push({
-        name: 'Elderly Vehicle Review',
-        impact: 'Medium',
-        direction: 'neutral',
-        description: 'Vehicle declared by elderly head; flagged for CHP verification without inflating earned income',
-        isFlaw: false
-      });
-    }
+  if (d.headAge >= 65 && deriveVehicleList(d).length > 0) {
+    factors.push({
+      name: 'Older Household Head Vehicle Context',
+      impact: 'Low',
+      direction: 'neutral',
+      description: 'Vehicle declared alongside age 65 or over. Recorded as member-reported household context only; does not adjust income, establish indigence, or trigger a CHP referral.',
+      isFlaw: false
+    });
   }
 
-  // Fallback Protocol: Digital Ghost Detection
-  let isDigitalGhost = false;
-  const hasNoPhysicalAssets = (deriveVehicleList(d).length === 0) && (motoList.length === 0) && !(d.landAcreage > 0) && !(landParcelList.length > 0) && !(d.livestockCount > 0);
-  if (!isOffline && (!d.kraPinType || d.kraPinType === 'NONE') && !d.isNtsaVerified && !d.hasSaccoAccount && (d.grossMpesaMonthly || 0) < 1000 && hasNoPhysicalAssets) {
-    isDigitalGhost = true;
-  }
-  
-  if (isDigitalGhost && minimumContributionFloorApplied) {
-    requiresChpVerification = true;
-    factors.push({ name: 'Digital Ghost / CHP Protocol', impact: 'High', direction: 'neutral', description: 'Zero digital footprint. Provisional minimum contribution classification pending physical CHP verification within 90 days.', isFlaw: false });
+  // Optional data-sharing / privacy declaration (DPA 2019 §§26, 32, 35, 36).
+  // Recorded separately from household income; never alters AGI, contribution, or review routing.
+  const privacyState = resolvePrivacyPreferenceState(d);
+  const optionalDataSharingChoice = privacyState.choice;
+  const dataProtectionDeclaration = {
+    optionalSharingServiceConfigured: OPTIONAL_SHARING_SERVICE_CONFIGURED,
+    optionalDataSharingChoice,
+    effectiveStatus: privacyState.effectiveStatus,
+    statusDescription: privacyState.statusDescription,
+    hasPriorConsentRecord: privacyState.hasPriorConsentRecord,
+    completedWithdrawalRecorded: privacyState.completedWithdrawalRecorded,
+    withdrawalBlockedNoPriorConsent: privacyState.withdrawalBlockedNoPriorConsent,
+    legallyOperativeConsent: false,
+    isIllustrativePreferenceOnly: true,
+    statutoryContext:
+      "Kenya Data Protection Act, 2019: Section 26 (data-subject rights), Section 32 (conditions and withdrawal of optional consent for a specified purpose), Section 35 (automated individual decision-making safeguards), Section 36 (objection to processing).",
+    explanation: DATA_PROTECTION_DECLARATION_NOTE,
+    prototypeNotice: OPTIONAL_DATA_SHARING_PROTOTYPE_NOTICE,
+    prototypeLimitation:
+      optionalDataSharingChoice === OPTIONAL_DATA_SHARING_CHOICES.PROCESSING_OBJECTION_RECORDED
+        ? PROCESSING_OBJECTION_DEMO_NOTICE
+        : "No real data-protection request, consent grant, withdrawal, or Section 36 processing objection has been submitted to SHA or the Office of the Data Protection Commissioner.",
+    affectsCalculatedIncomeOrContribution: false,
+    processingStoppedAutomatically: false,
+    controllerDeterminationRequired:
+      privacyState.completedWithdrawalRecorded ||
+      optionalDataSharingChoice === OPTIONAL_DATA_SHARING_CHOICES.PROCESSING_OBJECTION_RECORDED
+  };
+
+  if (optionalDataSharingChoice !== OPTIONAL_DATA_SHARING_CHOICES.NO_REQUEST_MADE) {
+    factors.push({
+      name: OPTIONAL_DATA_SHARING_SECTION_TITLE,
+      impact: 'None',
+      direction: 'neutral',
+      description: `${privacyState.effectiveStatus}: ${privacyState.statusDescription}`,
+      isFlaw: false
+    });
   }
 
-  // Consent Withheld Pathway (DPA 2019 compliance)
-  if (d.consentWithheld && !isDigitalGhost) {
-    requiresChpVerification = true;
-    factors.push({ name: 'Consent Withheld — Manual Review', impact: 'High', direction: 'neutral', description: 'Citizen exercised DPA §32 right to withhold data consent. Routed to CHP manual verification. No algorithmic penalty applied.', isFlaw: false });
-  }
+  const hasIncomeReviewRequired =
+    d.incomeAssessmentSnapshot?.requiresManualReview === true ||
+    d.incomeAssessmentSnapshot?.canPopulatePrototypeEarnedIncomeBase === false;
+  const memberAssistanceRequested =
+    d.memberAssistanceRequested === true || d.requestAssistance === true;
+  const hasUnavailableEvidence =
+    isOffline ||
+    (Array.isArray(d.incomeSources) &&
+      d.incomeSources.some((src) => src?.evidenceRoute === "DIGITAL_EVIDENCE_UNAVAILABLE"));
+
+  const reviewRoutingStatus = hasIncomeReviewRequired
+    ? REVIEW_ROUTING_STATUSES.MANUAL_REVIEW_REQUIRED
+    : memberAssistanceRequested
+      ? REVIEW_ROUTING_STATUSES.MEMBER_ASSISTANCE_REQUESTED
+      : hasUnavailableEvidence
+        ? REVIEW_ROUTING_STATUSES.EVIDENCE_UNAVAILABLE
+        : REVIEW_ROUTING_STATUSES.NOT_REQUIRED;
+
+  const assistancePathwayNotice =
+    "Illustrative assistance pathway only — no actual CHP referral has been transmitted.";
 
   const tier = schedule.tier;
 
@@ -775,19 +818,19 @@ export function calculateProposedModel(d, rawAdminParams = {}) {
       "MEMBER_REPORTED",
 
     liquidityInformation:
-      isOffline
-        ? "NOT_AVAILABLE"
-        : "MEMBER_REPORTED_NOT_VERIFIED",
+      isOffline || !(d.grossMpesaMonthly > 0 || d.avgRetainedBalance > 0)
+        ? "Evidence unavailable"
+        : "Not checked (member-reported values only)",
 
     kraInformation:
       d.kraPinType && d.kraPinType !== "NONE"
-        ? "MEMBER_REPORTED_NOT_VERIFIED"
-        : "NOT_PROVIDED",
+        ? "Not checked (PIN type reported by member)"
+        : "Evidence unavailable",
 
     vehicleInformation:
-      d.isNtsaVerified
-        ? "MEMBER_REPORTED_NOT_VERIFIED"
-        : "NOT_PROVIDED",
+      d.isNtsaVerified || (deriveVehicleList(d).length > 0)
+        ? "Not checked (no independent NTSA registry connection)"
+        : "Not checked",
 
     externalVerification:
       "NOT_CONNECTED",
@@ -804,23 +847,33 @@ export function calculateProposedModel(d, rawAdminParams = {}) {
     isIndigent: null,
 
     minimumContributionFloorApplied,
-    contributionRate: 0.0275,
-    minimumMonthlyContribution: 300,
+    contributionRate,
+    minimumMonthlyContribution,
+    contributionPolicyVersion: schedule.policyVersion,
     contributionCalculation,
     contributionClassification: minimumContributionFloorApplied
       ? "MINIMUM_CONTRIBUTION_FLOOR"
       : "RATE_BASED_CONTRIBUTION",
 
     financialAssistanceStatus,
+    financialAssistanceSummary,
     financialAssistanceReviewReasons,
 
     policyAssumptionMode,
     isOperationalPolicyApproved: false,
 
-    isDigitalGhost: isDigitalGhost,
-    requiresChpVerification: requiresChpVerification,
+    optionalDataSharingChoice,
+    dataProtectionDeclaration,
+
+    reviewRoutingStatus,
+    externalReferralStatus: REVIEW_ROUTING_STATUSES.EXTERNAL_REFERRAL_NOT_CONNECTED,
+    memberAssistanceRequested,
+    assistancePathwayNotice,
+    // Deprecated compatibility flag: prototype never generates automatic CHP referrals
+    requiresChpVerification: false,
     factors: factors,
-    modelName: 'SHA PMT v2.1 — proposed AGI rules engine',
+    modelVersion: CURRENT_DECLARED_INCOME_MODEL_ID,
+    modelName: `Declared-income AGI rules engine (${CURRENT_DECLARED_INCOME_MODEL_ID})`,
     deductions: postBaseDeductions,
     calculationBreakdown: calculationBreakdown,
     evidenceCoverage,
@@ -1277,591 +1330,279 @@ export const PRESETS = [
   }
 ];
 
+export const DISCREPANCY_REVIEW_STATES = Object.freeze({
+  OPEN: "OPEN",
+  EXPLAINED: "EXPLAINED",
+  EVIDENCE_REQUESTED: "EVIDENCE_REQUESTED",
+  ACCEPTED: "ACCEPTED",
+  RESOLVED: "RESOLVED"
+});
+
+export function createSyntheticRegistryFixture(overrides = {}) {
+  return Object.freeze({
+    provenance: "SYNTHETIC_DEMO_RECORD",
+    isSyntheticFixture: true,
+    isLiveGovernmentRegistry: false,
+    originNote: "Separately stored synthetic demonstration fixture; independent from member-entered declaration fields.",
+    ntsa: overrides.ntsa ?? null,
+    kra: overrides.kra ?? null,
+    iprs: overrides.iprs ?? null
+  });
+}
+
 /**
- * Applies hand-authored fraud-risk heuristics to the supplied household inputs/context.
- * Returns review prompts with manually assigned rule weights; it does not contact or escalate to
- * an SHA fraud unit, establish fraud, or produce calibrated statistical probabilities.
- * 
- * Fraud flags are designed to identify:
- * 1. Phantom Dependents (claiming >10x national average household size)
- * 2. Unregistered Vehicle Claim / Hidden High-Value Asset (NTSA cross-check)
- * 3. Income Under-Reporting (self-reported vs. KRA records)
- * 4. Fuliza Debt Accumulation (systematic borrowing to reduce AGI)
- * 5. Suspicious Chama Treasurer Profile (false group fund claim)
- * 6. Age-Household Mismatch (biological implausibility)
- * 7. Asset-Liquidity Paradox (luxury assets with near-zero cashflow)
- * 8. Business Registration Without Income (KRA pin but no activity)
- * 9. Multiple Burden Claim (CHE + very large household)
- * 10. Geographic Impossibility (active assessments in >2 counties)
- * 11. KRA Formal Income Mismatch (formal income vs. near-zero retained balance)
- * 12. Asset-Lifestyle Incongruity (claims indigence but high-value lifestyle indicators)
+ * Evaluates structured discrepancy records strictly between member-declared data
+ * and separately supplied external/synthetic registry records.
+ *
+ * Uncalibrated proxy fraud probabilities and heuristic scores based on household size,
+ * Fuliza usage, chama role, age, or absent mobile-money / formal records have been removed.
+ * Discrepancies never alter the calculated contribution (`effectOnCalculation: "NONE_UNTIL_REVIEWED"`).
  */
-export function calculateFraudRisk(d, contextData = {}) {
-  let fraudFlags = [];
-  let confidenceScores = [];
-  let overallRiskScore = 0;
+export function evaluateAssessmentDiscrepancies(d = {}, registryRecords = null) {
+  const discrepancies = [];
+  const registry =
+    registryRecords && typeof registryRecords === "object"
+      ? registryRecords
+      : null;
 
-  // FLAG 1: Phantom Dependents
-  // National average household size: 2.1. Max reasonable: 8-10 per KDHS
-  const PHANTOM_DEPENDENT_THRESHOLD = 12;
-  if (d.householdSize > PHANTOM_DEPENDENT_THRESHOLD) {
-    fraudFlags.push({
-      name: 'Phantom Dependents',
-      reason: `Household size (${d.householdSize}) exceeds reasonable threshold (${PHANTOM_DEPENDENT_THRESHOLD})`,
-      confidence: 0.85,
-      severity: 'HIGH',
-      action: 'Escalate to fraud unit for home verification',
-      cluster: 'household_size' // FIX (audit v2): see compounding note below
-    });
-    confidenceScores.push(0.85);
-    overallRiskScore += 0.85;
-  }
+  const declaredVehicles = deriveVehicleList(d);
+  const declaredCar = getAssets(d).includes("CAR") || declaredVehicles.length > 0;
 
-  // FLAG 2: Asset Mismatches (Lasso PMT vs. NTSA)
-  // If has car in assets but NTSA says no car (and vice versa)
-  if (contextData.ntsaCarExists !== undefined) {
-    const claimsHasCar = getAssets(d).includes('CAR');
-    const ntsaShowsCar = contextData.ntsaCarExists;
-    
-    if (claimsHasCar && !ntsaShowsCar) {
-      // Claims car not registered
-      fraudFlags.push({
-        name: 'Unregistered Vehicle Claim',
-        reason: 'Citizen claims car ownership but NTSA shows no registered vehicle',
-        confidence: 0.7,
-        severity: 'MEDIUM',
-        action: 'Request proof of car ownership or registration'
+  let ntsaCheckStatus = "NOT CHECKED — NO INDEPENDENT REGISTRY RECORD AVAILABLE";
+  const ntsaRecord = registry?.ntsa && typeof registry.ntsa === "object" ? registry.ntsa : null;
+
+  if (ntsaRecord) {
+    const provenance =
+      registry?.provenance === "SYNTHETIC_DEMO_RECORD" || ntsaRecord.provenance === "SYNTHETIC_DEMO_RECORD"
+        ? "SYNTHETIC_DEMO_RECORD"
+        : "EXTERNAL_RECORD";
+    ntsaCheckStatus = `CHECKED (${provenance})`;
+
+    const recordedVehicleCount = Number.isFinite(Number(ntsaRecord.vehicleCount))
+      ? Number(ntsaRecord.vehicleCount)
+      : (ntsaRecord.carExists === true ? 1 : (ntsaRecord.carExists === false ? 0 : null));
+
+    if (recordedVehicleCount !== null && (Boolean(declaredCar) !== (recordedVehicleCount > 0) || recordedVehicleCount !== declaredVehicles.length)) {
+      discrepancies.push({
+        id: "DISC-NTSA-VEHICLES",
+        field: "vehicleOwnership",
+        declaredValue: `${declaredVehicles.length} vehicle(s) declared`,
+        recordedValue: `${recordedVehicleCount} vehicle(s) in ${provenance === "SYNTHETIC_DEMO_RECORD" ? "synthetic fixture" : "NTSA record"}`,
+        source: "NTSA TIMS (demonstration adapter)",
+        provenance,
+        reviewStatus: DISCREPANCY_REVIEW_STATES.OPEN,
+        memberExplanation: "",
+        evidenceRequested: "Logbook copy or clarification of vehicle ownership / disposal",
+        resolution: null,
+        effectOnCalculation: "NONE_UNTIL_REVIEWED"
       });
-      confidenceScores.push(0.7);
-      overallRiskScore += 0.7;
-    } else if (!claimsHasCar && ntsaShowsCar && contextData.vehicleValue > 500000) {
-      // NTSA shows high-value car but citizen didn't claim it
-      fraudFlags.push({
-        name: 'Hidden High-Value Asset',
-        reason: `NTSA shows registered vehicle worth ${contextData.vehicleValue} but citizen did not disclose`,
-        confidence: 0.9,
-        severity: 'CRITICAL',
-        action: 'Escalate to SHA officer for manual review (DPA §35 — no automatic rejection)'
-      });
-      confidenceScores.push(0.9);
-      overallRiskScore += 0.9;
     }
-  }
 
-  // FLAG 3: Income Mismatches (Self-reported vs. KRA)
-  // If claims low income but KRA shows business revenue
-  if (contextData.kraIncomeLevel !== undefined) {
-    const claimedAGI = d.avgRetainedBalance * 12;
-    const kraRecordedIncome = contextData.kraIncomeLevel;
-    
-    if (kraRecordedIncome > claimedAGI * 2) {
-      // KRA shows income >2x claimed
-      fraudFlags.push({
-        name: 'Income Under-Reporting',
-        reason: `KRA records show KSh ${kraRecordedIncome} but citizen claims AGI of KSh ${claimedAGI}`,
-        confidence: 0.95,
-        severity: 'CRITICAL',
-        action: 'Escalate to SHA officer for manual review; request KRA tax returns (DPA §35)'
-      });
-      confidenceScores.push(0.95);
-      overallRiskScore += 0.95;
-    }
-  }
-
-  // FLAG 4: Fuliza Abuse Pattern
-  // >8 defaults in 6 months = potential systematic borrowing to appear poor
-  if (d.fulizaDefaults > 8) {
-    fraudFlags.push({
-      name: 'Fuliza Debt Accumulation',
-      reason: `${d.fulizaDefaults} active defaults detected (>8 threshold). Possible systematic borrowing to reduce AGI.`,
-      confidence: 0.65,
-      severity: 'MEDIUM',
-      action: 'Flag for behavioral analysis; check if borrowing spikes before assessment'
-    });
-    confidenceScores.push(0.65);
-    overallRiskScore += 0.65;
-  }
-
-  // FLAG 5: Chama Treasurer + Low Retained Balance
-  // If person claims to be treasurer but retained balance is very low
-  if (d.isGroupTreasurer && d.avgRetainedBalance < 10000) {
-    fraudFlags.push({
-      name: 'Suspicious Chama Treasurer Profile',
-      reason: `Claims Chama treasurer role but retained balance (KSh ${d.avgRetainedBalance}) suspiciously low. Possible false claim.`,
-      confidence: 0.6,
-      severity: 'MEDIUM',
-      action: 'Verify Chama registration and membership with Safaricom/SACCO'
-    });
-    confidenceScores.push(0.6);
-    overallRiskScore += 0.6;
-  }
-
-  // FLAG 6: Age + Household Mismatch
-  // FIX (audit v2): as written this fired on the exact profile the
-  // Child-Headed Household override (calculateProposedModel, headAge<21)
-  // exists to *protect* — e.g. a 22-year-old orphan raising six siblings
-  // was simultaneously auto-granted indigent status AND escalated as a
-  // HIGH-severity fraud suspect. Young-head-of-large-household is a real,
-  // common, legitimate Kenyan household pattern (orphan-headed households,
-  // young widowhood, eldest sibling as guardian) — it is not on its own
-  // "biological implausibility". Narrowed to a much rarer band, dropped to
-  // MEDIUM, and explicitly excluded from the Child-Headed Household age
-  // range so the two systems can't contradict each other on the same case.
-  if (d.headAge >= 21 && d.headAge < 23 && d.householdSize > 9) {
-    fraudFlags.push({
-      name: 'Age-Household Mismatch',
-      reason: `Head is ${d.headAge} years old with a household of ${d.householdSize}. Not implausible on its own — flagged only for a courtesy composition check, not as a fraud accusation.`,
-      confidence: 0.35,
-      severity: 'MEDIUM',
-      action: 'Soft-touch household composition check (no benefit hold)',
-      cluster: 'household_size' // FIX (audit v2): shares root signal with Flag 1 and Flag 9
-    });
-    confidenceScores.push(0.35);
-    overallRiskScore += 0.35;
-  }
-
-  // FLAG 7: Asset Ownership Paradox
-  // If claims luxury assets but near-zero liquidity and low M-Pesa
-  if (getAssets(d).includes('CAR') && d.vehicleType === 'LUXURY' && d.avgRetainedBalance < 5000 && d.grossMpesaMonthly < 10000) {
-    fraudFlags.push({
-      name: 'Asset-Liquidity Paradox',
-      reason: `Claims luxury car but retained balance KSh ${d.avgRetainedBalance} and monthly M-Pesa KSh ${d.grossMpesaMonthly}. Inconsistent wealth signals.`,
-      confidence: 0.8,
-      severity: 'HIGH',
-      action: 'Request vehicle ownership documents; cross-check with NTSA'
-    });
-    confidenceScores.push(0.8);
-    overallRiskScore += 0.8;
-  }
-
-  // FLAG 8: KRA Pin But No Income
-  // If has KRA pin (tax-registered business) but very low retained balance
-  if (d.kraPinType === 'BUSINESS' && d.avgRetainedBalance < 5000 && d.householdSize <= 2) {
-    fraudFlags.push({
-      name: 'Business Registration Without Income',
-      reason: `Has KRA pin but retained balance KSh ${d.avgRetainedBalance}. Possible shell company.`,
-      confidence: 0.65,
-      severity: 'MEDIUM',
-      action: 'Request KRA tax returns to verify business activity'
-    });
-    confidenceScores.push(0.65);
-    overallRiskScore += 0.65;
-  }
-
-  // FLAG 9: Multiple Dependents With Chronic Illness
-  // If claims CHE but also claims very large household (both would be unusual together)
-  if (d.hasChronicIllness && d.householdSize > 7 && !ASAL_COUNTIES[d.county]) {
-    fraudFlags.push({
-      name: 'Multiple Burden Claim',
-      reason: `Claims chronic illness AND household of ${d.householdSize} outside ASAL regions. Statistically rare combination; verify both claims.`,
-      confidence: 0.55,
-      severity: 'LOW',
-      action: 'Request medical documentation for CHE claim',
-      cluster: 'household_size' // FIX (audit v2): also keys off householdSize — see compounding note below
-    });
-    confidenceScores.push(0.55);
-    overallRiskScore += 0.55;
-  }
-
-  // FLAG 10: Geographic Impossibility
-  // If citizen is flagged in assessments across >2 counties simultaneously
-  if (contextData.previousAssessmentCounties && contextData.previousAssessmentCounties.length > 2) {
-    fraudFlags.push({
-      name: 'Geographic Impossibility',
-      reason: `Citizen has active assessments in ${contextData.previousAssessmentCounties.length} counties: ${contextData.previousAssessmentCounties.join(', ')}. A person can only reside in one county.`,
-      confidence: 0.92,
-      severity: 'CRITICAL',
-      action: 'Escalate to SHA fraud unit; cross-reference IPRS for primary residence (DPA §35 — no auto-rejection)'
-    });
-    confidenceScores.push(0.92);
-    overallRiskScore += 0.92;
-  }
-
-  // FLAG 11: KRA Formal Income vs. Self-Reported Mismatch
-  // If KRA shows formal employment income but citizen claims near-zero retained balance
-  if (contextData.kraFormalIncome && contextData.kraFormalIncome > 300000 && d.avgRetainedBalance < 5000) {
-    let flagConfidence = d.kraPinType === 'PAYE' ? 0.95 : 0.88;
-    fraudFlags.push({
-      name: 'KRA Formal Income Mismatch',
-      reason: `KRA records show annual formal income of KSh ${contextData.kraFormalIncome.toLocaleString()} but citizen's retained M-Pesa balance is only KSh ${d.avgRetainedBalance.toLocaleString()}. Possible income concealment.`,
-      confidence: flagConfidence,
-      severity: flagConfidence >= 0.9 ? 'CRITICAL' : 'HIGH',
-      action: 'Request 6-month bank statements and KRA iTax returns for reconciliation'
-    });
-    confidenceScores.push(flagConfidence);
-    overallRiskScore += flagConfidence;
-  }
-
-  // FLAG 12: Asset-Lifestyle Incongruity
-  // If household claims indigence but has multiple high-value lifestyle indicators
-  // NOTE: We deliberately do NOT use wallMaterial, roofMaterial, or floorMaterial here.
-  // Those are the exact intrusive PMT proxies our reform removes. Fraud detection must
-  // rely on digitally-verifiable signals, not housing inspection proxies.
-  if (d.avgRetainedBalance < 3000 && d.receivesAid) {
-    const assets = getAssets(d);
-    let lifestyleSignals = 0;
-    if (assets.includes('CAR') && d.vehicleType !== 'STANDARD_OLD') lifestyleSignals++;
-    if (d.kraPinType && d.kraPinType !== 'NONE') lifestyleSignals++; // Has active PIN but claims indigence
-    if (d.grossMpesaMonthly > 50000) lifestyleSignals++; // High transaction volume
-    if (assets.includes('CAR') && assets.includes('COMPUTER') && assets.includes('SMARTPHONE')) lifestyleSignals++; // Multiple high-value assets
-    if (d.isNtsaVerified && assets.includes('CAR')) lifestyleSignals++;
-    if (d.landAcreage > 5 && !ASAL_COUNTIES[d.county]) lifestyleSignals++; // Large non-arid landholding
-    
-    if (lifestyleSignals >= 3) {
-      fraudFlags.push({
-        name: 'Asset-Lifestyle Incongruity',
-        reason: `Claims indigence (receives aid, KSh ${d.avgRetainedBalance} balance) but has ${lifestyleSignals} high-value digitally-verifiable indicators (KRA, NTSA, M-Pesa, assets). Possible asset concealment.`,
-        confidence: 0.78,
-        severity: 'HIGH',
-        action: 'Schedule home visit and asset verification; compare with county land registry (DPA §35)'
-      });
-      confidenceScores.push(0.78);
-      overallRiskScore += 0.78;
-    }
-  }
-
-  // FLAG 13: Multi-SIM Concealment
-  // Citizen declares one phone number with low balance, but Safaricom API shows multiple active SIMs under their ID
-  if (contextData.safaricomActiveSims > 1 && d.avgRetainedBalance < 5000) {
-    let multiSimConfidence = 0.60; // Reduced from 0.85 — legitimate business/personal split
-    if (d.grossMpesaMonthly > 50000) multiSimConfidence = 0.80; // Upgrade if high volume
-    fraudFlags.push({
-      name: 'Multi-SIM Concealment Risk',
-      reason: `Citizen declared low liquidity, but Safaricom registry shows ${contextData.safaricomActiveSims} active SIM cards under their National ID. Possible wealth splitting.`,
-      confidence: multiSimConfidence,
-      severity: multiSimConfidence >= 0.75 ? 'HIGH' : 'MEDIUM',
-      action: 'Aggregate balances across all registered MSISDNs via API'
-    });
-    confidenceScores.push(multiSimConfidence);
-    overallRiskScore += multiSimConfidence;
-  }
-
-  // FLAG 14: Unverified Chama Treasurer Claim
-  // Claims group fund discount but API shows no registered group
-  if (d.isGroupTreasurer && contextData.safaricomChamaRegistered === false) {
-    fraudFlags.push({
-      name: 'Unverified Group Fund Claim',
-      reason: `Claims Chama treasurer role for 80% group fund liquidity discount, but Safaricom/SACCO API shows no registered group linked to this ID/Phone.`,
-      confidence: 0.95,
-      severity: 'CRITICAL',
-      action: 'Verify Chama registration certificate before applying group fund liquidity discount'
-    });
-    confidenceScores.push(0.95);
-    overallRiskScore += 0.95;
-  }
-
-  // FLAG 15: Recent County Switch
-  if (contextData.iprsCountyChangedWithin90Days) {
-    fraudFlags.push({
-      name: 'Recent County Switch',
-      reason: 'IPRS shows county of residence changed within 90 days of assessment. Possible CoL tier gaming.',
-      confidence: 0.70,
-      severity: 'MEDIUM',
-      action: 'Verify current residence with utility bills or county records'
-    });
-    confidenceScores.push(0.70);
-    overallRiskScore += 0.70;
-  }
-
-  // FLAG 16: Multi-Vehicle Mismatch
-  // FIX (system design, post-audit-v2): declaredCount used to be hardcoded
-  // to `d.assets.includes('CAR') ? 1 : 0` — it could NEVER exceed 1, no
-  // matter how many vehicles were actually declared, because the old data
-  // model had no way to declare more than one. Now uses the real count from
-  // deriveVehicleList(), the same helper calculateProposedModel uses for
-  // valuation, so this flag and the AGI calculation can't disagree with
-  // each other about how many vehicles were declared.
-  if (contextData.ntsaVehicleCount !== undefined && getAssets(d).includes('CAR')) {
-    const declaredCount = deriveVehicleList(d).length;
-    if (contextData.ntsaVehicleCount > declaredCount + 1) { // Allowing 1 extra
-      fraudFlags.push({
-        name: 'Undeclared Vehicles',
-        reason: `Citizen declared ${declaredCount} vehicle(s) but NTSA shows ${contextData.ntsaVehicleCount}. ${contextData.ntsaVehicleCount - declaredCount} vehicle(s) not disclosed.`,
-        confidence: 0.88,
-        severity: 'HIGH',
-        action: 'Request full NTSA TIMS vehicle listing; reassess total asset value'
-      });
-      confidenceScores.push(0.88);
-      overallRiskScore += 0.88;
-    }
-  }
-
-  // FLAG 17b: Landlord Without Tax Registration
-  // NEW (system design, post-audit-v2). Unlike Flags 6/18 (fixed earlier for
-  // relying on demographic pattern-matching with no real statistical or
-  // legal basis), this one is grounded in an actual legal requirement:
-  // Kenya's Monthly Rental Income (MRI) tax regime requires landlords above
-  // a income threshold to be KRA-registered and remit rental income tax.
-  // A household reporting several rental properties generating substantial
-  // income while claiming no KRA PIN at all is a legitimate, specific,
-  // checkable compliance gap — not a demographic proxy.
-  const rentalPropsForFlag = Array.isArray(d.rentalProperties) ? d.rentalProperties : [];
-  const monthlyRentalIncomeForFlag = rentalPropsForFlag.filter(p => p.isOccupied).reduce((s, p) => s + Math.max(0, p.monthlyRentCharged || 0), 0);
-  if (rentalPropsForFlag.length >= 3 && monthlyRentalIncomeForFlag > 50000 && (!d.kraPinType || d.kraPinType === 'NONE')) {
-    fraudFlags.push({
-      name: 'Landlord Without Tax Registration',
-      reason: `${rentalPropsForFlag.length} rental properties declared generating ~KSh ${monthlyRentalIncomeForFlag.toLocaleString()}/mo, but no KRA PIN on file. Kenya's Monthly Rental Income regime requires registration above this threshold.`,
-      confidence: 0.75,
-      severity: 'HIGH',
-      action: 'Cross-check KRA iTax rental income filings; request MRI compliance status before finalizing exemptions'
-    });
-    confidenceScores.push(0.75);
-    overallRiskScore += 0.75;
-  }
-
-  // FLAG 17: Commercial Exemption Abuse
-  // FIX (system design, post-audit-v2): this only ever checked the single
-  // legacy `d.vehicleType` field against one `contextData.ntsaVehicleCategory`
-  // value — it was never updated when the multi-vehicle array was added, so
-  // a fleet owner declaring several COMMERCIAL vehicles via `d.vehicles`
-  // could have a private-registered vehicle mixed in among them and this
-  // check would never see it. Now checks every declared vehicle against a
-  // parallel `contextData.ntsaVehicleCategories` array when provided, falling
-  // back to the original single-value comparison for the legacy single-car
-  // path so nothing about the existing behavior changes for that case.
-  //
-  // OPEN POLICY QUESTION (not resolved here — needs a decision, not just
-  // code): ride-hailing drivers (Uber/Bolt/etc.) commonly use a personal
-  // PRIVATE-registered vehicle for income-generating work without ever
-  // completing the formal, costly NTSA PSV conversion. As written, this
-  // flag treats that identically to someone falsely claiming a matatu/taxi
-  // exemption on a vehicle never used commercially at all — but those
-  // aren't the same situation. Options: (a) leave as-is, gig drivers lose
-  // the commercial exemption unless formally PSV-registered; (b) add a
-  // separate `isGigEconomyDriver` declaration (verifiable via Uber/Bolt
-  // driver-account data instead of NTSA PSV status) granting a similar
-  // tools-of-trade discount without requiring PSV conversion. Undecided
-  // pending your call — happy to implement either.
-  {
-    const vehiclesForFlag17 = deriveVehicleList(d);
-    const ntsaCategories = Array.isArray(contextData.ntsaVehicleCategories) ? contextData.ntsaVehicleCategories : null;
-    vehiclesForFlag17.forEach((v, idx) => {
-      const declaredCommercial = v.type === 'COMMERCIAL';
-      const actualCategory = ntsaCategories ? ntsaCategories[idx] : (idx === 0 ? contextData.ntsaVehicleCategory : undefined);
-      if (declaredCommercial && actualCategory === 'PRIVATE') {
-        const label = vehiclesForFlag17.length > 1 ? ` (vehicle ${idx + 1}/${vehiclesForFlag17.length})` : '';
-        fraudFlags.push({
-          name: 'False Commercial Claim',
-          reason: `Citizen claims commercial vehicle exemption${label} but NTSA TIMS shows this vehicle registered as PRIVATE category.`,
-          confidence: 0.92,
-          severity: 'CRITICAL',
-          action: 'Deny commercial exemption for this vehicle; recalculate at full private vehicle value'
+    const ntsaCategories = Array.isArray(ntsaRecord.vehicleCategories) ? ntsaRecord.vehicleCategories : [];
+    declaredVehicles.forEach((v, idx) => {
+      const recordedCat = ntsaCategories[idx] ?? (idx === 0 ? ntsaRecord.vehicleCategory : undefined);
+      if (v?.type === "COMMERCIAL" && recordedCat && recordedCat !== "COMMERCIAL") {
+        discrepancies.push({
+          id: `DISC-NTSA-CAT-${idx + 1}`,
+          field: `vehicles[${idx}].type`,
+          declaredValue: "COMMERCIAL",
+          recordedValue: String(recordedCat),
+          source: "NTSA TIMS (demonstration adapter)",
+          provenance,
+          reviewStatus: DISCREPANCY_REVIEW_STATES.OPEN,
+          memberExplanation: "",
+          evidenceRequested: "PSV / commercial registration or ride-hailing operator evidence",
+          resolution: null,
+          effectOnCalculation: "NONE_UNTIL_REVIEWED"
         });
-        confidenceScores.push(0.92);
-        overallRiskScore += 0.92;
       }
     });
   }
 
-  // FLAG 18 (was "Multi-Household Income Splitting (Polygamous / Split
-  // Families)"). FIX (audit v2): polygamous marriage is legally recognised
-  // in Kenya (Marriage Act 2014) and is most common in exactly the ASAL /
-  // pastoralist communities this codebase elsewhere grants a *higher*
-  // dependency cap for (see the 40% ASAL cap above, justified in
-  // ASSUMPTIONS.docx by citing Art. 56 protection for those same families).
-  // Flagging that population as fraud suspects here directly contradicted
-  // that protection and carried real Art. 27(4) discrimination exposure.
-  // AGI consolidation across linked households is still a legitimate thing
-  // to do administratively — it just isn't evidence of fraud by itself, so
-  // it no longer feeds the fraud score. A fraud flag now requires linkage
-  // counts well beyond what any normal family structure (polygamous or not)
-  // produces, and never fires in ASAL counties at all.
-  const householdConsolidationNote = contextData.iprsHouseholdLinkages > 1
-    ? `IPRS shows ${contextData.iprsHouseholdLinkages} linked households — AGI consolidated across all of them before applying the dependency ratio. This is routine processing, not a fraud signal.`
-    : null;
+  let kraCheckStatus = "NOT CHECKED — NO INDEPENDENT REGISTRY RECORD AVAILABLE";
+  const kraRecord = registry?.kra && typeof registry.kra === "object" ? registry.kra : null;
+  if (kraRecord) {
+    const provenance =
+      registry?.provenance === "SYNTHETIC_DEMO_RECORD" || kraRecord.provenance === "SYNTHETIC_DEMO_RECORD"
+        ? "SYNTHETIC_DEMO_RECORD"
+        : "EXTERNAL_RECORD";
+    kraCheckStatus = `CHECKED (${provenance})`;
 
-  if (contextData.iprsHouseholdLinkages > 4 && !ASAL_COUNTIES[d.county]) {
-    fraudFlags.push({
-      name: 'Unusually High Household Linkage Count',
-      reason: `IPRS shows ${contextData.iprsHouseholdLinkages} linked households outside an ASAL county — well above typical family-structure counts (including polygamous ones). Worth a look, not an accusation.`,
-      confidence: 0.45,
-      severity: 'MEDIUM',
-      action: 'Manual review of linked-household declarations before adjusting dependency ratio'
-    });
-    confidenceScores.push(0.45);
-    overallRiskScore += 0.45;
+    if (
+      Number.isFinite(Number(kraRecord.annualIncomeKsh)) &&
+      Number.isFinite(Number(d.monthlyNetEarnedIncome)) &&
+      Math.abs(Number(kraRecord.annualIncomeKsh) - Number(d.monthlyNetEarnedIncome) * 12) > 120000
+    ) {
+      discrepancies.push({
+        id: "DISC-KRA-INCOME",
+        field: "annualEarnedIncome",
+        declaredValue: `KSh ${(Number(d.monthlyNetEarnedIncome) * 12).toLocaleString()} / yr`,
+        recordedValue: `KSh ${Number(kraRecord.annualIncomeKsh).toLocaleString()} / yr`,
+        source: "KRA iTax (demonstration adapter)",
+        provenance,
+        reviewStatus: DISCREPANCY_REVIEW_STATES.OPEN,
+        memberExplanation: "",
+        evidenceRequested: "Recent business cashbook or KRA filing reconciliation",
+        resolution: null,
+        effectOnCalculation: "NONE_UNTIL_REVIEWED"
+      });
+    }
   }
 
-  // Calculate a combined heuristic rule score (0-100), not a statistical percentile.
-  // FIX (audit v2): the fixed-last-time formula below (1 - Π(1-c)) is the
-  // correct way to combine *independent* evidence, but several flags above
-  // are tagged `cluster: 'household_size'` because they all key off the
-  // same underlying fact (Flags 1, 6, 9 all react to d.householdSize). A
-  // 23-year-old with a 13-person household could trip Flag 1 and Flag 6
-  // from one data point, and naive independent-compounding reported that
-  // as 96% ("two separate pieces of damning evidence") when it's really one
-  // fact viewed twice. Flags sharing a cluster are now first collapsed to
-  // their single highest confidence score before compounding across
-  // (still-treated-as-independent) clusters.
-  let fraudRiskPercentile = 0;
-  if (confidenceScores.length > 0) {
-    const byCluster = new Map(); // cluster key -> max confidence in that cluster
-    const uncorrelated = [];
-    fraudFlags.forEach((flag, i) => {
-      const c = confidenceScores[i];
-      if (flag.cluster) {
-        byCluster.set(flag.cluster, Math.max(byCluster.get(flag.cluster) ?? 0, c));
-      } else {
-        uncorrelated.push(c);
-      }
-    });
-    const dedupedScores = [...byCluster.values(), ...uncorrelated];
-    const combined = 1 - dedupedScores.reduce((acc, c) => acc * (1 - c), 1);
-    fraudRiskPercentile = Math.min(100, Math.round(combined * 100));
+  const iprsRecord = registry?.iprs && typeof registry.iprs === "object" ? registry.iprs : null;
+  let iprsCheckStatus = "NOT CHECKED — NO INDEPENDENT REGISTRY RECORD AVAILABLE";
+  if (iprsRecord) {
+    const provenance =
+      registry?.provenance === "SYNTHETIC_DEMO_RECORD" || iprsRecord.provenance === "SYNTHETIC_DEMO_RECORD"
+        ? "SYNTHETIC_DEMO_RECORD"
+        : "EXTERNAL_RECORD";
+    iprsCheckStatus = `CHECKED (${provenance})`;
+    if (iprsRecord.county && d.county && String(iprsRecord.county) !== String(d.county)) {
+      discrepancies.push({
+        id: "DISC-IPRS-COUNTY",
+        field: "county",
+        declaredValue: String(d.county),
+        recordedValue: String(iprsRecord.county),
+        source: "IPRS (demonstration adapter)",
+        provenance,
+        reviewStatus: DISCREPANCY_REVIEW_STATES.OPEN,
+        memberExplanation: "",
+        evidenceRequested: "Current residence or tenancy clarification",
+        resolution: null,
+        effectOnCalculation: "NONE_UNTIL_REVIEWED"
+      });
+    }
   }
 
   return {
-    fraudFlags: fraudFlags,
-    householdConsolidationNote: householdConsolidationNote, // administrative, not a fraud signal — see Flag 18 fix
-    overallRiskScore: overallRiskScore,
-    heuristicRiskScore: fraudRiskPercentile,
-    fraudRiskPercentile: fraudRiskPercentile, // Legacy field name retained for existing callers; this is not a statistical percentile.
-    flagCount: fraudFlags.length,
-    requiresManualReview: fraudRiskPercentile > 50,
-    severityLevel: fraudRiskPercentile > 70 ? 'CRITICAL' : fraudRiskPercentile > 50 ? 'HIGH' : 'LOW',
-    recommendation: fraudRiskPercentile > 70
-      ? 'PROTOTYPE SUGGESTION: Refer for human review. No officer is notified and no assessment is automatically rejected.'
-      : fraudRiskPercentile > 50
-        ? 'PROTOTYPE SUGGESTION: Arrange manual verification before relying on the assessment.'
-        : 'No high-risk rule threshold was reached. Continue normal verification; this is not a fraud clearance.',
+    discrepancyRecords: discrepancies,
+    discrepancyCount: discrepancies.length,
+    effectOnCalculation: "NONE_UNTIL_REVIEWED",
+    registryCheckStatus: {
+      ntsa: ntsaCheckStatus,
+      kra: kraCheckStatus,
+      iprs: iprsCheckStatus
+    },
+    notice: discrepancies.length > 0
+      ? "Discrepancy records identify differences between member declarations and a separate synthetic/external source for human review. Unresolved discrepancies never establish fraud and never alter the calculated contribution."
+      : "No independent registry mismatches recorded. Missing external registries are marked Not checked, not treated as suspicious.",
     timestamp: new Date().toISOString()
   };
 }
 
 /**
- * Generates fraud statistics for dashboard/reporting
+ * Summarizes discrepancy records across a synthetic population without assigning
+ * uncalibrated fraud scores or fabricated loss amounts.
  */
-export function generateFraudStatistics(populationSample = []) {
-  let totalAssessments = populationSample.length;
-  let flaggedAssessments = 0;
-  let criticalFlags = 0;
-  let highFlags = 0;
-  let mediumFlags = 0;
-  let lowFlags = 0;
-  let allFlags = [];
+export function summarizeDiscrepancyStatistics(populationSample = []) {
+  const totalAssessments = populationSample.length;
+  let casesWithDiscrepancies = 0;
+  let openCount = 0;
+  const byField = {};
 
-  populationSample.forEach(assessment => {
-    if (assessment.fraudRisk && assessment.fraudRisk.fraudFlags.length > 0) {
-      flaggedAssessments++;
-      assessment.fraudRisk.fraudFlags.forEach(flag => {
-        allFlags.push(flag);
-        if (flag.severity === 'CRITICAL') criticalFlags++;
-        else if (flag.severity === 'HIGH') highFlags++;
-        else if (flag.severity === 'MEDIUM') mediumFlags++;
-        else lowFlags++;
+  populationSample.forEach((assessment) => {
+    const records = assessment.discrepancyReport?.discrepancyRecords || [];
+    if (records.length > 0) {
+      casesWithDiscrepancies++;
+      records.forEach((rec) => {
+        if (rec.reviewStatus === DISCREPANCY_REVIEW_STATES.OPEN) openCount++;
+        byField[rec.field] = (byField[rec.field] || 0) + 1;
       });
     }
   });
 
   return {
-    totalAssessments: totalAssessments,
-    flaggedAssessments: flaggedAssessments,
-    flagRate: ((flaggedAssessments / totalAssessments) * 100).toFixed(2) + '%',
-    criticalFlags: criticalFlags,
-    highFlags: highFlags,
-    mediumFlags: mediumFlags,
-    lowFlags: lowFlags,
-    mostCommonFlags: allFlags
-      .reduce((acc, flag) => {
-        const existing = acc.find(f => f.name === flag.name);
-        if (existing) existing.count++;
-        else acc.push({ name: flag.name, count: 1 });
-        return acc;
-      }, [])
+    totalAssessments,
+    casesWithDiscrepancies,
+    openCount,
+    discrepancyRate: totalAssessments > 0 ? `${((casesWithDiscrepancies / totalAssessments) * 100).toFixed(2)}%` : "0.00%",
+    mostCommonDiscrepancies: Object.entries(byField)
+      .map(([field, count]) => ({ field, count }))
       .sort((a, b) => b.count - a.count)
-      .slice(0, 5),
-    // FIX (audit v2): this used to be `flaggedAssessments * 2500` — a
-    // citation-free round number multiplied by FLAGGED (not confirmed)
-    // cases, presented as "estimated fraud losses". Flagged means
-    // "pending manual review", not "proven fraudulent"; the two should
-    // never be conflated in a number a reviewer might quote as fact.
-    // This reports something real and derivable instead: the monthly
-    // contribution value currently tied up in HIGH/CRITICAL cases awaiting
-    // review — a workload/exposure figure, explicitly not a loss claim.
-    contributionValueUnderReview: populationSample.reduce((sum, a) => {
-      const isHighOrCritical = a.fraudRisk?.severityLevel === 'CRITICAL' || a.fraudRisk?.severityLevel === 'HIGH';
-      if (!isHighOrCritical) return sum;
-      const monthly = a.proposedResult?.monthlyContribution ?? a.proposedResult?.monthly ?? 0;
-      return sum + monthly;
-    }, 0),
-    contributionValueUnderReviewCaveat: 'Sum of monthly contributions for HIGH/CRITICAL-flagged cases only. This is exposure pending manual review, not a confirmed loss figure — most flags will not turn out to be fraud.'
+      .slice(0, 5)
   };
 }
 
 /**
- * Analyzes household sector/livelihood to provide context on income sustainability
+ * Builds a descriptive, declaration-based livelihood summary strictly from active
+ * member-declared earned income sources. Never infers employment or livelihood
+ * from assets, retained bank/mobile balances, borrowing defaults, KRA PIN type,
+ * land acreage, or livestock counts, and never emits unvalidated sector scores.
  */
-export function analyzeSector(d) {
-  let sector = 'Informal';
-  let sectorScore = 0;
-  let sustainability = 'LOW';
-  let vulnerabilities = [];
-  let opportunities = [];
+export function analyzeSector(d = {}) {
+  const snapshot = d?.incomeAssessmentSnapshot && typeof d.incomeAssessmentSnapshot === "object"
+    ? d.incomeAssessmentSnapshot
+    : null;
+  const snapshotLines = Array.isArray(snapshot?.lines) ? snapshot.lines : [];
+  const rawSources = Array.isArray(d?.incomeSources) ? d.incomeSources : [];
 
-  // Determine primary sector
-  const hasLivestock = d.livestockCount > 0;
-  const hasLand = d.landAcreage > 0;
-  const hasBusiness = d.kraPinType === 'BUSINESS' || (d.grossMpesaMonthly > 30000 && d.avgRetainedBalance > 5000);
-  const hasEmployment = d.isNtsaVerified || (d.avgRetainedBalance > 20000 && d.fulizaDefaults === 0);
-  const inAsal = Object.keys(ASAL_COUNTIES).includes(d.county);
+  const earnedEntries = snapshotLines.length > 0
+    ? snapshotLines.filter(
+        (line) =>
+          line?.isActive !== false &&
+          (line.bucket === "EARNED" || INCOME_SOURCE_RULES[line?.sourceType]?.bucket === "EARNED")
+      )
+    : rawSources.filter(
+        (src) =>
+          src?.isActive !== false &&
+          INCOME_SOURCE_RULES[src?.sourceType]?.bucket === "EARNED"
+      );
 
-  if (hasEmployment) {
-    sector = 'Salaried Employment';
-    sectorScore = 85;
-    sustainability = 'HIGH';
-    opportunities.push('Pension eligibility pathway');
-    opportunities.push('Benefits portability across regions');
-  } else if (hasBusiness && d.householdSize < 6) {
-    sector = 'Micro-Business';
-    sectorScore = 65;
-    sustainability = 'MEDIUM';
-    vulnerabilities.push('Seasonal cash flow volatility');
-    vulnerabilities.push('Limited access to formal credit');
-    opportunities.push('Business formalization incentives');
-    opportunities.push('Digital payment infrastructure investment');
-  } else if (hasLivestock || (hasLand && inAsal)) {
-    sector = 'Pastoralism/Agro-Pastoral';
-    sectorScore = 40;
-    sustainability = 'LOW';
-    vulnerabilities.push('Climate-dependent income');
-    vulnerabilities.push('Asset liquidation risk during drought');
-    vulnerabilities.push('Market price volatility');
-    opportunities.push('Climate risk insurance products');
-    opportunities.push('Value-chain development (dairy, honey)');
-  } else if (hasLand && !inAsal) {
-    sector = 'Subsistence Farming';
-    sectorScore = 55;
-    sustainability = 'LOW';
-    vulnerabilities.push('Single-season income cycles');
-    vulnerabilities.push('Land subdivision over generations');
-    opportunities.push('Cooperative marketing access');
-    opportunities.push('Improved seed/input subsidies');
-  } else if (getAssets(d).includes('MOTORCYCLE') || getAssets(d).includes('CAR')) {
-    sector = 'Transport/Logistics';
-    sectorScore = 60;
-    sustainability = 'MEDIUM';
-    vulnerabilities.push('Fuel price sensitivity');
-    vulnerabilities.push('Vehicle maintenance costs');
-    opportunities.push('Fuel subsidy programs');
-    opportunities.push('Fleet tracking technology');
-  } else {
-    sector = 'Informal Vending/Casual Labor';
-    sectorScore = 35;
-    sustainability = 'VERY LOW';
-    vulnerabilities.push('No income security');
-    vulnerabilities.push('High transaction costs (Fuliza)');
-    vulnerabilities.push('Zero asset accumulation');
-    opportunities.push('SACCO/group formation incentives');
-    opportunities.push('Skills training programs');
-  }
+  const livelihoodSources = earnedEntries.map((entry) => {
+    const rule = INCOME_SOURCE_RULES[entry.sourceType] || INCOME_SOURCE_RULES.OTHER_EARNED;
+    const rawLabel = String(entry.label || "").trim();
+    const assessmentStatus =
+      entry.periodStatus ||
+      snapshot?.calculationStatus ||
+      "DECLARED_PENDING_CALCULATION";
+
+    return {
+      sourceId: entry.sourceId || entry.id || null,
+      sourceType: entry.sourceType,
+      label: rule.label,
+      declaredTitle: rawLabel && rawLabel !== rule.label ? rawLabel : null,
+      observationMonths: entry.observationMonths ?? entry.monthsObserved ?? null,
+      isSeasonal: entry.isSeasonal === true,
+      provenance: "MEMBER_DECLARED",
+      assessmentStatus
+    };
+  });
+
+  const hasExplicitZero =
+    d?.hasNoEarnedIncome === true ||
+    snapshot?.hasDeclaredNoEarnedIncome === true ||
+    snapshot?.calculationStatus === "CALCULATED_EXPLICIT_ZERO_EARNED";
+
+  const status =
+    livelihoodSources.length > 0
+      ? "MEMBER_DECLARED"
+      : hasExplicitZero
+        ? "MEMBER_DECLARED_NO_EARNED_INCOME"
+        : "NOT_SPECIFIED";
+
+  const uniqueLabels = [...new Set(livelihoodSources.map((s) => s.label))];
+  const summaryLabel =
+    uniqueLabels.length > 0
+      ? uniqueLabels.join(" + ")
+      : hasExplicitZero
+        ? "No earned livelihood source declared"
+        : "Not specified";
 
   return {
-    sector: sector,
-    sectorScore: sectorScore,
-    sustainability: sustainability,
-    vulnerabilities: vulnerabilities,
-    opportunities: opportunities,
-    recommendation: `${sector} households require ${sustainability === 'HIGH' ? 'standard monitoring' : sustainability === 'MEDIUM' ? 'seasonal payment flexibility' : 'enhanced support programs and livelihood interventions'}`
+    status,
+    summaryLabel,
+    sector: summaryLabel,
+    livelihoodSources,
+    sourceCount: livelihoodSources.length,
+    sectorScore: null,
+    sustainability: null,
+    resilienceClassification: null,
+    vulnerabilities: [],
+    opportunities: [],
+    externalVerification: "NOT_CONNECTED",
+    explanation:
+      "Livelihood categories reflect reported income sources and are descriptive only. These livelihood descriptions are based on information supplied for the prototype assessment. They do not independently establish employment, business registration, asset ownership or income sustainability.",
+    recommendation: null
   };
 }
 
@@ -1889,10 +1630,17 @@ export function calculateModelOutputDifference(current, proposed) {
     percentageDifference: Math.round(percentageDifference * 10) / 10,
     direction,
     breakdown: {
-      baselineAnnualAssessedKsh: Math.round(current?.annualIncome || (currentCharge * 12) / 0.0275),
+      baselineAnnualAssessedKsh: Math.round(
+        current?.annualIncome ||
+        (currentCharge * CONTRIBUTION_POLICY_CONFIG.annualisationMonths) / CONTRIBUTION_POLICY_CONFIG.rate
+      ),
       proposedAnnualEstimatedKsh: Math.round(proposed?.estimatedAnnualIncome || proposed?.annualIncome || 0),
-      baselineMonthlyFloorApplied: current?.minimumContributionFloorApplied ?? (currentCharge === 300),
-      proposedMonthlyFloorApplied: proposed?.minimumContributionFloorApplied ?? (proposedCharge === 300),
+      baselineMonthlyFloorApplied:
+        current?.minimumContributionFloorApplied ??
+        (currentCharge === CONTRIBUTION_POLICY_CONFIG.monthlyMinimumKsh),
+      proposedMonthlyFloorApplied:
+        proposed?.minimumContributionFloorApplied ??
+        (proposedCharge === CONTRIBUTION_POLICY_CONFIG.monthlyMinimumKsh),
     },
     summary: differenceKsh > 0
       ? `Illustrative baseline calculates KSh ${Math.round(differenceKsh).toLocaleString()} more per month than the proposed model.`
@@ -2121,16 +1869,16 @@ export function generateRevenueStressTest(totalPopulation = 15500000, avgContrib
 
 /**
  * Creates a demo assessment-record object for the current browser application.
- * The object contains selected inputs/outputs and retention schedule metadata, but the app does
+ * The object contains selected inputs/outputs and prototype audit-retention metadata, but the app does
  * not persist it to a backend. This is not an immutable or durable statutory audit record.
  * @param {Object} inputs - The household data (d)
  * @param {Object} currentResult - Result from calculateCurrentModel
  * @param {Object} proposedResult - Result from calculateProposedModel
- * @param {Object} fraudRisk - Result from calculateFraudRisk
+ * @param {Object} discrepancyReport - Result from evaluateAssessmentDiscrepancies
  * @param {string} officerId - ID of the officer conducting the assessment (default: 'SYSTEM')
  * @returns {Object} Immutable audit record
  */
-export function createAuditRecord(inputs, currentResult, proposedResult, fraudRisk, officerId = 'SYSTEM', modelVersions = null, adminParams = {}) {
+export function createAuditRecord(inputs, currentResult, proposedResult, discrepancyReport = null, officerId = 'SYSTEM', modelVersions = null, adminParams = {}) {
   const now = new Date();
   // FIX (audit v2): Math.random() is not appropriate for an "immutable audit
   // record" ID (not cryptographically secure, theoretically guessable).
@@ -2150,12 +1898,24 @@ export function createAuditRecord(inputs, currentResult, proposedResult, fraudRi
     inputs?.commonAssessmentPeriod ||
     DEFAULT_COMMON_ASSESSMENT_PERIOD;
 
+  const calculationResultSnapshot =
+    inputs?.incomeAssessmentSnapshot &&
+    typeof inputs.incomeAssessmentSnapshot === "object"
+      ? inputs.incomeAssessmentSnapshot
+      : null;
+
   const declarationVerification = createDeclarationVerificationRecord({
     inputs: reproducibleInputSnapshot,
     commonAssessmentPeriod: frozenPeriod,
     adminParams,
-    modelVersion: modelVersions?.declaredIncome?.id || proposedResult?.modelVersion || 'declared-income-agi-v1.1',
-    calculationVersion: inputs?.incomeAssessmentSnapshot?.calculationVersion || 'household-income-ledger-v1.2'
+    calculationResult: calculationResultSnapshot,
+    modelVersion:
+      modelVersions?.declaredIncome?.id ||
+      proposedResult?.modelVersion ||
+      CURRENT_DECLARED_INCOME_MODEL_ID,
+    calculationVersion:
+      calculationResultSnapshot?.calculationVersion ||
+      CURRENT_HOUSEHOLD_INCOME_LEDGER_VERSION
   });
 
   return {
@@ -2167,7 +1927,7 @@ export function createAuditRecord(inputs, currentResult, proposedResult, fraudRi
     // docstring for the remaining server-side-pepper caveat.
     citizenIdHash: hashMsisdn(inputs.msisdn),
     createdAt: now.toISOString(),
-    algorithmVersion: modelVersions?.declaredIncome?.id || proposedResult?.modelVersion || 'declared-income-agi-v1',
+    algorithmVersion: modelVersions?.declaredIncome?.id || proposedResult?.modelVersion || CURRENT_DECLARED_INCOME_MODEL_ID,
     status: 'LOCAL_DEMONSTRATION',
     isOfficialSubmission: false,
     appealStatus: null,
@@ -2202,7 +1962,7 @@ export function createAuditRecord(inputs, currentResult, proposedResult, fraudRi
         tier: currentResult.tier
       },
       proposedModel: {
-        version: modelVersions?.declaredIncome?.id || proposedResult?.modelVersion || 'declared-income-agi-v1.1',
+        version: modelVersions?.declaredIncome?.id || proposedResult?.modelVersion || CURRENT_DECLARED_INCOME_MODEL_ID,
         adjustedGrossIncome: proposedResult.adjustedGrossIncome,
         monthlyContribution: proposedResult.monthly || proposedResult.monthlyContribution,
         minimumContributionFloorApplied: proposedResult.minimumContributionFloorApplied ?? null,
@@ -2232,12 +1992,16 @@ export function createAuditRecord(inputs, currentResult, proposedResult, fraudRi
         }
       } : null
     },
-    fraudFlags: fraudRisk?.fraudFlags?.map(f => f.name) || [],
-    fraudRiskPercentile: fraudRisk?.fraudRiskPercentile || 0,
+    discrepancyRecords: discrepancyReport?.discrepancyRecords || [],
+    registryCheckStatus: discrepancyReport?.registryCheckStatus || {
+      ntsa: "NOT CHECKED — NO INDEPENDENT REGISTRY RECORD AVAILABLE",
+      kra: "NOT CHECKED — NO INDEPENDENT REGISTRY RECORD AVAILABLE",
+      iprs: "NOT CHECKED — NO INDEPENDENT REGISTRY RECORD AVAILABLE"
+    },
     createdBy: officerId,
     modifiedHistory: [],
     retentionPolicy: {
-      policy: 'No statutory retention policy is implemented. This record exists in browser memory only and is cleared when the session is reloaded unless manually exported.',
+      policy: 'Prototype audit-retention metadata. Retention periods and lawful processing requirements require determination by the responsible data controller. Browser session memory only (cleared on reload unless exported).',
       backendRetentionImplemented: false,
       deletionEnforced: false
     }
@@ -2359,8 +2123,8 @@ export function generateSyntheticPopulation(n = 300, adminParams = {}) {
     const lassoAnnual = calculateCurrentModel(inputs);
     const currentResult = calculateCurrentModelContribution(lassoAnnual);
     const proposedResult = calculateProposedModel(inputs, adminParams);
-    const fraudRisk = calculateFraudRisk(inputs, { iprsHouseholdLinkages: randBool(0.06) ? randInt(2, 5) : 1 });
-    population.push({ inputs, currentResult, proposedResult, fraudRisk });
+    const discrepancyReport = evaluateAssessmentDiscrepancies(inputs, null);
+    population.push({ inputs, currentResult, proposedResult, discrepancyReport });
   }
   return population;
 }

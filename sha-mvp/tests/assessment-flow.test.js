@@ -287,7 +287,8 @@ test("Criterion 8: other financial flows remain strictly separate from earned in
   ];
 
   const calc = calculateHouseholdIncome(sources, undefined, {
-    trustedFlowDecisions: {
+    allowDemonstrationDecisions: true,
+    demonstrationFlowDecisions: {
       chama: {
         flowId: "chama",
         decisionId: "TEST-SYNTH-CHAMA",
@@ -345,7 +346,7 @@ test("Criterion 9: the review summary displays MEMBER_REPORTED status and protot
 
   assert.equal(review.status, "MEMBER_REPORTED");
   assert.equal(review.provenance, "Unverified household declaration");
-  assert.equal(review.calculationVersion, "household-income-ledger-v1.2");
+  assert.equal(review.calculationVersion, "household-income-ledger-v1.3");
   assert.ok(review.disclaimer.includes("not an official SHA means-testing assessment") || review.disclaimer.includes("not an official SHA determination"));
   assert.equal(review.household.county, "Kisumu");
   assert.equal(review.household.householdSize, 4);

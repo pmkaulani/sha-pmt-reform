@@ -211,3 +211,68 @@ test("Presentation v3: formatV3TextStatement preserves long asset lists without 
   assert.ok(text.includes("Radio, Smartphone, TV, Fridge, Computer, Car"));
   assert.ok(text.includes("External records: Not connected"));
 });
+
+
+test("Presentation exhibit redesign: strictly light theme across all slides, chapter metadata, bespoke SVG artwork, and interactive controls", async () => {
+  const { MAIN_SLIDES, APPENDIX_SLIDES } = await import("../src/presentation/presentation-slides.js");
+  const presentationSource = fs.readFileSync(
+    path.resolve(__dirname, "../src/presentation/PresentationV3.jsx"),
+    "utf8"
+  );
+  const deckShellSource = fs.readFileSync(
+    path.resolve(__dirname, "../src/presentation/DeckShell.jsx"),
+    "utf8"
+  );
+  const graphicsSource = fs.readFileSync(
+    path.resolve(__dirname, "../src/presentation/PresentationGraphics.jsx"),
+    "utf8"
+  );
+  const cssSource = fs.readFileSync(
+    path.resolve(__dirname, "../src/presentation/presentation-v3.css"),
+    "utf8"
+  );
+
+  // Every main slide and appendix enforces theme: "light" (no dark/charcoal slide modes)
+  assert.equal(MAIN_SLIDES.length, 12);
+  assert.equal(APPENDIX_SLIDES.length, 2);
+  for (const slide of [...MAIN_SLIDES, ...APPENDIX_SLIDES]) {
+    assert.equal(slide.theme, "light", `Slide ${slide.id} must remain light theme`);
+    assert.ok(slide.chapter, `Slide ${slide.id} must belong to a named chapter`);
+    assert.ok(slide.motif, `Slide ${slide.id} must declare a visual overview motif`);
+  }
+
+  // Design tokens and reduced-motion rules present in CSS
+  assert.match(cssSource, /--sha-canvas:\s*#FFFFFF/);
+  assert.match(cssSource, /--sha-canvas-soft:\s*#F5F9FC/);
+  assert.match(cssSource, /--sha-blue:\s*#286E9D/);
+  assert.match(cssSource, /--sha-green:\s*#397B62/);
+  assert.match(cssSource, /--sha-gold:\s*#A77B3C/);
+  assert.match(cssSource, /--sha-red:\s*#A84B46/);
+  assert.match(cssSource, /@media \(prefers-reduced-motion: reduce\)/);
+
+  // Bespoke vector graphics components exist without dark backgrounds
+  assert.match(graphicsSource, /export function CoverProcessDiagram/);
+  assert.match(graphicsSource, /export function WanjiruTraderIllustration/);
+  assert.match(graphicsSource, /export function WanjikuFarmerIllustration/);
+  assert.match(graphicsSource, /export function SamuelBodabodaIllustration/);
+  assert.match(graphicsSource, /export function CaseStudyIllustration/);
+  assert.match(graphicsSource, /export function CashFlowBranchDiagram/);
+
+  // Chapter rail in DeckShell and interactive features in PresentationV3
+  assert.match(deckShellSource, /v3-chapter-rail/);
+  assert.match(deckShellSource, /v3-deck-shell--exhibit/);
+  assert.match(presentationSource, /CoverProcessDiagram/);
+  assert.match(presentationSource, /CaseStudyIllustration/);
+  assert.match(presentationSource, /CashFlowBranchDiagram/);
+  assert.match(presentationSource, /v3-waterfall-panel/);
+  assert.match(presentationSource, /v3-provenance-pipeline/);
+  assert.match(presentationSource, /v3-methods-light-grid/);
+  assert.match(presentationSource, /v3-receipt-exhibit-layout/);
+  assert.match(presentationSource, /v3-timeline-rail/);
+  assert.match(presentationSource, /v3-complaint-exhibit-grid/);
+
+  // Blocked classification & provenance integrity guardrails preserved
+  assert.match(presentationSource, /receipt\.isAssessmentBlocked/);
+  assert.match(presentationSource, /ASSESSMENT PENDING CLASSIFICATION REVIEW/);
+  assert.doesNotMatch(presentationSource, /allowDemonstrationDecisions/);
+});

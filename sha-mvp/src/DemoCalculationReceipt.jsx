@@ -1,14 +1,21 @@
 import React, { useState } from "react";
 import "./presentation/assessment-statement.css";
-import { buildReceiptViewModel } from "./presentation/receipt-view-model.js";
-import { recalculateCorrectedSource } from "./presentation/recalculate-correction.js";
+import { buildReceiptViewModel, resolveDemoPaymentDisplay } from "./presentation/receipt-view-model.js";
+import {
+  recalculateCorrectedSource,
+  parseStrictNonNegativeAmount
+} from "./presentation/recalculate-correction.js";
+import SourceCorrectionFields, {
+  CorrectionComparisonSummary,
+  buildCorrectionDraft,
+  buildCorrectionPayload
+} from "./presentation/SourceCorrectionFields.jsx";
 import { STATUTORY_CITATIONS } from "./lib/statutory-citations.js";
+import { formatNumericKsh, formatKshAmount } from "./lib/contribution-calculation.js";
 import { Copy, Check, FileText } from "lucide-react";
 
 function money(val) {
-  if (val == null) return "0";
-  const n = Number(val);
-  return Number.isFinite(n) ? n.toLocaleString("en-KE") : "0";
+  return formatNumericKsh(val);
 }
 
 export default function DemoCalculationReceipt({ results, adminParams = {}, S = {} }) {
@@ -31,18 +38,25 @@ export default function DemoCalculationReceipt({ results, adminParams = {}, S = 
   // Challenge inline drawer state (only 1 open at a time)
   const [activeChallengeId, setActiveChallengeId] = useState(null);
   const [correctedTurnover, setCorrectedTurnover] = useState("");
-  const [correctedCosts, setCorrectedCosts] = useState("");
+  const [correctionDraft, setCorrectionDraft] = useState(null);
   const [challengeReason, setChallengeReason] = useState("");
+  const [challengeEvidenceRef, setChallengeEvidenceRef] = useState("");
   const [recalcResult, setRecalcResult] = useState(null);
   const [recalcError, setRecalcError] = useState(null);
 
   const primarySource = receipt.incomeLines.length > 0 ? receipt.incomeLines[0] : null;
+  const primaryRawSource = primarySource
+    ? (Array.isArray(d.incomeSources) ? d.incomeSources : []).find(
+        (s) => String(s?.id) === String(primarySource.sourceId)
+      ) || null
+    : null;
 
   const toggleChallenge = (id) => {
     if (activeChallengeId === id) {
       setActiveChallengeId(null);
       setRecalcResult(null);
       setRecalcError(null);
+      setCorrectionDraft(null);
     } else {
       setActiveChallengeId(id);
       setRecalcError(null);
@@ -50,14 +64,21 @@ export default function DemoCalculationReceipt({ results, adminParams = {}, S = 
 
       if (id === "turnover" && primarySource) {
         setCorrectedTurnover(String(primarySource.grossReceivedKsh));
+        setCorrectionDraft(null);
         setChallengeReason("Audited customer receipts showed lower total turnover during low season");
+        setChallengeEvidenceRef("");
       } else if (id === "expenses" && primarySource) {
-        setCorrectedCosts(String(primarySource.costsKsh));
+        setCorrectionDraft(primaryRawSource ? buildCorrectionDraft(primaryRawSource) : null);
         setChallengeReason("Documented wholesale supplier receipts for dry goods stock were omitted");
+        setChallengeEvidenceRef("");
       } else if (id === "dependants") {
+        setCorrectionDraft(null);
         setChallengeReason("Household member completed schooling and moved away to work");
+        setChallengeEvidenceRef("");
       } else {
+        setCorrectionDraft(null);
         setChallengeReason("");
+        setChallengeEvidenceRef("");
       }
     }
   };
@@ -70,34 +91,33 @@ export default function DemoCalculationReceipt({ results, adminParams = {}, S = 
         if (!primarySource) {
           throw new Error("No active income source is available to modify.");
         }
-        const val = Number(correctedTurnover);
-        if (!Number.isFinite(val) || val < 0) {
-          throw new Error("Please enter a valid non-negative turnover amount.");
-        }
+        const val = parseStrictNonNegativeAmount(correctedTurnover, "gross receipts");
         const res = recalculateCorrectedSource({
           originalInputs: d,
           originalResults: results,
           sourceId: primarySource.sourceId,
           correctedAmountReceivedKsh: val,
           adminParams,
-          explanation: challengeReason || "Corrected gross turnover declaration"
+          explanation: challengeReason || "Corrected gross turnover declaration",
+          evidenceRef: challengeEvidenceRef
         });
         setRecalcResult({ ...res, type: "turnover" });
       } else if (id === "expenses") {
-        if (!primarySource) {
+        if (!primarySource || !primaryRawSource || !correctionDraft) {
           throw new Error("No active income source is available to modify.");
         }
-        const val = Number(correctedCosts);
-        if (!Number.isFinite(val) || val < 0) {
-          throw new Error("Please enter a valid non-negative operating expenses amount.");
-        }
+        const payload = buildCorrectionPayload(primaryRawSource, correctionDraft, {
+          includeGross: false,
+          includeCosts: true
+        });
         const res = recalculateCorrectedSource({
           originalInputs: d,
           originalResults: results,
           sourceId: primarySource.sourceId,
-          correctedCostsKsh: val,
+          ...payload,
           adminParams,
-          explanation: challengeReason || "Corrected operating expenses declaration"
+          explanation: challengeReason || "Corrected operating costs declaration",
+          evidenceRef: challengeEvidenceRef
         });
         setRecalcResult({ ...res, type: "expenses" });
       } else {
@@ -108,6 +128,7 @@ export default function DemoCalculationReceipt({ results, adminParams = {}, S = 
       }
     } catch (err) {
       setRecalcError(err.message);
+      setRecalcResult(null);
     }
   };
 
@@ -125,10 +146,20 @@ export default function DemoCalculationReceipt({ results, adminParams = {}, S = 
       : "Not recorded";
     const classification = receipt.household.classification || "Standard Assessment Tier";
 
-    const monthlyContrib = money(receipt.contribution.finalMonthlyEquivalent);
-    const authAnnual = receipt.contribution.authoritativeAnnualContribution ?? receipt.contribution.illustrativeAnnualEquivalent;
-    const annualContrib = money(authAnnual);
-    const isMonthlyRounded = receipt.contribution.isMonthlyEquivalentRounded === true;
+    const isBlocked =
+      receipt.isAssessmentBlocked === true ||
+      receipt.isContributionAvailable === false ||
+      !Number.isFinite(receipt.contribution?.finalMonthlyEquivalent);
+    const monthlyContrib = isBlocked
+      ? "Not determined — assessment pending review"
+      : money(receipt.contribution.finalMonthlyEquivalent);
+    const authAnnual = isBlocked
+      ? null
+      : (receipt.contribution.authoritativeAnnualContribution ?? null);
+    const annualContrib = isBlocked
+      ? "Not determined — assessment pending review"
+      : (authAnnual != null ? money(authAnnual) : "Not determined");
+    const isMonthlyRounded = !isBlocked && receipt.contribution.isMonthlyEquivalentRounded === true;
 
     const grossAnnual = money(receipt.totals.totalGrossAnnualKsh);
     const grossMonthly = money(receipt.totals.totalGrossMonthlyKsh);
@@ -146,10 +177,18 @@ export default function DemoCalculationReceipt({ results, adminParams = {}, S = 
     const zeroFloor = money(receipt.reconciliation.zeroFloorAdjustment);
     const agi = money(receipt.reconciliation.adjustedGrossIncomeKsh);
     const annualPrem = money(receipt.contribution.annualContributionAtRate);
+    const exactMonthly = money(receipt.contribution.exactMonthlyEquivalent ?? receipt.contribution.finalMonthlyEquivalent);
+    const monthlyBeforeFloor = money(receipt.contribution.monthlyEquivalentBeforeFloor ?? receipt.contribution.exactMonthlyEquivalent);
+    const assistanceBoundary = receipt.financialAssistanceBoundary;
 
-    const paymentRef = receipt.mockPayment?.receiptReference || "DEMO-MPESA-20261123-98421";
-    const payChannel = receipt.mockPayment?.channel || "M-Pesa Paybill 200222 (Afya Yangu)";
-    const payFreq = receipt.mockPayment?.frequency || `Monthly (Option for KSh ${Math.round(receipt.contribution.finalMonthlyEquivalent / 4)}/wk via Lipa Pole Pole)`;
+    const paymentDisplay = receipt.paymentDisplay || resolveDemoPaymentDisplay(receipt.mockPayment);
+    const paymentRef = paymentDisplay.receiptReference;
+    const payChannel = paymentDisplay.channel;
+    const payAmountLine = paymentDisplay.hasSimulatedPayment
+      ? `KSh ${money(paymentDisplay.amountPaidKsh)}.00 (${paymentDisplay.referenceLabel})`
+      : "KSh 0.00 (No demonstration payment simulated; evaluated contribution above is separate)";
+    const payFreq = paymentDisplay.frequency;
+    const payStatus = paymentDisplay.statusLabel;
 
     return `${dividerDouble}
                  SOCIAL HEALTH AUTHORITY (SHA) — RESEARCH EVALUATION
@@ -159,8 +198,9 @@ Session Reference: ${ref.padEnd(42)} Date: ${date}
 Member Profile:    ${profile.padEnd(42)} County: ${county}
 Household Size:    ${hhSize.padEnd(42)} Classification: ${classification}
 ${dividerSingle}
-EVALUATED MONTHLY CONTRIBUTION:  KSh ${monthlyContrib} / month  (KSh ${annualContrib} / year)
-Statutory Basis: ${STATUTORY_CITATIONS.nonSalariedContribution} of ${STATUTORY_CITATIONS.legalNotice} (${STATUTORY_CITATIONS.annualRatePct} of Evaluated AGI)
+EVALUATED CONTRIBUTION:          ${isBlocked ? "ASSESSMENT PENDING REVIEW — CONTRIBUTION AMOUNT NOT YET DETERMINED" : `Authoritative Annual: KSh ${annualContrib} / year (${isMonthlyRounded ? `≈ KSh ${monthlyContrib} / month approx. · exact: KSh ${exactMonthly}/mo` : `KSh ${monthlyContrib} / month`})`}
+${!isBlocked && assistanceBoundary?.requiresAssistanceDisclaimer ? `Regulation 19 Boundary:        ${assistanceBoundary.obligationLabel}\n` : ""}Statutory Basis: ${STATUTORY_CITATIONS.nonSalariedContribution} of ${STATUTORY_CITATIONS.legalNotice} (${STATUTORY_CITATIONS.annualRatePct} of Evaluated AGI)
+Note: The prototype applies the statutory contribution-rate reference to an independently evaluated research AGI estimate. This estimate is not the SHA operational means-testing determination.
 ${dividerDouble}
 
 1. DECLARED HOUSEHOLD NET EARNED INCOME BASE
@@ -193,11 +233,14 @@ ${dividerSingle}
   FINAL ADJUSTED GROSS INCOME (AGI):       KSh ${agi}
   
   Statutory Rate (${STATUTORY_CITATIONS.nonSalariedRate}):       2.75%
-  Evaluated Annual Premium:                KSh ${annualPrem}
+  Annual at Statutory Rate:                KSh ${annualPrem} / year (exact monthly before floor: KSh ${monthlyBeforeFloor}/mo)
+  Authoritative Annual Contribution:       ${isBlocked ? "Not determined — assessment pending review" : `KSh ${annualContrib} / year`}
   ----------------------------------------------------
-  EVALUATED MONTHLY CONTRIBUTION:          KSh ${monthlyContrib} / month
-  ----------------------------------------------------
-  ✓ Arithmetic Reconciliation Verified (Difference = KSh 0)
+  EVALUATED MONTHLY EQUIVALENT:          ${isBlocked ? "Not determined — assessment pending review" : `${isMonthlyRounded ? "~" : ""}KSh ${monthlyContrib} / month${isMonthlyRounded ? ` (exact: KSh ${exactMonthly}/mo · do not multiply rounded monthly by 12)` : ""}`}
+  ${!isBlocked && assistanceBoundary?.requiresAssistanceDisclaimer ? `Regulation 19 Note:                      ${assistanceBoundary.obligationNotice}\n  ` : ""}----------------------------------------------------
+  ${receipt.reconciliation?.isReconciled === true
+    ? `✓ Arithmetic Reconciliation Verified (Difference = KSh ${receipt.reconciliation.baseReconciliationDifference ?? 0})`
+    : "⚠ Reconciliation Status: Unavailable or Pending Review"}
 
 4. CONTEXTUAL VERIFICATION STATUS
 ${dividerSingle}
@@ -210,9 +253,9 @@ DEMONSTRATION PAYMENT ACKNOWLEDGEMENT & MOCK RECEIPT
 ${dividerSingle}
 Receipt Reference:    ${paymentRef}
 Payment Channel:      ${payChannel}
-Amount Paid:          KSh ${monthlyContrib}.00
+Simulated Paid Amt:   ${payAmountLine}
 Payment Frequency:    ${payFreq}
-Status:               UNVERIFIED_DEMO_RECORD (Client-side simulation)
+Status:               ${payStatus}
 ${dividerDouble}
 PROTOTYPE LEGAL NOTICE: Illustrative output produced solely for technical demonstration under
 ${STATUTORY_CITATIONS.nonSalariedContribution} of ${STATUTORY_CITATIONS.legalNotice}. Does not constitute an official SHA demand note or tax invoice.
@@ -327,26 +370,52 @@ Applying the KSh ${STATUTORY_CITATIONS.monthlyFloorKsh} floor does not constitut
          ───────────────────────────────────────────────────────────────────────────── */}
       <div className="statement-summary-bar">
         <div className="statement-summary-main">
-          <div className="statement-summary-label">
-            AUTHORITATIVE ANNUAL CONTRIBUTION {receipt.contribution.isMonthlyEquivalentRounded ? "& APPROX. MONTHLY EQUIVALENT" : ""}
-          </div>
-          <div className="statement-summary-figure">
-            <span className="statement-summary-monthly">
-              KSh {money(receipt.contribution.authoritativeAnnualContribution ?? receipt.contribution.illustrativeAnnualEquivalent)} / year
-            </span>
-            <span className="statement-summary-annual">
-              ({receipt.contribution.isMonthlyEquivalentRounded
-                ? `≈ KSh ${money(receipt.contribution.finalMonthlyEquivalent)}/mo · exact KSh ${Number(receipt.contribution.exactMonthlyEquivalent).toFixed(2)}/mo`
-                : `KSh ${money(receipt.contribution.finalMonthlyEquivalent)} / month`})
-            </span>
-          </div>
-          <div className="statement-summary-note">
-            Statutory Basis: {STATUTORY_CITATIONS.nonSalariedContribution} of {STATUTORY_CITATIONS.legalNotice} ({STATUTORY_CITATIONS.annualRatePct} of Evaluated AGI). {receipt.contribution.roundingNote || ""}
-          </div>
+          {receipt.isAssessmentBlocked || !receipt.isContributionAvailable ? (
+            <>
+              <div className="statement-summary-label">
+                {receipt.assessmentStatusTitle || "ASSESSMENT PENDING REVIEW — CONTRIBUTION AMOUNT NOT YET DETERMINED"}
+              </div>
+              <div className="statement-summary-figure">
+                <span className="statement-summary-monthly">
+                  Not determined — assessment pending review
+                </span>
+              </div>
+              <div className="statement-summary-note">
+                {receipt.assessmentPendingMessage || "ASSESSMENT PENDING REVIEW — CONTRIBUTION AMOUNT NOT YET DETERMINED."}
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="statement-summary-label">
+                {receipt.financialAssistanceBoundary?.requiresAssistanceDisclaimer
+                  ? `${receipt.financialAssistanceBoundary.obligationLabel.toUpperCase()} — `
+                  : ""}
+                AUTHORITATIVE ANNUAL CONTRIBUTION {receipt.contribution.isMonthlyEquivalentRounded ? "& APPROX. MONTHLY EQUIVALENT" : ""}
+              </div>
+              <div className="statement-summary-figure">
+                <span className="statement-summary-monthly">
+                  KSh {money(receipt.contribution.authoritativeAnnualContribution ?? receipt.contribution.illustrativeAnnualEquivalent)} / year
+                </span>
+                <span className="statement-summary-annual">
+                  ({receipt.contribution.isMonthlyEquivalentRounded
+                    ? `≈ KSh ${money(receipt.contribution.finalMonthlyEquivalent)}/mo · exact ${formatKshAmount(receipt.contribution.exactMonthlyEquivalent)}/mo`
+                    : `KSh ${money(receipt.contribution.finalMonthlyEquivalent)} / month`})
+                </span>
+              </div>
+              <div className="statement-summary-note">
+                Statutory Basis: {STATUTORY_CITATIONS.nonSalariedContribution} of {STATUTORY_CITATIONS.legalNotice} ({STATUTORY_CITATIONS.annualRatePct} of Evaluated AGI). {receipt.contribution.roundingNote || ""}
+                {receipt.financialAssistanceBoundary?.requiresAssistanceDisclaimer ? ` ${receipt.financialAssistanceBoundary.obligationNotice}` : ""}
+              </div>
+            </>
+          )}
         </div>
 
         <div>
-          {receipt.contribution.minimumContributionFloorApplied ? (
+          {receipt.isAssessmentBlocked || !receipt.isContributionAvailable ? (
+            <span className="statement-summary-badge" style={{ background: "#fef2f2", color: "#991b1b", borderColor: "#fecaca" }}>
+              ASSESSMENT PENDING REVIEW
+            </span>
+          ) : receipt.contribution.minimumContributionFloorApplied ? (
             <span className="statement-summary-badge" style={{ background: "#fef3c7", color: "#92400e", borderColor: "#fde68a" }}>
               {STATUTORY_CITATIONS.nonSalariedFloor} Minimum Floor Applied (KSh {STATUTORY_CITATIONS.monthlyFloorKsh})
             </span>
@@ -376,7 +445,7 @@ Applying the KSh ${STATUTORY_CITATIONS.monthlyFloorKsh} floor does not constitut
             <div className="statement-section-heading">
               <span>1. DECLARED HOUSEHOLD NET EARNED INCOME BASE</span>
               <span className="statement-section-heading-note">
-                12-month calendar window · Operating expenses deducted
+                {receipt.commonAssessmentPeriod?.label || `${receipt.commonAssessmentPeriod?.startDate || "—"} to ${receipt.commonAssessmentPeriod?.endDate || "—"}`} · {receipt.commonAssessmentPeriod?.observedMonths ?? receipt.commonAssessmentPeriod?.windowMonths ?? "—"} months observed{receipt.commonAssessmentPeriod?.isAnnualised ? " (annualised)" : ""} · Operating expenses deducted
               </span>
             </div>
 
@@ -387,35 +456,39 @@ Applying the KSh ${STATUTORY_CITATIONS.monthlyFloorKsh} floor does not constitut
                     <th style={{ width: "40%" }}>Income Source</th>
                     <th className="num-col" style={{ width: "20%" }}>Gross Turnover</th>
                     <th className="num-col" style={{ width: "20%" }}>Operating Expenses</th>
-                    <th className="num-col" style={{ width: "20%" }}>Net Earnings (Annualised)</th>
+                    <th className="num-col" style={{ width: "20%" }}>Observed Net Earnings</th>
                   </tr>
                 </thead>
                 <tbody>
                   {receipt.incomeLines.length > 0 ? (
-                    receipt.incomeLines.map((line, idx) => (
+                    receipt.incomeLines.map((line, idx) => {
+                      const obsMonths = Math.max(1, Number(line.observationMonths) || Number(receipt.commonAssessmentPeriod?.observedMonths) || 12);
+                      const periodUnit = obsMonths === 12 ? "yr" : `${obsMonths} mo`;
+                      return (
                       <tr key={line.sourceId || idx}>
                         <td>
                           <strong>{line.label || "Retail Market Trader"}</strong>
                           <span className="num-sub">
-                            (Stock, Transport, Fees)
+                            ({obsMonths} mo observed · Stock &amp; Operating Costs)
                             {line.costOfGoodsSoldKsh > 0 ? ` · Stock: KSh ${money(line.costOfGoodsSoldKsh)}` : ""}
                             {line.operatingCostsKsh > 0 ? ` · Operating: KSh ${money(line.operatingCostsKsh)}` : ""}
                           </span>
                         </td>
                         <td className="num-col">
-                          KSh {money(line.grossReceivedKsh)} / yr
-                          <span className="num-sub">(KSh {money(Math.round(line.grossReceivedKsh / 12))} / mo)</span>
+                          KSh {money(line.grossReceivedKsh)} / {periodUnit}
+                          <span className="num-sub">(KSh {money(Math.round(line.grossReceivedKsh / obsMonths))} / mo)</span>
                         </td>
                         <td className="num-col" style={{ color: "#dc2626" }}>
-                          - KSh {money(line.costsKsh)} / yr
-                          <span className="num-sub" style={{ color: "#dc2626" }}>(- KSh {money(Math.round(line.costsKsh / 12))} / mo)</span>
+                          - KSh {money(line.costsKsh)} / {periodUnit}
+                          <span className="num-sub" style={{ color: "#dc2626" }}>(- KSh {money(Math.round(line.costsKsh / obsMonths))} / mo)</span>
                         </td>
                         <td className="num-col" style={{ fontWeight: 700, color: "#16a34a" }}>
-                          KSh {money(line.netForObservationPeriodKsh)} / yr
+                          KSh {money(line.netForObservationPeriodKsh)} / {periodUnit}
                           <span className="num-sub" style={{ color: "#16a34a" }}>(KSh {money(line.monthlyNetKsh)} / mo)</span>
                         </td>
                       </tr>
-                    ))
+                      );
+                    })
                   ) : (
                     <tr>
                       <td>
@@ -433,8 +506,8 @@ Applying the KSh ${STATUTORY_CITATIONS.monthlyFloorKsh} floor does not constitut
                     <td colSpan={3}>
                       Total Annual Net Earned Base (A):
                     </td>
-                    <td className="num-col" style={{ color: "#16a34a" }}>
-                      KSh {money(receipt.reconciliation.annualNetEarnedBase)}
+                    <td className="num-col" style={{ color: receipt.isAssessmentBlocked ? "#991b1b" : "#16a34a" }}>
+                      {receipt.isAssessmentBlocked ? "Pending review" : `KSh ${money(receipt.reconciliation.annualNetEarnedBase)}`}
                     </td>
                   </tr>
                 </tbody>
@@ -535,10 +608,19 @@ Applying the KSh ${STATUTORY_CITATIONS.monthlyFloorKsh} floor does not constitut
             <div className="statement-section-heading">
               <span>3. NET CALCULATION RECONCILIATION</span>
               <span className="statement-section-heading-note">
-                Full accounting reconciliation ladder to final monthly contribution
+                {receipt.isAssessmentBlocked || !receipt.isContributionAvailable
+                  ? "Paused pending review"
+                  : "Full accounting reconciliation ladder to final monthly contribution"}
               </span>
             </div>
 
+            {receipt.isAssessmentBlocked || !receipt.isContributionAvailable ? (
+              <div className="statement-note-box" style={{ background: "#fef2f2", borderColor: "#fecaca", color: "#991b1b" }}>
+                <strong>{receipt.assessmentStatusTitle || "ASSESSMENT PENDING REVIEW — CONTRIBUTION AMOUNT NOT YET DETERMINED"}:</strong>{" "}
+                {receipt.assessmentPendingMessage || "ASSESSMENT PENDING REVIEW — CONTRIBUTION AMOUNT NOT YET DETERMINED."}
+              </div>
+            ) : (
+            <>
             <div className="statement-table-wrapper">
               <table className="statement-table" aria-label="Net Calculation Reconciliation Ladder">
                 <thead>
@@ -584,7 +666,7 @@ Applying the KSh ${STATUTORY_CITATIONS.monthlyFloorKsh} floor does not constitut
                     <td className="num-col" style={{ fontWeight: 800 }}>
                       KSh {money(receipt.reconciliation.adjustedGrossIncomeKsh)}
                     </td>
-                    <td>Evaluated AGI under Regulation 21</td>
+                    <td>Research AGI basis (illustrative — not an official Regulation 21 formula)</td>
                   </tr>
                   <tr>
                     <td>Statutory Rate ({STATUTORY_CITATIONS.nonSalariedRate}):</td>
@@ -611,7 +693,7 @@ Applying the KSh ${STATUTORY_CITATIONS.monthlyFloorKsh} floor does not constitut
                     </td>
                     <td>
                       {receipt.contribution.isMonthlyEquivalentRounded
-                        ? `(exact: KSh ${Number(receipt.contribution.exactMonthlyEquivalent).toFixed(2)}/mo · do not multiply ~KSh ${money(receipt.contribution.finalMonthlyEquivalent)} × 12)`
+                        ? `(exact: ${formatKshAmount(receipt.contribution.exactMonthlyEquivalent)}/mo · do not multiply ~KSh ${money(receipt.contribution.finalMonthlyEquivalent)} × 12)`
                         : `(KSh ${money(receipt.contribution.authoritativeAnnualContribution ?? receipt.contribution.illustrativeAnnualEquivalent)} / year)`}
                     </td>
                   </tr>
@@ -619,9 +701,24 @@ Applying the KSh ${STATUTORY_CITATIONS.monthlyFloorKsh} floor does not constitut
               </table>
             </div>
 
-            <div className="statement-note-box" style={{ display: "flex", alignItems: "center", gap: 6, color: "#16a34a", fontWeight: 600 }}>
-              <span>✓ Arithmetic Reconciliation Verified (Difference = KSh 0)</span>
+            <div
+              className="statement-note-box"
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 6,
+                color: receipt.reconciliation?.isReconciled === true ? "#16a34a" : "#dc2626",
+                fontWeight: 600
+              }}
+            >
+              <span>
+                {receipt.reconciliation?.isReconciled === true
+                  ? `✓ Arithmetic Reconciliation Verified (Difference = KSh ${receipt.reconciliation.baseReconciliationDifference ?? 0})`
+                  : "⚠ Reconciliation Unavailable or Incomplete (Verification Required)"}
+              </span>
             </div>
+            </>
+            )}
           </section>
 
           {/* ─────────────────────────────────────────────────────────────────────────────
@@ -697,7 +794,8 @@ Applying the KSh ${STATUTORY_CITATIONS.monthlyFloorKsh} floor does not constitut
                                 </label>
                                 <input
                                   id="turnover-input"
-                                  type="number"
+                                  type="text"
+                                  inputMode="decimal"
                                   className="challenge-input-field"
                                   value={correctedTurnover}
                                   onChange={(e) => setCorrectedTurnover(e.target.value)}
@@ -710,37 +808,39 @@ Applying the KSh ${STATUTORY_CITATIONS.monthlyFloorKsh} floor does not constitut
                                   Recalculate Impact
                                 </button>
                               </div>
-                              <div>
-                                <input
-                                  type="text"
-                                  style={{ width: "100%", padding: "6px 10px", fontSize: 12, border: "1px solid #cbd5e1", borderRadius: 4, boxSizing: "border-box" }}
-                                  placeholder="Reason / supporting documentation summary"
-                                  value={challengeReason}
-                                  onChange={(e) => setChallengeReason(e.target.value)}
-                                />
+                              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 8 }}>
+                                <div>
+                                  <label htmlFor="turnover-reason" style={{ display: "block", fontSize: 12, fontWeight: 600, marginBottom: 4 }}>
+                                    Reason for correction
+                                  </label>
+                                  <input
+                                    id="turnover-reason"
+                                    type="text"
+                                    style={{ width: "100%", padding: "6px 10px", fontSize: 12, border: "1px solid #cbd5e1", borderRadius: 4, boxSizing: "border-box" }}
+                                    placeholder="Reason / explanation for this correction"
+                                    value={challengeReason}
+                                    onChange={(e) => setChallengeReason(e.target.value)}
+                                  />
+                                </div>
+                                <div>
+                                  <label htmlFor="turnover-evidence-ref" style={{ display: "block", fontSize: 12, fontWeight: 600, marginBottom: 4 }}>
+                                    Evidence reference (optional, member-supplied)
+                                  </label>
+                                  <input
+                                    id="turnover-evidence-ref"
+                                    type="text"
+                                    style={{ width: "100%", padding: "6px 10px", fontSize: 12, border: "1px solid #cbd5e1", borderRadius: 4, boxSizing: "border-box" }}
+                                    placeholder="e.g. Sales notebook page 12 (not verified automatically)"
+                                    value={challengeEvidenceRef}
+                                    onChange={(e) => setChallengeEvidenceRef(e.target.value)}
+                                  />
+                                </div>
                               </div>
                               {recalcError && (
-                                <div style={{ color: "#dc2626", fontSize: 12 }}>{recalcError}</div>
+                                <div role="alert" style={{ color: "#dc2626", fontSize: 12 }}>{recalcError}</div>
                               )}
                               {recalcResult && recalcResult.type === "turnover" && (
-                                <div className="challenge-recalc-box">
-                                  <div>
-                                    <span style={{ fontSize: 12, color: "#475569" }}>Original: </span>
-                                    <strong>KSh {money(recalcResult.originalMonthly)}/mo</strong>
-                                    <span style={{ margin: "0 8px" }}>→</span>
-                                    <span style={{ fontSize: 12, color: "#475569" }}>Revised: </span>
-                                    <strong style={{ color: "#0284c7" }}>KSh {money(recalcResult.revisedMonthly)}/mo</strong>
-                                  </div>
-                                  <span
-                                    className="challenge-variance-badge"
-                                    style={{
-                                      background: recalcResult.diffMonthly < 0 ? "#ecfdf5" : "#fef2f2",
-                                      color: recalcResult.diffMonthly < 0 ? "#15803d" : "#b91c1c"
-                                    }}
-                                  >
-                                    Variance: {recalcResult.diffMonthly > 0 ? "+" : ""}KSh {money(recalcResult.diffMonthly)}/mo
-                                  </span>
-                                </div>
+                                <CorrectionComparisonSummary recalcResult={recalcResult} />
                               )}
                             </>
                           ) : (
@@ -777,19 +877,44 @@ Applying the KSh ${STATUTORY_CITATIONS.monthlyFloorKsh} floor does not constitut
                           <div className="challenge-drawer-title">
                             Challenge 2: Correct Operating Expenses / Stock Costs
                           </div>
-                          {primarySource ? (
+                          {primarySource && primaryRawSource && correctionDraft ? (
                             <>
-                              <div className="challenge-input-group">
-                                <label htmlFor="expenses-input" style={{ fontSize: 12, fontWeight: 600 }}>
-                                  Corrected Annual Operating Costs (KSh):
-                                </label>
-                                <input
-                                  id="expenses-input"
-                                  type="number"
-                                  className="challenge-input-field"
-                                  value={correctedCosts}
-                                  onChange={(e) => setCorrectedCosts(e.target.value)}
-                                />
+                              <SourceCorrectionFields
+                                source={primaryRawSource}
+                                draft={correctionDraft}
+                                onChangeDraft={setCorrectionDraft}
+                                idPrefix="receipt-corr"
+                                includeGross={false}
+                              />
+                              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 8 }}>
+                                <div>
+                                  <label htmlFor="expenses-reason" style={{ display: "block", fontSize: 12, fontWeight: 600, marginBottom: 4 }}>
+                                    Reason for correction
+                                  </label>
+                                  <input
+                                    id="expenses-reason"
+                                    type="text"
+                                    style={{ width: "100%", padding: "6px 10px", fontSize: 12, border: "1px solid #cbd5e1", borderRadius: 4, boxSizing: "border-box" }}
+                                    placeholder="Reason / explanation for this correction"
+                                    value={challengeReason}
+                                    onChange={(e) => setChallengeReason(e.target.value)}
+                                  />
+                                </div>
+                                <div>
+                                  <label htmlFor="expenses-evidence-ref" style={{ display: "block", fontSize: 12, fontWeight: 600, marginBottom: 4 }}>
+                                    Evidence reference (optional, member-supplied)
+                                  </label>
+                                  <input
+                                    id="expenses-evidence-ref"
+                                    type="text"
+                                    style={{ width: "100%", padding: "6px 10px", fontSize: 12, border: "1px solid #cbd5e1", borderRadius: 4, boxSizing: "border-box" }}
+                                    placeholder="e.g. Supplier receipt booklet (not verified automatically)"
+                                    value={challengeEvidenceRef}
+                                    onChange={(e) => setChallengeEvidenceRef(e.target.value)}
+                                  />
+                                </div>
+                              </div>
+                              <div>
                                 <button
                                   type="button"
                                   className="challenge-btn active"
@@ -798,37 +923,11 @@ Applying the KSh ${STATUTORY_CITATIONS.monthlyFloorKsh} floor does not constitut
                                   Recalculate Impact
                                 </button>
                               </div>
-                              <div>
-                                <input
-                                  type="text"
-                                  style={{ width: "100%", padding: "6px 10px", fontSize: 12, border: "1px solid #cbd5e1", borderRadius: 4, boxSizing: "border-box" }}
-                                  placeholder="Reason / supporting documentation summary"
-                                  value={challengeReason}
-                                  onChange={(e) => setChallengeReason(e.target.value)}
-                                />
-                              </div>
                               {recalcError && (
-                                <div style={{ color: "#dc2626", fontSize: 12 }}>{recalcError}</div>
+                                <div role="alert" style={{ color: "#dc2626", fontSize: 12 }}>{recalcError}</div>
                               )}
                               {recalcResult && recalcResult.type === "expenses" && (
-                                <div className="challenge-recalc-box">
-                                  <div>
-                                    <span style={{ fontSize: 12, color: "#475569" }}>Original: </span>
-                                    <strong>KSh {money(recalcResult.originalMonthly)}/mo</strong>
-                                    <span style={{ margin: "0 8px" }}>→</span>
-                                    <span style={{ fontSize: 12, color: "#475569" }}>Revised: </span>
-                                    <strong style={{ color: "#0284c7" }}>KSh {money(recalcResult.revisedMonthly)}/mo</strong>
-                                  </div>
-                                  <span
-                                    className="challenge-variance-badge"
-                                    style={{
-                                      background: recalcResult.diffMonthly < 0 ? "#ecfdf5" : "#fef2f2",
-                                      color: recalcResult.diffMonthly < 0 ? "#15803d" : "#b91c1c"
-                                    }}
-                                  >
-                                    Variance: {recalcResult.diffMonthly > 0 ? "+" : ""}KSh {money(recalcResult.diffMonthly)}/mo
-                                  </span>
-                                </div>
+                                <CorrectionComparisonSummary recalcResult={recalcResult} />
                               )}
                             </>
                           ) : (
@@ -974,10 +1073,10 @@ Applying the KSh ${STATUTORY_CITATIONS.monthlyFloorKsh} floor does not constitut
                         <div className="challenge-drawer-content">
                           <div className="challenge-drawer-title">Challenge 6: Physical Housing Proxies</div>
                           <p style={{ fontSize: 12, color: "#475569", margin: 0 }}>
-                            Housing characteristics are recorded solely as secondary physical proxies. In this prototype model, physical characteristics do not arbitrarily inflate earned income. If recorded materials are inaccurate, Community Health Promoter (CHP) ground verification can be scheduled.
+                            Housing characteristics are recorded solely as member-declared household context and do not alter earned income. Illustrative assistance pathway only — no actual CHP referral has been transmitted from this prototype.
                           </p>
                           <button type="button" className="challenge-btn active" onClick={() => runChallengeRecalculation("characteristics")}>
-                            Schedule CHP Verification
+                            Record Assistance Request Note (Demo Only)
                           </button>
                           {recalcResult && recalcResult.type === "note" && (
                             <div className="statement-note-box" style={{ background: "#f0f9ff", borderColor: "#bae6fd", color: "#0369a1" }}>
@@ -1052,8 +1151,11 @@ Applying the KSh ${STATUTORY_CITATIONS.monthlyFloorKsh} floor does not constitut
                             2. Cost of Living Allowance: − KSh {money(receipt.colAdjustment.amount)} = KSh {money(receipt.reconciliation.remainingBaseAfterCol)}<br />
                             3. Dependency Allowance: − KSh {money(receipt.depAdjustment.amount)} = KSh {money(receipt.reconciliation.adjustedGrossIncomeKsh)}<br />
                             4. Statutory Rate ({STATUTORY_CITATIONS.nonSalariedRate}): × 2.75% = KSh {money(receipt.contribution.annualContributionAtRate)} / 12 = KSh {money(receipt.contribution.monthlyEquivalentBeforeFloor)}/mo<br />
-                            5. Statutory Floor ({STATUTORY_CITATIONS.nonSalariedFloor}): {receipt.contribution.minimumContributionFloorApplied ? "< KSh 300 → applied KSh 300 floor" : "≥ KSh 300 → standard rate applied"}<br />
-                            6. Final Evaluated Monthly: KSh {money(receipt.contribution.finalMonthlyEquivalent)}/mo
+                            5. Statutory Floor ({STATUTORY_CITATIONS.nonSalariedFloor}): {receipt.contribution.minimumContributionFloorApplied ? "< KSh 300 → applied KSh 300 floor (KSh 3,600/yr equiv)" : "≥ KSh 300 → standard rate applied"}<br />
+                            6. Authoritative Annual Contribution: KSh {money(receipt.contribution.authoritativeAnnualContribution ?? receipt.contribution.illustrativeAnnualEquivalent)} / year<br />
+                            7. {receipt.contribution.isMonthlyEquivalentRounded
+                              ? `Approximate Monthly Equivalent: ~KSh ${money(receipt.contribution.finalMonthlyEquivalent)}/mo (exact: KSh ${money(receipt.contribution.exactMonthlyEquivalent)}/mo · do not multiply ~KSh ${money(receipt.contribution.finalMonthlyEquivalent)} × 12)`
+                              : `Exact Monthly Equivalent: KSh ${money(receipt.contribution.finalMonthlyEquivalent)}/mo`}
                           </div>
                         </div>
                       </td>
@@ -1068,10 +1170,14 @@ Applying the KSh ${STATUTORY_CITATIONS.monthlyFloorKsh} floor does not constitut
               DEMONSTRATION PAYMENT ACKNOWLEDGEMENT & MOCK RECEIPT
              ───────────────────────────────────────────────────────────────────────────── */}
           <section className="statement-section" style={{ background: "#f8fafc", borderTop: "2px solid #0284c7" }}>
+            {(() => {
+              const paymentDisplay = receipt.paymentDisplay || resolveDemoPaymentDisplay(receipt.mockPayment);
+              return (
+                <>
             <div className="statement-section-heading" style={{ background: "#e0f2fe", color: "#0369a1", borderBottom: "1px solid #bae6fd" }}>
-              <span>DEMONSTRATION PAYMENT ACKNOWLEDGEMENT & MOCK RECEIPT</span>
+              <span>DEMONSTRATION PAYMENT ACKNOWLEDGEMENT &amp; STATUS</span>
               <span className="statement-section-heading-note" style={{ color: "#0284c7", fontWeight: 700 }}>
-                UNVERIFIED_DEMO_RECORD (Client-side simulation)
+                {paymentDisplay.statusLabel}
               </span>
             </div>
 
@@ -1081,34 +1187,44 @@ Applying the KSh ${STATUTORY_CITATIONS.monthlyFloorKsh} floor does not constitut
                   <tr>
                     <td style={{ width: "30%", fontWeight: 700 }}>Receipt Reference:</td>
                     <td style={{ width: "70%", fontFamily: "ui-monospace, monospace" }}>
-                      {receipt.mockPayment?.receiptReference || "DEMO-MPESA-20261123-98421"}
+                      {paymentDisplay.receiptReference}
+                      {paymentDisplay.hasSimulatedPayment && (
+                        <span style={{ marginLeft: 8, fontSize: 11, color: "#475569" }}>
+                          ({paymentDisplay.referenceLabel})
+                        </span>
+                      )}
                     </td>
                   </tr>
                   <tr>
                     <td style={{ fontWeight: 700 }}>Payment Channel:</td>
-                    <td>{receipt.mockPayment?.channel || "M-Pesa Paybill 200222 (Afya Yangu)"}</td>
+                    <td>{paymentDisplay.channel}</td>
                   </tr>
                   <tr>
-                    <td style={{ fontWeight: 700 }}>Amount Paid:</td>
-                    <td style={{ fontWeight: 700, color: "#16a34a", fontSize: 13, fontFamily: "ui-monospace, monospace" }}>
-                      KSh {money(receipt.contribution.finalMonthlyEquivalent)}.00
+                    <td style={{ fontWeight: 700 }}>Actual Simulated Payment Recorded:</td>
+                    <td style={{ fontWeight: 700, color: paymentDisplay.hasSimulatedPayment ? "#16a34a" : "#475569", fontSize: 13, fontFamily: "ui-monospace, monospace" }}>
+                      {paymentDisplay.hasSimulatedPayment
+                        ? `KSh ${money(paymentDisplay.amountPaidKsh)}.00`
+                        : "KSh 0.00 (No demonstration payment simulated; separate from evaluated contribution)"}
                     </td>
                   </tr>
                   <tr>
-                    <td style={{ fontWeight: 700 }}>Payment Frequency:</td>
-                    <td>{receipt.mockPayment?.frequency || `Monthly (Option for KSh ${Math.round(receipt.contribution.finalMonthlyEquivalent / 4)}/wk via Lipa Pole Pole)`}</td>
+                    <td style={{ fontWeight: 700 }}>Payment Frequency / Status:</td>
+                    <td>{paymentDisplay.frequency}</td>
                   </tr>
                   <tr>
                     <td style={{ fontWeight: 700 }}>Status:</td>
                     <td>
                       <span className="badge-unverified" style={{ background: "#fef3c7", borderColor: "#fde68a", color: "#92400e" }}>
-                        UNVERIFIED_DEMO_RECORD (Client-side simulation)
+                        {paymentDisplay.statusLabel}
                       </span>
                     </td>
                   </tr>
                 </tbody>
               </table>
             </div>
+                </>
+              );
+            })()}
           </section>
         </>
       )}

@@ -5,18 +5,16 @@
  *
  * IMPORTANT:
  * - Member-supplied flags are claims, not verification.
- * - trustedDecision must come from an authenticated server-side
- *   review service in production.
- * - The current browser-only prototype must pass null unless it is
- *   explicitly demonstrating a simulated, non-authoritative decision.
- * - A property such as authority: "AUTHENTICATED_REVIEW_SERVICE"
- *   is NOT proof of authenticity by itself.
- * - This helper performs structural validation only; it cannot
- *   authenticate an officer or replace server-side authorization.
+ * - This helper accepts demonstration fixtures ONLY when
+ *   mode === "DEMONSTRATION_ONLY".
+ * - It does NOT authenticate reviewers and must NEVER produce
+ *   an authoritative SHA decision or AUTHORISED_REVIEW_RECORD.
+ * - Production verification requires an authenticated server-side
+ *   review service with verified officer credentials and RBAC.
  */
 
 export const FLOW_GUARD_STATUS = Object.freeze({
-  APPROVED: "REVIEWED_BY_AUTHORITY",
+  DEMONSTRATION_ONLY: "DEMONSTRATION_REVIEW_ONLY",
   PENDING: "BLOCKED_MANUAL_REVIEW",
 });
 
@@ -25,7 +23,8 @@ export const FLOW_GUARD_REASON = Object.freeze({
   MISSING_DECISION: "REVIEW_DECISION_MISSING",
   WRONG_FLOW: "REVIEW_DECISION_FLOW_MISMATCH",
   INVALID_DECISION: "REVIEW_DECISION_INVALID",
-  MISSING_REVIEWER: "REVIEWER_IDENTITY_MISSING",
+  MISSING_DEMO_MODE: "DEMONSTRATION_MODE_REQUIRED",
+  MISSING_REVIEWER: "REVIEWER_LABEL_MISSING",
   MISSING_BASIS: "REVIEW_BASIS_MISSING",
   CUSTODIAL_UNCONFIRMED: "CUSTODIAL_STATUS_UNCONFIRMED",
   CUSTODIAL_REJECTED: "CUSTODIAL_CLAIM_NOT_CONFIRMED",
@@ -38,21 +37,29 @@ function getFlowId(flow) {
   return String(flow?.id ?? flow?.sourceId ?? "").trim();
 }
 
-function isValidDate(value) {
-  return Boolean(value) && !Number.isNaN(Date.parse(value));
+function hasText(value) {
+  return typeof value === "string" && value.trim().length > 0;
 }
 
-function hasNonEmptyText(value) {
-  return typeof value === "string" ? value.trim().length > 0 : Boolean(value);
+function pending(reason, additional = {}) {
+  return {
+    status: FLOW_GUARD_STATUS.PENDING,
+    entersEarnedIncomeBase: false,
+    earnedBaseTreatment: "PENDING_CLASSIFICATION",
+    requiresFlowReview: true,
+    authoritative: false,
+    reason,
+    ...additional,
+  };
 }
 
 /**
- * Structural validation only.
+ * This helper accepts demonstration fixtures only.
  *
- * The caller must obtain this decision from a trusted server-side
- * source. Never pass a decision copied from member-submitted form data.
+ * It does not authenticate reviewers.
+ * It must never produce an authoritative SHA decision.
  */
-function validateTrustedDecision(flow, decision) {
+function validateDemonstrationDecision(flow, decision) {
   const flowId = getFlowId(flow);
 
   if (!flowId) {
@@ -76,11 +83,20 @@ function validateTrustedDecision(flow, decision) {
     };
   }
 
+  // Never infer authority from a missing or arbitrary mode.
+  if (decision.mode !== "DEMONSTRATION_ONLY") {
+    return {
+      valid: false,
+      reason: FLOW_GUARD_REASON.MISSING_DEMO_MODE,
+    };
+  }
+
   if (
     decision.status !== "APPROVED" ||
-    !hasNonEmptyText(decision.decisionId) ||
-    !hasNonEmptyText(decision.outcome) ||
-    !isValidDate(decision.decidedAt)
+    !hasText(decision.decisionId) ||
+    !hasText(decision.outcome) ||
+    !decision.decidedAt ||
+    Number.isNaN(Date.parse(decision.decidedAt))
   ) {
     return {
       valid: false,
@@ -88,14 +104,14 @@ function validateTrustedDecision(flow, decision) {
     };
   }
 
-  if (!hasNonEmptyText(decision.reviewerSubject)) {
+  if (!hasText(decision.reviewerSubject)) {
     return {
       valid: false,
       reason: FLOW_GUARD_REASON.MISSING_REVIEWER,
     };
   }
 
-  if (!hasNonEmptyText(decision.reviewBasis)) {
+  if (!hasText(decision.reviewBasis)) {
     return {
       valid: false,
       reason: FLOW_GUARD_REASON.MISSING_BASIS,
@@ -105,13 +121,22 @@ function validateTrustedDecision(flow, decision) {
   return { valid: true };
 }
 
-function pending(reason, additional = {}) {
+function demonstrationResult(flow, decision, additional = {}) {
   return {
-    status: FLOW_GUARD_STATUS.PENDING,
+    status: FLOW_GUARD_STATUS.DEMONSTRATION_ONLY,
     entersEarnedIncomeBase: false,
-    earnedBaseTreatment: "PENDING_CLASSIFICATION",
-    requiresFlowReview: true,
-    reason,
+    requiresFlowReview: false,
+    authoritative: false,
+    classificationCode: additional.classificationCode,
+    earnedBaseTreatment: additional.earnedBaseTreatment,
+    reviewDecisionId: decision.decisionId,
+    // This is a synthetic label, not an authenticated identity.
+    demonstrationReviewerLabel: decision.reviewerSubject,
+    decidedAt: decision.decidedAt,
+    reviewBasis: decision.reviewBasis,
+    verificationProvenance: "DEMONSTRATION_ONLY",
+    warning:
+      "Synthetic demonstration decision only. This is not an official SHA approval.",
     ...additional,
   };
 }
@@ -120,8 +145,8 @@ function pending(reason, additional = {}) {
  * Custodial funds must not be excluded merely because the member
  * selected GROUP_FUNDS or supplied isCustodialVerified: true.
  */
-export function evaluateCustodialFlow(flow, trustedDecision = null) {
-  const validation = validateTrustedDecision(flow, trustedDecision);
+export function evaluateCustodialFlow(flow, demonstrationDecision = null) {
+  const validation = validateDemonstrationDecision(flow, demonstrationDecision);
 
   if (!validation.valid) {
     return pending(
@@ -129,33 +154,22 @@ export function evaluateCustodialFlow(flow, trustedDecision = null) {
         ? FLOW_GUARD_REASON.CUSTODIAL_UNCONFIRMED
         : validation.reason,
       {
-        memberClaimIgnored: flow?.isCustodialVerified === true,
         classificationCode: "CUSTODIAL_FUNDS",
+        memberClaimIgnored: flow?.isCustodialVerified === true,
       }
     );
   }
 
-  if (trustedDecision.outcome === "CONFIRM_CUSTODIAL") {
-    return {
-      status: FLOW_GUARD_STATUS.APPROVED,
-      entersEarnedIncomeBase: false,
-      earnedBaseTreatment: "EXCLUDE_VERIFIED_CUSTODIAL_FUNDS",
-      requiresFlowReview: false,
+  if (demonstrationDecision.outcome === "CONFIRM_CUSTODIAL") {
+    return demonstrationResult(flow, demonstrationDecision, {
       classificationCode: "CUSTODIAL_FUNDS",
-      reviewDecisionId: trustedDecision.decisionId,
-      reviewerSubject: trustedDecision.reviewerSubject,
-      decidedAt: trustedDecision.decidedAt,
-      reviewBasis: trustedDecision.reviewBasis,
-      verificationProvenance:
-        trustedDecision.mode === "DEMONSTRATION_ONLY"
-          ? "DEMONSTRATION_ONLY"
-          : "AUTHORISED_REVIEW_RECORD",
-    };
+      earnedBaseTreatment: "EXCLUDE_DEMONSTRATION_CUSTODIAL_FUNDS",
+    });
   }
 
   return pending(FLOW_GUARD_REASON.CUSTODIAL_REJECTED, {
     classificationCode: "AMBIGUOUS_FLOW",
-    reviewDecisionId: trustedDecision.decisionId,
+    reviewDecisionId: demonstrationDecision.decisionId,
   });
 }
 
@@ -164,8 +178,8 @@ export function evaluateCustodialFlow(flow, trustedDecision = null) {
  * A reimbursement must be reviewed before the assessment engine
  * excludes it from earned income.
  */
-export function evaluateReimbursementFlow(flow, trustedDecision = null) {
-  const validation = validateTrustedDecision(flow, trustedDecision);
+export function evaluateReimbursementFlow(flow, demonstrationDecision = null) {
+  const validation = validateDemonstrationDecision(flow, demonstrationDecision);
 
   if (!validation.valid) {
     return pending(
@@ -173,40 +187,31 @@ export function evaluateReimbursementFlow(flow, trustedDecision = null) {
         ? FLOW_GUARD_REASON.REIMBURSEMENT_UNCONFIRMED
         : validation.reason,
       {
-        memberClaimIgnored: flow?.isPersonalReimbursement === true,
         classificationCode: "REIMBURSEMENT",
+        memberClaimIgnored: flow?.isPersonalReimbursement === true,
       }
     );
   }
 
-  if (trustedDecision.outcome === "CONFIRM_PERSONAL_NON_EARNED_REIMBURSEMENT") {
-    return {
-      status: FLOW_GUARD_STATUS.APPROVED,
-      entersEarnedIncomeBase: false,
-      earnedBaseTreatment: "EXCLUDE_REVIEWED_PERSONAL_REIMBURSEMENT",
-      requiresFlowReview: false,
+  if (
+    demonstrationDecision.outcome === "CONFIRM_PERSONAL_NON_EARNED_REIMBURSEMENT"
+  ) {
+    return demonstrationResult(flow, demonstrationDecision, {
       classificationCode: "REIMBURSEMENT",
-      reviewDecisionId: trustedDecision.decisionId,
-      reviewerSubject: trustedDecision.reviewerSubject,
-      decidedAt: trustedDecision.decidedAt,
-      reviewBasis: trustedDecision.reviewBasis,
-      verificationProvenance:
-        trustedDecision.mode === "DEMONSTRATION_ONLY"
-          ? "DEMONSTRATION_ONLY"
-          : "AUTHORISED_REVIEW_RECORD",
-    };
+      earnedBaseTreatment: "EXCLUDE_DEMONSTRATION_PERSONAL_REIMBURSEMENT",
+    });
   }
 
-  if (trustedDecision.outcome === "BUSINESS_EXPENSE_REIMBURSEMENT") {
+  if (demonstrationDecision.outcome === "BUSINESS_EXPENSE_REIMBURSEMENT") {
     return pending(FLOW_GUARD_REASON.BUSINESS_REIMBURSEMENT, {
       classificationCode: "REIMBURSEMENT",
-      reviewDecisionId: trustedDecision.decisionId,
       requiresExpenseReconciliation: true,
+      reviewDecisionId: demonstrationDecision.decisionId,
     });
   }
 
   return pending(FLOW_GUARD_REASON.REIMBURSEMENT_POLICY, {
     classificationCode: "REIMBURSEMENT",
-    reviewDecisionId: trustedDecision.decisionId,
+    reviewDecisionId: demonstrationDecision.decisionId,
   });
 }

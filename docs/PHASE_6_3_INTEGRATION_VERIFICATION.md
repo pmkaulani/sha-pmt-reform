@@ -1,3 +1,8 @@
+> [!WARNING]
+> **HISTORICAL / SUPERSEDED REPORT NOTICE (Updated 2026-12-25):** This archived November 2026 verification report reflects an earlier build prior to the `declared-income-agi-v1.2` / `household-income-ledger-v1.3` policy and integrity hardening passes and is preserved below for historical traceability.
+> - **Superseded elements in this archive:** References to `Fraud` scoring tabs, automatic CHP referral triggers, `Digital Ghost`, `REQUIRES_AUTHORISED_REVIEW` assistance heuristics, proxy `analyzeSector()` scores, `FNV-1a` demo fingerprints, and `DPA §32` consent-withheld penalties no longer reflect the active prototype.
+> - **Authoritative current documentation:** See [../README.md](../README.md) (`Prototype Status, Scope & Limitations` and `Legal Design Mapping`).
+
 # Phase 6.3 — Full Integration Verification & Demonstration Readiness Report
 
 **Date:** November 22, 2026  

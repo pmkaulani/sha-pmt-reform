@@ -314,9 +314,11 @@ test("Acceptance 11: Separation of minimum contribution and indigence", () => {
   assert.equal(result.monthlyContribution, 300);
   assert.equal(result.minimumContributionFloorApplied, true);
   assert.equal(result.isIndigent, null, "never assigns statutory indigence automatically");
-  assert.equal(result.financialAssistanceStatus, "REQUIRES_AUTHORISED_REVIEW");
+  assert.equal(result.financialAssistanceStatus, "NOT_ASSESSED");
+  assert.equal(result.financialAssistanceSummary?.authorisedDetermination, false);
+  assert.equal(result.financialAssistanceSummary?.externalReviewConnection, "NOT_CONNECTED");
   assert.ok(result.financialAssistanceReviewReasons.includes("SOCIAL_ASSISTANCE_REPORTED"));
-  assert.ok(result.financialAssistanceReviewReasons.includes("OLDER_PERSON_FINANCIAL_CIRCUMSTANCES_REQUIRE_REVIEW"));
+  assert.ok(result.financialAssistanceReviewReasons.includes("AGE_65_OR_OVER_REPORTED"));
 });
 
 test("Acceptance 12: Experimental deductions are off by default", () => {

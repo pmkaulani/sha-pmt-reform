@@ -118,9 +118,10 @@ test("Final Demo & Integrity 4: Unrelated personal reimbursement does not block 
   assert.equal(unreviewed.hasUnresolvedReimbursements, true);
   assert.equal(unreviewed.calculationStatus, "BLOCKED_MANUAL_REVIEW");
 
-  // With a separate synthetic personal-reimbursement review decision, business expenses proceed
+  // With a separate synthetic personal-reimbursement demonstration fixture, business expenses proceed
   const calc = calculateHouseholdIncome(sources, undefined, {
-    trustedFlowDecisions: {
+    allowDemonstrationDecisions: true,
+    demonstrationFlowDecisions: {
       "reimb-personal": {
         flowId: "reimb-personal",
         decisionId: "TEST-SYNTH-REIMB-PERSONAL",
@@ -280,10 +281,10 @@ test("Final Demo & Integrity 9: calculateIllustrativeRevenueScenario calculates 
 
 test("Final Demo & Integrity 10: Model versioning references b8095765247dce9751fc4f32bf35f0611f86ce52 for declaredIncome", () => {
   const declaredIncomeMeta = MODEL_VERSION_METADATA.declaredIncome;
-  assert.equal(declaredIncomeMeta.id, "declared-income-agi-v1.1");
+  assert.equal(declaredIncomeMeta.id, "declared-income-agi-v1.2");
   assert.equal(declaredIncomeMeta.sourceCommit, "b8095765247dce9751fc4f32bf35f0611f86ce52");
 
   const versions = calculateProposedModelVersions({ monthlyNetEarnedIncome: 10000, assets: [] });
-  assert.equal(versions.declaredIncome.id, "declared-income-agi-v1.1");
+  assert.equal(versions.declaredIncome.id, "declared-income-agi-v1.2");
   assert.equal(versions.declaredIncome.sourceCommit, "b8095765247dce9751fc4f32bf35f0611f86ce52");
 });

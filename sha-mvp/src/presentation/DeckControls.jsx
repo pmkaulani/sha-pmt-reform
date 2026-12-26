@@ -9,6 +9,7 @@ import { getPresentationScenarioMeta } from "./scenario-ledgers.js";
 
 export function DeckTopBar({
   activeScenario,
+  activeChapter,
   scenarios,
   onSelectScenario,
   onSelectCustom,
@@ -20,16 +21,22 @@ export function DeckTopBar({
   isFullscreen,
   onToggleFullscreen,
   overviewBtnRef,
-  notesBtnRef
+  notesBtnRef,
+  isMeetingMode = false
 }) {
   return (
     <header className="v3-deck-topbar v3-no-print" aria-label="Presentation controls">
       <div className="v3-deck-top-left">
         <span className="v3-deck-mark" aria-hidden="true">SHA</span>
-        <span className="v3-deck-brand-title">Household Contribution Briefing</span>
-        <span className="v3-deck-synthetic-badge">
-          Synthetic research prototype · Not official SHA
-        </span>
+        <div className="v3-deck-brand-stack">
+          <span className="v3-deck-brand-title">Household Contribution Research Prototype</span>
+          <span className="v3-deck-synthetic-badge">
+            Independent research · Not official SHA · Synthetic data
+          </span>
+        </div>
+        {activeChapter && (
+          <span className="v3-deck-chapter-chip">{activeChapter}</span>
+        )}
       </div>
 
       <div className="v3-deck-top-right">
@@ -98,15 +105,17 @@ export function DeckTopBar({
           {isFullscreen ? "Exit full screen" : "Full screen"}
         </button>
 
-        <button
-          type="button"
-          className="v3-deck-exit-btn"
-          onClick={onExitToWorkspace}
-          aria-label="Exit presentation to Full Workspace"
-          title="Switch to technical Full Workspace"
-        >
-          Full Workspace ↗
-        </button>
+        {!isMeetingMode && onExitToWorkspace && (
+          <button
+            type="button"
+            className="v3-deck-exit-btn"
+            onClick={onExitToWorkspace}
+            aria-label="Exit presentation to Full Workspace"
+            title="Switch to technical Full Workspace"
+          >
+            Full Workspace ↗
+          </button>
+        )}
       </div>
     </header>
   );

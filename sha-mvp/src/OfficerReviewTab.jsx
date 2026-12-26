@@ -677,7 +677,7 @@ export default function OfficerReviewTab({
                       <option value={DEMO_REVIEW_ACTIONS.BEGIN_REVIEW}>1. Begin Review (Move to Under Review)</option>
                       <option value={DEMO_REVIEW_ACTIONS.REQUEST_INFORMATION}>2. Request Additional Information</option>
                       <option value={DEMO_REVIEW_ACTIONS.RECORD_RECOMMENDATION}>3. Record Proposed Recommendation</option>
-                      <option value={DEMO_REVIEW_ACTIONS.REFER_MANUAL}>4. Refer for Manual CHP Assessment</option>
+                      <option value={DEMO_REVIEW_ACTIONS.REFER_MANUAL}>4. Record Local Manual-Review Recommendation (Demo Only — No External Referral Sent)</option>
                       <option value={DEMO_REVIEW_ACTIONS.COMPLETE_REVIEW}>5. Complete Demonstration Review</option>
                     </select>
                   </div>

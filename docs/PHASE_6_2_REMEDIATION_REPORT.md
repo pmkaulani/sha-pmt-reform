@@ -1,3 +1,9 @@
+> [!WARNING]
+> **HISTORICAL / SUPERSEDED REPORT NOTICE (Updated 2026-12-25):** This archived report from November 2026 describes an earlier pre-hardening iteration and is preserved verbatim below for audit traceability. Several claims in this document have been **superseded** by `declared-income-agi-v1.2` / `household-income-ledger-v1.3`:
+> - **Statutory citation errors in this archive:** Earlier notes reversed Regulation 17 (salaried households) and Regulation 18 (non-salaried 2.75% annual rate and KSh 300 monthly floor), inaccurately stated Regulation 21 ends at sub-regulation (5) (Regulation 21(6) incorporates the Fifth Schedule), and misdescribed Kenya DPA 2019 Section 39 (limitation to retention of personal data) as cross-border transfers (which are governed by Section 48).
+> - **Superseded features:** Proxy-based `Fraud Risk Assessment` scores, `Digital Ghost` / automatic CHP verification triggers, automatic `REQUIRES_AUTHORISED_REVIEW` assistance routing, proxy-based livelihood inference (`Salaried Employment` from vehicles/balances), and `DPA §32` consent-withheld routing have been **removed** or replaced by neutral non-assessed/fail-closed controls.
+> - **Authoritative current documentation:** See [../README.md](../README.md) (`Prototype Status, Scope & Limitations` and `Legal Design Mapping`).
+
 # Phase 6.2 — Regulatory Baseline Correction & Evaluation Integrity Repair Report
 
 **Date:** November 22, 2026  

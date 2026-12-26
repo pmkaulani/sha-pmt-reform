@@ -2,7 +2,7 @@
 
 **Social Health Authority (SHA) Means-Testing Algorithm Reform**
 
-A prototype policy and software proposal exploring whether a transparent Adjusted Gross Income (AGI) rules engine could improve on proxy-based means testing. The proposal is intended for independent technical, legal and policy evaluation; it is not an approved SHA replacement or a certified compliant system.
+An independent research prototype for evaluating declared-income ledger approaches to non-salaried household health contribution assessment under Kenya's Social Health Insurance framework. Intended for independent technical, legal and policy evaluation; it is not an official SHA assessment instrument, an approved replacement, or a certified compliant system.
 
 ---
 
@@ -58,7 +58,7 @@ The repository now preserves two distinct proposed calculation models. They are 
 | Version | Calculation base | Treatment of assets and liquidity |
 |---|---|---|
 | **Original asset- and liquidity-aware AGI v2.1** | Recovered from `master` commit `c1a5a09` and preserved in `src/lib/AlgorithmSimulation.original-agi-v2.1.js` | Retained balances, seasonal liquidity, chama/fiduciary treatment, SACCO capital, commercial assets, rental activity, land and livestock can feed the constructed assessment base, subject to the model's adjustments. |
-| **Declared-income AGI v1.1 (Hardened)** | The hardened declared-income engine in `src/lib/household-income.js` and `src/lib/AlgorithmSimulation.js` | Annualised declared net earned income is the base; assets, retained balances, transaction activity and debt are contextual verification signals. Unresolved records are strictly gated out of classification. |
+| **Declared-income AGI v1.2 (Hardened)** | The hardened declared-income engine in `src/lib/household-income.js` and `src/lib/AlgorithmSimulation.js` (`declared-income-agi-v1.2`) | Annualised declared net earned income is the base; assets, retained balances, and debt do not drive automatic livelihood labels, fraud scores, or CHP referrals. Descriptive multi-source livelihoods reflect only declared active earned sources, unresolved overlaps/inventory/flows fail closed, and Regulation 19 assistance remains `NOT_ASSESSED`. |
 
 `src/lib/model-versioning.js` runs both versions against the same household input snapshot. The **AGI Model Versions** screen presents their separate bases, adjusted gross incomes, contribution outputs, deductions and contextual signals.
 
@@ -87,15 +87,20 @@ The declared-income engine and demonstration interface have undergone an end-to-
    - Small business deductions enforce **standard inventory accounting treatment**: $\text{COGS} = \text{Opening Stock} + \text{Purchases} - \text{Closing Stock}$.
    - Small businesses declaring stock purchases without opening or closing inventory trigger `INVENTORY_RECONCILIATION_REQUIRED` and block calculation rather than quietly deducting all purchases.
    - Validation rejects impossible inventory states where $\text{Closing Stock} > \text{Opening Stock} + \text{Purchases}$.
-   - **Member-declared overlap — unverified pending supporting evidence**: Partial duplicate declarations (`overlapAmountKsh`) deduct only the declared overlapping amount and are explicitly annotated as unverified pending supporting evidence rather than treated as verified facts.
-   - **Source-Specific Reimbursements**: Reimbursements support target source linkage (`targetSourceId`) and personal/medical designation (`isPersonalReimbursement`). Unrelated personal reimbursements or reimbursements tied to sources without operating expenses do not block assessment; unresolved reimbursements against business expenses trigger `REIMBURSEMENT_RECONCILIATION_REQUIRED`.
+   - **Member-declared overlap — fail-closed review**: Duplicate-income overlap claims (`includedInSourceId`, `alreadyIncludedElsewhere`) do not automatically reduce earned income (`appliedOverlapAmountKsh = 0`). They enter `PENDING_HUMAN_REVIEW` and block final classification until reconciled through an external review process.
+   - **Source-Specific Reimbursements & Flow Provenance**: Custodial funds, internal transfers, loans, savings movements, investment returns, remittances, social assistance, and personal reimbursements are separated from earned income via `flow-classification-guard.js`. Member-entered flags (`isCustodialVerified`, `isPersonalReimbursement`, `costEvidenceRef`) are treated strictly as unverified member claims rather than proof of authorised review.
 
-4. **Separation of Statutory Contribution Floor from Indigence:**
+4. **Separation of Statutory Contribution Floor from Indigence & Neutral Routing:**
    - In compliance with the Social Health Insurance (General) Regulations, 2024 (Legal Notice No. 49 of 2024), applying the statutory KSh 300/mo minimum contribution floor under **Regulation 18(2)** (and the 2.75% rate under **Regulation 18(1)**) does NOT constitute an automated determination of indigence or subsidy approval under **Regulation 19**. (**Regulation 17** governs salaried employment contributions; means-testing criteria are established pursuant to **Regulation 21**.)
    - The arbitrary KSh 131,000 threshold has been eliminated as an automated indigence determinant; active models return `isIndigent: null` and assign `minimumContributionFloorApplied: true` (`MINIMUM_CONTRIBUTION_FLOOR`).
-   - Vulnerability indicators (social assistance, refugee status, elderly low-liquidity head, child head) generate `financialAssistanceReviewReasons` routing to `REQUIRES_AUTHORISED_REVIEW` rather than premature automated subsidy grants.
+   - Regulation 19 financial assistance is always reported as `financialAssistanceStatus: "NOT_ASSESSED"` (`authorisedDetermination: false`, `externalReviewConnection: "NOT_CONNECTED"`), with reported contextual indicators (such as `receivesAid`, age 65+, chronic illness, disability) separated in `financialAssistanceSummary.reportedContext` with `provenance: "MEMBER_DECLARED"`.
+   - Automatic proxy CHP field referrals, the `Digital Ghost` trigger, and arbitrary low-season liquidity floors (`SEASONAL_FLOOR = 500`) have been removed. Optional `memberAssistanceRequested` triggers only an illustrative local routing notice (`MEMBER_ASSISTANCE_REQUESTED`: *"Illustrative assistance pathway only — no actual CHP referral has been transmitted."*, `externalReferralStatus: "EXTERNAL_REFERRAL_NOT_CONNECTED"`).
 
-5. **Neutral Model Output Comparison & Transparent Scenario Metrics:**
+5. **Descriptive Declaration-Based Livelihoods & DPA 2019 Controls:**
+   - `analyzeSector(d)` reports a descriptive multi-source `livelihoodSources` list derived strictly from active declared earned-income sources (no inference of `Salaried Employment` from vehicles, retained bank/M-Pesa balances, Fuliza defaults, KRA PIN types, household size, land, or livestock; `sectorScore`, `sustainability`, and `resilienceClassification` are `null`).
+   - Optional additional data-sharing preferences (`optionalDataSharingChoice`) record distinct DPA 2019 choices (`NO_REQUEST_MADE`, `CONSENT_GRANTED`, `CONSENT_DECLINED`, `CONSENT_WITHDRAWN`, `PROCESSING_OBJECTION_RECORDED`) citing **Sections 26, 32, 35, and 36** with zero impact on AGI, contribution, review routing, or financial assistance.
+
+6. **Neutral Model Output Comparison & Transparent Scenario Metrics:**
    - Evaluates prototype outputs via `calculateModelOutputDifference(current, proposed)` (`evalType: "PROTOTYPE_MODEL_COMPARISON"`), presenting objective mathematical differences in KSh and percentage variance without unsupported claims of bias, overcharge, or empirical fairness.
    - County disparity tests use descriptive diagnostics (`SYNTHETIC_ONLY_NOT_VALIDATED`) without arbitrary pass/fail thresholds.
    - Revenue scenarios use transparent arithmetic (`calculateIllustrativeRevenueScenario`) labeled `ILLUSTRATIVE_ARITHMETIC_ONLY`, removing unverified fixed subsidy cost assumptions (KSh 3.2B/mo), static latency claims, and speculative fraud-loss percentages.
@@ -176,18 +181,21 @@ This reform aligns with major policy, judicial, and statistical developments acr
 │   │   │   ├── receipt-view-model.js      # Snapshot-to-statement view adapter
 │   │   │   ├── v3-statement-formatter.js  # 100-col monospaced statement formatter
 │   │   │   └── recalculate-correction.js  # Immutable cloned-snapshot correction preview
-│   │   └── lib/                           # 31 deterministic engine, ledger & governance modules
+│   │   └── lib/                           # 36 deterministic engine, ledger & governance modules
 │   │       ├── statutory-citations.js     # Canonical LN 49/2024 citation constants
+│   │       ├── privacy-preferences.js     # Prototype-only privacy preference normalization (unconnected)
 │   │       ├── household-income.js        # Declared-income ledger, COGS & window gating
-│   │       ├── AlgorithmSimulation.js     # Declared-income AGI rules engine & baseline comparator
+│   │       ├── flow-classification-guard.js # Fail-closed custodial & reimbursement provenance guard
+│   │       ├── declaration-verification.js # Client-side SHA-256 change detector (`DEMO-<hex>`)
+│   │       ├── AlgorithmSimulation.js     # Declared-income AGI v1.2 engine & baseline comparator
 │   │       ├── AlgorithmSimulation.original-agi-v2.1.js # Preserved historical AGI v2.1 snapshot
 │   │       ├── model-versioning.js        # Dual-version runner
 │   │       ├── assessment-flow.js         # Assessment step rules & visibility guards
 │   │       ├── review-workflow.js / appeal-workflow.js # Local review & draft helpers
 │   │       ├── evaluation-*.js / pilot-*.js / data-*.js / sha-*.js # Governance & readiness libs
 │   │       ├── Logger.js                  # Browser-session audit buffer
-│   │       └── hash.js                    # Demo identifier hashing utility
-│   ├── tests/                             # 20 Node test suites (`node --test tests/*.test.js`)
+│   │       └── hash.js                    # Client-side SHA-256 hashing utility
+│   ├── tests/                             # 26 Node test suites (`node --test tests/*.test.js`)
 │   ├── index.html / app.html              # Research landing page & React deck entry
 │   ├── vercel.json                        # Production security headers
 │   └── package.json
@@ -203,7 +211,7 @@ This reform aligns with major policy, judicial, and statistical developments acr
 | Legal Instrument | Requirement | v2.1 Status |
 |---|---|---|
 | Constitution Art. 27(4) | Protection against sex, economic, and regional discrimination | Design objective: demographic and regional impact must be tested on validated outcome data |
-| DPA 2019 §32/35/39 | Consent, human oversight, and automated decision explainability | Design mapping only: production consent, access controls, human review and retention are not implemented in this browser prototype |
+| DPA 2019 §§26, 32, 35, 36, 39, 48 | Data-subject rights (§26), conditions & withdrawal of consent (§32), automated individual decision-making (§35), right to object to processing (§36), limitation to retention of personal data (§39), and conditions for transfer outside Kenya (§48) | Design mapping only: optional sharing choices are recorded locally without penalising contribution calculations; no live consent portal, backend request submission, enforced retention schedule, DPIA approval, or legal compliance certification exists in this browser prototype |
 | AI Bill 2026 | Algorithmic impact assessment, bias testing, and explainability | Design mapping only: no legal certification or independent algorithmic impact assessment has been completed |
 | Ombudsman Direction (Nov 2025) | Access to Information compliance (Africa Uncensored FOI) | ⚠️ Partly complied by SHA: Model formula and 43 variables disclosed; regression coefficients withheld |
 | High Court (Mwita, June 2025) | Salaried deduction double taxation observation | ℹ️ Judicial observation only; petition struck out as premature; Ministry continues salaried deductions noting tax-deductibility under Tax Laws (Amendment) Act 2024 |
@@ -235,7 +243,7 @@ npm run dev
 
 ### Testing & Verification
 
-The automated test suite across 20 test files (`sha-mvp/tests/*.test.js`) covers calculation integrity, 12-month calendar boundaries, inventory accounting, reimbursement matching, model output differences, input hardening, and statutory citation consistency:
+The automated test suite across 26 test files (`sha-mvp/tests/*.test.js`) covers calculation integrity, 12-month calendar boundaries, inventory accounting, flow-classification provenance guards, fail-closed duplicate/receipt blocking, descriptive livelihood classification, DPA 2019 choice neutrality, financial-assistance non-assessment boundaries, and statutory citation consistency:
 
 ```bash
 cd sha-mvp
@@ -250,75 +258,66 @@ npm run build
 
 ## Prototype Status, Scope & Limitations
 
-This repository contains a **demonstration prototype and policy proposal**, not a live SHA service. Interpret the screens and outputs within these boundaries:
+This repository contains an **independent academic/policy demonstration prototype**, not a live SHA service. Interpret all screens and outputs within these six explicit boundaries:
 
-- **Illustrative baseline:** the existing-system comparator is a hand-authored PMT-style approximation. It is not a reconstruction of SHA's disclosed 43-variable regression, and it must not be described as SHA's actual scoring formula.
-- **Proposed calculation:** the AGI implementation is a deterministic JavaScript rules engine using fixed rules and constants. It is not a trained machine-learning model, a Fairlearn ensemble, or an optimized model.
-- **No agency integrations:** KRA, NTSA, IPRS and mobile-network records are not queried. Status indicators are derived from demonstration form inputs, not independently verified agency records.
-- **Synthetic testing:** fairness and error-rate outputs are calculated from generated households. The proposed rules engine is used as a comparison reference in some calculations, not as independently verified ground truth. Small groups may be excluded because they do not meet the minimum sample size.
-- **Fraud indicators:** the fraud screen uses hand-authored heuristic rules and manually assigned weights. Its score is not a calibrated probability, percentile, or finding that a person committed fraud.
-- **Calculation explanation:** the interface displays factors and deduction lines from the rules engine. This is a transparent calculation breakdown, not a SHAP/Shapley attribution unless a separate validated Shapley implementation is added.
-- **Assessment challenge:** the challenge screen prepares a statement locally and allows a user to download it as text. It does not submit an appeal to SHA, upload evidence, create a case, or start an official review period. Members must use SHA's existing official appeal channel for an actual submission.
-- **Audit and privacy:** audit entries remain in the current browser session and are cleared on reload unless manually exported. The prototype does not provide durable audit storage, production encryption, backend access controls, or enforced retention/deletion.
-- **Test data only:** do not enter real citizen identifiers, account numbers, mobile numbers, health details, or other sensitive personal information.
+1. **No production SHA integration:** Not SHA's Regulation 21(6) / Fifth Schedule operational instrument; never issues official assessments, indigence approvals, or payment demands.
+2. **No live registry connections:** KRA, NTSA, IPRS, Lands, banks, M-Pesa, and CHP referral systems are **not** connected. External verification status is `NOT_CONNECTED`.
+3. **No authenticated officer backend:** Local officer-review controls and synthetic demonstration flags (`mode: "DEMONSTRATION_ONLY"`) run client-side for demonstration only and cannot produce authoritative SHA determinations.
+4. **No persistent database:** Assessment state, declaration change fingerprints (`DEMO-<SHA-256>`), review queues, and audit logs live strictly in browser memory and reset on reload.
+5. **No real payment collection:** No M-Pesa STK push or contribution collection is executed; transaction codes only appear if a mock demonstration payment step is explicitly triggered.
+6. **No legal or DPIA certification:** Statutory and Data Protection Act 2019 references describe policy/design mapping, not legal advice or completed regulatory/DPIA compliance certification.
+
+Additional technical boundaries:
+- **Illustrative baseline comparator:** the existing-system comparator is a hand-authored PMT-style approximation, not a reconstruction of SHA's disclosed 43-variable regression.
+- **Proposed calculation:** the AGI implementation is a deterministic JavaScript rules engine using fixed rules and statutory-reference constants (not trained ML or Fairlearn).
+- **Discrepancy records (no fraud scoring):** automated numeric fraud-risk scores and proxy sector classifications (`Salaried Employment` from assets/balances) have been removed. Unresolved overlaps, inventory gaps, and high-cost claims produce explicit discrepancy or manual-review states rather than fraud accusations.
+- **Calculation explanation:** statements render exact rule-engine arithmetic from annualised net income to authoritative annual contribution and equivalent monthly figure (not SHAP/Shapley values).
+- **Assessment challenge:** local draft downloads do not file appeals with SHA; members must use official SHA channels (`*147#` or `afyayangu.go.ke`).
+- **Test data only:** do not enter real citizen identifiers, account numbers, mobile numbers, or sensitive personal/health information.
 
 The repository's legal and policy tables describe **design intentions and questions for review**, not a legal opinion, certification, or confirmation that the prototype satisfies statutory requirements.
 
-## Fraud Detection
+## Discrepancy Review & Evidence Boundaries
 
-Kenya lost **KSh 11 billion** to ghost patients, fake facilities, and upcoding in just 6 months (Oct 2024 – Apr 2025), resulting in the closure of over 1,000 facilities. The prototype includes an **18-rule fraud-risk heuristic** intended to illustrate potential checks such as household-composition inconsistencies, declared asset mismatches, income discrepancies and geographic conflicts. Without live agency integrations and independently validated outcomes, these are review prompts—not verified detections or calibrated fraud probabilities.
+Rather than computing unvalidated numeric fraud scores from proxy assets, balances, or demographics, the declared-income engine records explicit **arithmetic discrepancies and evidence review states** whenever declared items cannot yet be reconciled:
+- **Unverified overlap claims** (`includedInSourceId`) block final classification (`PENDING_HUMAN_REVIEW`, `appliedOverlapAmountKsh = 0`) instead of subtracting unverified deductions or labelling households fraudulent.
+- **Incomplete or invalid inventory balances** (`COGS = Opening + Purchases - Closing`) block automatic net-income calculation until resolved.
+- **Unverified custodial or reimbursement claims** (`flow-classification-guard.js`) and high-cost claims without reviewed evidence trigger `BLOCKED_MANUAL_REVIEW` rather than trusting self-asserted boolean flags or arbitrary `costEvidenceRef` text.
+- **External CHP referrals & registry checks** are not implemented (`EXTERNAL_REFERRAL_NOT_CONNECTED`); any optional assistance request (`MEMBER_ASSISTANCE_REQUESTED`) renders strictly as an illustrative pathway notice.
 
 ---
 
 ## Provider Payments
 
-This reform addresses the **contribution** side of the SHA equation (how citizen means are evaluated and premiums calculated). The **reimbursement** side (the timeliness and verification of hospital claim payouts) is outside the scope of an assessment algorithm; however, accurate means-testing and equitable premiums directly improve fund solvency and voluntary compliance, establishing a predictable revenue foundation for provider reimbursements.
+This reform addresses the **contribution** side of the SHA equation (how non-salaried household income is declared, reconciled, and mapped to Regulation 18 contribution rules). Hospital **reimbursement** claims are outside the scope of this prototype.
 
 ---
 
-## International Comparison
+## International Context & Architecture Boundaries
 
-SHA's defense has referenced international welfare targeting instruments such as Colombia's Sisbén and Indonesia's DTKS:
-- **Colombia's Sisbén IV** employs continuous administrative data integration, three differentiated sub-indices, and annual recalibration.
-- **Indonesia's DTKS** pairs national registry data with mandatory village-forum (*Musyawarah Desa*) community verification.
+SHA's public commentary has referenced international welfare targeting instruments such as Colombia's **Sisbén IV** (administrative data integration with periodic recalibration) and Indonesia's **DTKS** (registry data paired with community verification).
 
-While SHA announced plans in February 2025 to triangulate data across multiple state databases (KRA, NTSA, KNBS, Hustler Fund, KIAMIS), v2.1 focuses on the governance missing from both legacy PMT and raw data aggregation: statutory deductions, transparent explainability receipts, and institutionalized community-level verification (CHP protocol) for marginalized households.
-
----
-
-## Proposed Triangulation Architecture (Not Yet Connected)
-
-In February 2025, SHA announced that an enhanced means-testing system would incorporate data from state databases (including KRA, NTSA, KNBS, Hustler Fund, Immigration, and KIAMIS) to verify applicant details. 
-
-The proposed architecture illustrates how triangulated data could be governed if authenticated integrations, consent controls and legal authority were established:
-
-1. **MNO-Agnostic Design:** While Safaricom (M-Pesa) holds dominant market share, the triangulation engine uses an MNO-agnostic gateway supporting Safaricom, Airtel, and Telkom equally to prevent carrier-based bias and comply with Communications Authority interoperability standards.
-2. **KRA PIN Type Granularity:** Granular tax identifiers (`kraPinType`) differentiate formal payroll employees (`PAYE`) from self-declared informal business owners (`BUSINESS`), applying appropriate confidence weighting to income records.
-3. **Disaster Recovery & Fallback Protocol:** During API outages or when assessing cash-based citizens lacking a digital footprint:
-   - **Secondary Proxy Layer:** The algorithm shifts weighting to verified physical capital (land, livestock, commercial assets) while preserving baseline demographic allowances.
-   - **Digital Ghost Protocol:** Indigent citizens with zero digital and physical footprints are assigned a provisional KSh 300 base tier and routed for **mandatory verification by a Community Health Promoter (CHP)** within 90 days, providing an accountable offline safety net inspired by Indonesia's village verification model.
+Within this prototype, earlier conceptual ideas around multi-database proxy fallbacks (`kraPinType` confidence weighting, physical-asset fallback scoring, and the `Digital Ghost` mandatory CHP referral trigger) were **removed from active assessment logic** because inferring livelihoods or referral obligations from bank balances, vehicles, KRA PIN types, or absence of digital footprints penalised cash-based households without validated empirical evidence.
 
 ### Target System Architecture (Conceptual — Not Built in Prototype)
 
-> **Note:** The diagram below illustrates a **conceptual future target architecture** if authenticated external integrations, USSD channels, and formal explainability modules were built. **None** of the USSD, KRA/NTSA/MNO APIs, ML ensemble, or SHAP components are implemented in this browser prototype; see [Prototype Status, Scope & Limitations](#prototype-status-scope--limitations) above.
+> **Note:** The diagram below illustrates how a declared-income workflow could sit alongside future authenticated integrations if built by SHA. **None** of the USSD, KRA/NTSA/MNO APIs, server-side officer authentication, persistent audit ledger, or CHP referral transport exist in this browser prototype; see [Prototype Status, Scope & Limitations](#prototype-status-scope--limitations) above.
 
 ```mermaid
 flowchart TD
-    Citizen([Citizen / eCitizen]) --> USSD{USSD Gateway\nConceptual Target — Not Built}
-    USSD --> App(MVP Interface\nApp.jsx & PresentationV3.jsx)
-    App --> AGI[Deterministic AGI Rules Engine\nAlgorithmSimulation.js & household-income.js]
-    
-    subgraph Conceptual Triangulation Layer — Not Connected
-        AGI <--> KRA[(KRA API\nNot Connected)]
-        AGI <--> NTSA[(NTSA API\nNot Connected)]
-        AGI <--> MNO[(MNO Gateway\nNot Connected)]
+    Citizen([Citizen / Household Declaration]) --> App(Local Prototype Interface\nApp.jsx & PresentationV3.jsx)
+    App --> Ledger[Household Income Ledger & Guards\nhousehold-income.js & flow-classification-guard.js]
+    Ledger --> AGI[Declared-Income AGI v1.2 Engine\nAlgorithmSimulation.js]
+
+    subgraph Conceptual External Layer — NOT CONNECTED
+        AGI -. Not Connected .-> Registries[(KRA / NTSA / MNO APIs\nNot Connected)]
+        AGI -. Not Connected .-> AuthOfficer[Authenticated Officer Backend\nNot Built]
+        AGI -. Not Connected .-> CHP[Optional Assistance Pathway\nNo Referral Transmitted]
     end
-    
-    AGI --> Fraud{Heuristic Review Rules\nNot Calibrated ML}
-    Fraud -- Digital Ghost --> CHP[CHP Physical Verification\nConceptual Workflow]
-    Fraud -- Flagged --> Manual[Manual Review\nLocal Demo Only]
-    Fraud -- Cleared --> Tier(Contribution Output\nKSh 300 Floor / 2.75% Rate)
-    Tier --> Explain[Rule-Line Statement\nNo SHAP Implementation]
+
+    AGI -- Unresolved Overlaps / Inventory / Flows --> Blocked[Fail-Closed Review State\nNo Final Payable Amount]
+    AGI -- Resolved 12-Month Net Income --> Calc[Authoritative Annual Contribution\nReg 18: 2.75% / KSh 3,600 Floor]
+    Calc --> Statement[Itemised Arithmetic Statement\nReg 19 Financial Assistance: NOT_ASSESSED]
 ```
 
 ---
@@ -341,7 +340,7 @@ An assessment tool could predict consumption with statistical precision yet gene
 ### 4. Current AGI Models Are Research Hypotheses
 The two candidate engines in this repository:
 - **Original Asset- and Liquidity-Aware AGI v2.1** (`src/lib/AlgorithmSimulation.original-agi-v2.1.js`)
-- **Declared-Income AGI v1 Experiment** (`src/lib/household-income.js` & `src/lib/AlgorithmSimulation.js`)
+- **Declared-Income AGI v1.2 (Hardened)** (`src/lib/household-income.js` & `src/lib/AlgorithmSimulation.js`)
 are structured policy and software prototypes. They represent competing research hypotheses about how to assess informal-sector means fairly. They have not undergone national empirical validation and are not official SHA determinations.
 
 ### 5. The Illustrative PMT Comparator Is NOT SHA's Deployed Model

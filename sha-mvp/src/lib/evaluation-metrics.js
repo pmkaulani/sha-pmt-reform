@@ -368,7 +368,11 @@ export function calculateAffordabilityMetrics(records = []) {
   }
 
   validBurdenRatios.sort((a, b) => a - b);
-  const medianRatio = validBurdenRatios[Math.floor(n / 2)];
+  const mid = Math.floor(n / 2);
+  const medianRatio =
+    n % 2 === 1
+      ? validBurdenRatios[mid]
+      : (validBurdenRatios[mid - 1] + validBurdenRatios[mid]) / 2;
   const meanRatio = validBurdenRatios.reduce((s, r) => s + r, 0) / n;
 
   return {

@@ -1,10 +1,14 @@
 import { useState } from "react";
 import { Printer, CheckCircle2, AlertTriangle, CreditCard, ShieldAlert } from "lucide-react";
 import { STATUTORY_CITATIONS } from "./lib/statutory-citations.js";
+import {
+  resolveAssessmentContribution,
+  resolveFinancialAssistanceBoundary,
+  formatNumericKsh
+} from "./lib/contribution-calculation.js";
 
 function money(val) {
-  const n = Number(val);
-  return Number.isFinite(n) ? n.toLocaleString("en-KE") : "0";
+  return formatNumericKsh(val);
 }
 
 export default function ContributionStatementTab({ results, demoPaymentEntries = [], onAddDemoPayment }) {
@@ -41,23 +45,47 @@ export default function ContributionStatementTab({ results, demoPaymentEntries =
     reconciliation: {
       annualBaseTotal: next.estimatedAnnualIncome || 0,
       annualBaseSum: next.estimatedAnnualIncome || 0,
-      baseReconciliationDifference: 0,
+      baseReconciliationDifference: null,
       totalPostBaseDeductions: (next.deductions || []).reduce((s, x) => s + (x.amount || 0), 0),
       expectedPreFloorAGI: (next.estimatedAnnualIncome || 0) - (next.deductions || []).reduce((s, x) => s + (x.amount || 0), 0),
       preFloorAdjustedGrossIncome: (next.estimatedAnnualIncome || 0) - (next.deductions || []).reduce((s, x) => s + (x.amount || 0), 0),
-      preFloorReconciliationDifference: 0,
+      preFloorReconciliationDifference: null,
       zeroFloorAdjustment: Math.max(0, -((next.estimatedAnnualIncome || 0) - (next.deductions || []).reduce((s, x) => s + (x.amount || 0), 0))),
       expectedAGI: next.adjustedGrossIncome || 0,
       adjustedGrossIncome: next.adjustedGrossIncome || 0,
-      isReconciled: true,
+      isReconciled: false,
     },
     notes: []
   };
 
+  const snap = d.incomeAssessmentSnapshot || {};
+  const isAssessmentBlocked =
+    snap.calculationStatus === "BLOCKED_MANUAL_REVIEW" ||
+    snap.calculationStatus === "BLOCKED_EXTENDED_OBSERVATION_PERIOD" ||
+    snap.calculationStatus === "BLOCKED_SHORT_WINDOW_REVIEW" ||
+    snap.calculationStatus === "VALIDATION_FAILED" ||
+    snap.calculationStatus === "BLOCKED_PERIOD_ALIGNMENT" ||
+    snap.canPopulatePrototypeEarnedIncomeBase === false ||
+    snap.requiresManualReview === true ||
+    snap.requiresPolicyDecision === true;
+
   const rec = breakdown.reconciliation || {};
   const sessionReference = results.auditRecord?.localAssessmentId || "LOCAL-DEMO-SESSION";
-  const monthlyDue = next.monthlyContribution || next.monthly || 300;
-  const isReconciled = rec.isReconciled !== false &&
+  const resolvedContribution = resolveAssessmentContribution(next, {
+    isBlocked: isAssessmentBlocked
+  });
+  const assistanceBoundary = resolveFinancialAssistanceBoundary(next, d, {
+    isBlocked: isAssessmentBlocked
+  });
+  const monthlyDue = resolvedContribution.finalMonthlyEquivalent;
+  const authoritativeAnnual = resolvedContribution.authoritativeAnnualContribution;
+  const isContributionUnavailable =
+    isAssessmentBlocked || !resolvedContribution.isAvailable || monthlyDue === null;
+  const isReconciled =
+    !isAssessmentBlocked &&
+    rec.isReconciled === true &&
+    Number.isFinite(rec.baseReconciliationDifference) &&
+    Number.isFinite(rec.preFloorReconciliationDifference) &&
     rec.baseReconciliationDifference === 0 &&
     rec.preFloorReconciliationDifference === 0;
 
@@ -232,22 +260,38 @@ export default function ContributionStatementTab({ results, demoPaymentEntries =
             </div>
           </div>
           <div>
-            <div style={{ fontSize: 11, fontWeight: 600, color: "#64748B", textTransform: "uppercase" }}>Authoritative Annual &amp; Monthly Equivalent</div>
-            <div style={{ fontSize: 16, fontWeight: 800, color: next.minimumContributionFloorApplied ? "#059669" : "#0F172A" }}>
-              KSh {money(next.contributionCalculation?.authoritativeAnnualContribution ?? (next.minimumContributionFloorApplied ? 3600 : next.contributionCalculation?.annualContributionAtRate ?? monthlyDue * 12))}/yr
+            <div style={{ fontSize: 11, fontWeight: 600, color: "#64748B", textTransform: "uppercase" }}>
+              {isContributionUnavailable ? "ASSESSMENT PENDING REVIEW — CONTRIBUTION AMOUNT NOT YET DETERMINED" : "Authoritative Annual & Monthly Equivalent"}
             </div>
-            <div style={{ fontSize: 12, fontWeight: 700, color: "#0F172A" }}>
-              {next.contributionCalculation?.isMonthlyEquivalentRounded
-                ? `≈ KSh ${money(monthlyDue)}/mo (exact KSh ${Number(next.contributionCalculation.exactMonthlyEquivalent).toFixed(2)}/mo)`
-                : `KSh ${money(monthlyDue)}/mo`}
-            </div>
-            <div style={{ fontSize: 10, color: d.incomeAssessmentSnapshot?.hasProvisionalShortWindowSources ? "#DC2626" : "#64748B", fontWeight: d.incomeAssessmentSnapshot?.hasProvisionalShortWindowSources ? 600 : 400 }}>
-              {d.incomeAssessmentSnapshot?.hasProvisionalShortWindowSources
-                ? "Provisional extrapolation (non-binding)"
-                : d.incomeAssessmentSnapshot?.requiresPolicyDecision
-                ? "Provisional pending policy (non-binding)"
-                : "Unverified model assumption · In-memory only"}
-            </div>
+            {isContributionUnavailable ? (
+              <>
+                <div style={{ fontSize: 15, fontWeight: 800, color: "#991B1B" }}>
+                  Not determined — assessment pending review
+                </div>
+                <div style={{ fontSize: 11, color: "#991B1B" }}>
+                  ASSESSMENT PENDING REVIEW — CONTRIBUTION AMOUNT NOT YET DETERMINED. No final contribution amount has been calculated because one or more income classifications require review or calculation data is incomplete.
+                </div>
+              </>
+            ) : (
+              <>
+                <div style={{ fontSize: 16, fontWeight: 800, color: next.minimumContributionFloorApplied ? "#059669" : "#0F172A" }}>
+                  {authoritativeAnnual != null ? `KSh ${money(authoritativeAnnual)}/yr` : "Pending"}
+                </div>
+                <div style={{ fontSize: 12, fontWeight: 700, color: "#0F172A" }}>
+                  {resolvedContribution.isMonthlyEquivalentRounded
+                    ? `≈ KSh ${money(monthlyDue)}/mo (exact KSh ${money(resolvedContribution.exactMonthlyEquivalent)}/mo · do not multiply × 12)`
+                    : `KSh ${money(monthlyDue)}/mo`}
+                </div>
+                {assistanceBoundary.requiresAssistanceDisclaimer && (
+                  <div style={{ fontSize: 11, color: "#92400E", marginTop: 4, fontWeight: 600 }}>
+                    {assistanceBoundary.obligationLabel}
+                  </div>
+                )}
+                <div style={{ fontSize: 10, color: "#64748B" }}>
+                  Unverified model assumption · In-memory only
+                </div>
+              </>
+            )}
           </div>
         </div>
 
@@ -309,7 +353,7 @@ export default function ContributionStatementTab({ results, demoPaymentEntries =
                             ? (ln.isDeclaredDuplicate
                                 ? "Declared overlap (Pending review)"
                                 : (ln.countedInEarnedIncome ? "Counted in Earned Base" : "Excluded"))
-                            : (ln.classificationCode || ln.bucket)}
+                            : `${ln.classificationCode || ln.bucket}${ln.verificationProvenance === "DEMONSTRATION_ONLY" ? " (Synthetic demo only)" : ""}`}
                         </span>
                         {ln.treatmentExplanation && (
                           <div style={{ fontSize: 10, color: "#64748B", marginTop: 2 }}>{ln.treatmentExplanation}</div>
@@ -371,6 +415,12 @@ export default function ContributionStatementTab({ results, demoPaymentEntries =
           <div style={{ fontSize: 13, fontWeight: 700, color: "#0F172A", textTransform: "uppercase", letterSpacing: "0.4px", marginBottom: 10 }}>
             3. Net Calculation Reconciliation
           </div>
+          {isContributionUnavailable ? (
+            <div style={{ padding: 12, borderRadius: 6, background: "#FEF2F2", border: "1px solid #FECACA", color: "#991B1B", fontSize: 12 }}>
+              <strong>ASSESSMENT PENDING REVIEW — CONTRIBUTION AMOUNT NOT YET DETERMINED:</strong> No final contribution amount has been calculated because one or more income classifications require review or calculation details are incomplete.
+            </div>
+          ) : (
+            <>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 12, marginBottom: 12 }}>
             <div style={{ background: "#FFFFFF", padding: 12, borderRadius: 6, border: "1px solid #E2E8F0" }}>
               <div style={{ fontSize: 11, color: "#64748B" }}>Annual Base Total (A)</div>
@@ -407,13 +457,16 @@ export default function ContributionStatementTab({ results, demoPaymentEntries =
             ) : (
               <div style={{ display: "flex", alignItems: "center", gap: 6, color: "#DC2626", fontSize: 12, fontWeight: 600 }}>
                 <AlertTriangle size={16} />
-                Reconciliation Discrepancy: Base Diff = {rec.baseReconciliationDifference} · Pre-Floor Diff = {rec.preFloorReconciliationDifference}
+                Reconciliation Unavailable or Discrepancy: Base Diff = {rec.baseReconciliationDifference ?? "N/A"} · Pre-Floor Diff = {rec.preFloorReconciliationDifference ?? "N/A"}
               </div>
             )}
             <div style={{ fontSize: 12, color: "#475569" }}>
-              Statutory Contribution Reference ({STATUTORY_CITATIONS.nonSalariedContribution}, read with {STATUTORY_CITATIONS.meansTesting}): <strong>{STATUTORY_CITATIONS.annualRatePct} of evaluated income</strong> = <strong>KSh {money(next.contributionCalculation?.authoritativeAnnualContribution ?? (next.minimumContributionFloorApplied ? 3600 : next.contributionCalculation?.annualContributionAtRate ?? monthlyDue * 12))}/yr</strong> ({next.contributionCalculation?.isMonthlyEquivalentRounded ? `≈ KSh ${money(monthlyDue)}/mo approx.` : `KSh ${money(monthlyDue)}/mo`}; KSh {STATUTORY_CITATIONS.monthlyFloorKsh}/mo minimum floor).
+              Statutory Contribution Reference ({STATUTORY_CITATIONS.nonSalariedContribution}, read with {STATUTORY_CITATIONS.meansTesting}): <strong>{STATUTORY_CITATIONS.annualRatePct} of evaluated income</strong> = <strong>{authoritativeAnnual != null ? `KSh ${money(authoritativeAnnual)}/yr` : "Not determined"}</strong> ({resolvedContribution.isMonthlyEquivalentRounded ? `≈ KSh ${money(monthlyDue)}/mo approx., exact KSh ${money(resolvedContribution.exactMonthlyEquivalent)}/mo — do not multiply rounded monthly by 12` : `KSh ${money(monthlyDue)}/mo`}; KSh {STATUTORY_CITATIONS.monthlyFloorKsh}/mo minimum floor).
+              {assistanceBoundary.requiresAssistanceDisclaimer ? ` ${assistanceBoundary.obligationNotice}` : ""}
             </div>
           </div>
+          </>
+          )}
         </div>
 
         {/* Section 4: Contextual Information */}
@@ -422,7 +475,9 @@ export default function ContributionStatementTab({ results, demoPaymentEntries =
             4. Contextual Information Supplied to the Demonstration
           </div>
           <div style={{ fontSize: 12, color: "#64748B", lineHeight: 1.6, background: "#F1F5F9", padding: 12, borderRadius: 6 }}>
-            <div>• <strong>Verification Routing:</strong> {next.requiresChpVerification ? "Flagged for manual Community Health Promoter (CHP) field review." : "No manual review trigger fired by prototype heuristics."}</div>
+            <div>• <strong>Review &amp; Assistance Status:</strong> {next.reviewRoutingStatus === "MEMBER_ASSISTANCE_REQUESTED" || next.memberAssistanceRequested ? `Member assistance requested (${next.assistancePathwayNotice || "Illustrative assistance pathway only — no actual CHP referral has been transmitted."})` : next.reviewRoutingStatus === "MANUAL_REVIEW_REQUIRED" ? "Unresolved income classification or evidence review required (no external CHP referral transmitted)." : next.reviewRoutingStatus === "EVIDENCE_UNAVAILABLE" ? "Evidence unavailable for some items (recorded neutrally; no external CHP referral transmitted)." : "No automatic field referral triggered (external CHP referral service not connected)."}</div>
+            <div>• <strong>Financial Assistance ({STATUTORY_CITATIONS.financialAssistance}):</strong> {next.financialAssistanceSummary?.status || next.financialAssistanceStatus || "NOT_ASSESSED"} — Not assessed by this prototype (separate statutory process; KSh {STATUTORY_CITATIONS.monthlyFloorKsh} floor under {STATUTORY_CITATIONS.nonSalariedFloor} is not an indigence determination).</div>
+            <div>• <strong>Observation Window:</strong> {snap.commonAssessmentPeriod?.label || `${snap.commonAssessmentPeriod?.startDate || "—"} to ${snap.commonAssessmentPeriod?.endDate || "—"}`} ({snap.observedMonths ?? snap.commonAssessmentPeriod?.windowMonths ?? "—"} months observed{snap.isAnnualised ? "; annualised to 12 months" : ""}).</div>
             <div>• <strong>Evidence Status:</strong> Member-reported (The prototype has no live agency verification or calibrated statistical confidence interval).</div>
             <div>• <strong>Household Earner Context:</strong> {d.isSeasonalWorker ? "Seasonal worker baseline applied to avoid peak harvest extrapolation." : "Non-seasonal declaration."}</div>
           </div>
@@ -430,7 +485,7 @@ export default function ContributionStatementTab({ results, demoPaymentEntries =
 
         {/* Prototype Legal Notice */}
         <div style={{ borderTop: "1px dashed #CBD5E1", paddingTop: 12, fontSize: 11, color: "#64748B", lineHeight: 1.5 }}>
-          <strong>PROTOTYPE DEMONSTRATION NOTICE:</strong> This document is an illustrative output produced solely for technical demonstration and policy evaluation of the proposed AGI rules engine. While the {STATUTORY_CITATIONS.annualRatePct} annual rate and KSh {STATUTORY_CITATIONS.monthlyFloorKsh}/mo floor reflect statutory reference parameters under {STATUTORY_CITATIONS.nonSalariedContribution} of the {STATUTORY_CITATIONS.regulationsTitle} ({STATUTORY_CITATIONS.legalNotice}) for non-salaried households, this prototype does NOT implement or represent the official means-testing instrument under {STATUTORY_CITATIONS.meansTesting}. Note: Applying the KSh {STATUTORY_CITATIONS.monthlyFloorKsh} minimum contribution rule under {STATUTORY_CITATIONS.nonSalariedFloor} does not constitute a determination of indigence or an approval for financial assistance under {STATUTORY_CITATIONS.financialAssistance}. All income estimations, illustrative deductions, and model rules are research assumptions that require validation against SHA's official instrument, parameters, and administrative implementation. It is NOT an official determination, statement, demand note, or invoice issued by the Social Health Authority (SHA) of Kenya. Official premiums, determinations, and appeals must be processed exclusively through SHA's authorized channels (*147# or afyayangu.go.ke).
+          <strong>PROTOTYPE DEMONSTRATION NOTICE:</strong> This document is an illustrative output produced solely for technical demonstration and policy evaluation of the proposed AGI rules engine. The prototype applies the statutory contribution-rate reference to an independently evaluated research AGI estimate. This estimate is not the SHA operational means-testing determination. While the {STATUTORY_CITATIONS.annualRatePct} annual rate and KSh {STATUTORY_CITATIONS.monthlyFloorKsh}/mo floor reflect statutory reference parameters under {STATUTORY_CITATIONS.nonSalariedContribution} of the {STATUTORY_CITATIONS.regulationsTitle} ({STATUTORY_CITATIONS.legalNotice}) for non-salaried households, this prototype does NOT implement or represent the official means-testing instrument under {STATUTORY_CITATIONS.meansTesting}. Note: Applying the KSh {STATUTORY_CITATIONS.monthlyFloorKsh} minimum contribution rule under {STATUTORY_CITATIONS.nonSalariedFloor} does not constitute a determination of indigence or an approval for financial assistance under {STATUTORY_CITATIONS.financialAssistance}. All income estimations, illustrative deductions, and model rules are research assumptions that require validation against SHA's official instrument, parameters, and administrative implementation. It is NOT an official determination, statement, demand note, or invoice issued by the Social Health Authority (SHA) of Kenya. Official premiums, determinations, and appeals must be processed exclusively through SHA's authorized channels (*147# or afyayangu.go.ke).
         </div>
       </div>
 

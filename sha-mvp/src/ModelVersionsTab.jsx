@@ -39,17 +39,21 @@ function ModelPanel({ model, original }) {
       <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
         <div>
           <div style={{ color: original ? COLORS.green : COLORS.blue, fontSize: 11, fontWeight: 800, textTransform: "uppercase", letterSpacing: ".06em" }}>
-            {original ? "Recovered historical model" : "Current branch experiment"}
+            {original ? "HISTORICAL RESEARCH MODEL — AGI v2.1" : "CURRENT DECLARED-INCOME RESEARCH ENGINE"}
           </div>
           <h3 style={{ color: COLORS.ink, fontSize: 18, lineHeight: 1.25, margin: "6px 0" }}>{model.label}</h3>
           <div style={{ color: COLORS.muted, fontSize: 11 }}>Version {model.version} · {model.id}</div>
         </div>
         <span style={{ background: COLORS.soft, border: `1px solid ${COLORS.border}`, color: COLORS.muted, borderRadius: 20, padding: "5px 9px", fontSize: 10, fontWeight: 700 }}>
-          Research prototype
+          {original ? "Historical comparison only" : "Current declared-income prototype"}
         </span>
       </div>
 
-      <p style={{ color: COLORS.muted, fontSize: 12, lineHeight: 1.55, margin: "13px 0 15px" }}>{model.methodology}</p>
+      <p style={{ color: COLORS.muted, fontSize: 12, lineHeight: 1.55, margin: "13px 0 15px" }}>
+        {original
+          ? "Retained unchanged for reproducibility and historical comparison. Earlier heuristic rules in this model are not endorsed as current assessment policy and do not determine the current declared-income assessment."
+          : model.methodology}
+      </p>
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(135px, 1fr))", gap: 8 }}>
         <Stat label="Monthly contribution" value={money(result.monthlyContribution)} accent={original ? COLORS.green : COLORS.blue} />
@@ -131,11 +135,13 @@ export default function ModelVersionsTab({ results }) {
       </div>
 
       <div style={{ background: COLORS.soft, border: `1px solid ${COLORS.border}`, borderRadius: 9, padding: 14 }}>
-        <div style={{ color: COLORS.ink, fontSize: 13, fontWeight: 750 }}>Same household · different model assumptions</div>
+        <div style={{ color: COLORS.ink, fontSize: 13, fontWeight: 750 }}>Three distinct layers kept conceptually separate</div>
         <div style={{ color: COLORS.muted, fontSize: 12, lineHeight: 1.55, marginTop: 5 }}>{differenceLabel}</div>
-        <div style={{ color: COLORS.muted, fontSize: 11, lineHeight: 1.5, marginTop: 7 }}>
-          The models encode different research hypotheses and use different information fields. The original asset/liquidity AGI v2.1 builds its base from retained liquidity, selected financial flows, and adjusted capital/livelihood assets. The declared-income variant starts from annualised declared net earnings and keeps capital assets and balances as contextual signals. A difference between their outputs demonstrates disagreement between methodologies, not which methodology is more accurate.
-        </div>
+        <ul style={{ color: COLORS.muted, fontSize: 11, lineHeight: 1.55, margin: "8px 0 0 16px", padding: 0 }}>
+          <li><strong>1. Historical Research Output (AGI v2.1):</strong> Preserved untouched in <code>AlgorithmSimulation.original-agi-v2.1.js</code>; historical flags never set current status, referrals, contributions, or financial assistance.</li>
+          <li><strong>2. Current Declared-Income Model Output ({versions.declaredIncome.id}):</strong> Computed strictly from resolved declared earnings and ledger guards without inferring income from asset proxies.</li>
+          <li><strong>3. Statutory Contribution Reference (Regulation 18(1) &amp; (2)):</strong> Applies 2.75% rate and KSh 300/month minimum floor as reference rules; separate from Regulation 19 financial assistance and Regulation 21 official means testing.</li>
+        </ul>
       </div>
     </div>
   );

@@ -282,7 +282,7 @@ test("Wanjiru baseline invariant & Mzee Kamau explicit-zero pathway", () => {
   assert.equal(kamauRes.adjustedGrossIncome, 0);
   assert.equal(kamauRes.monthlyContribution, 300);
   assert.equal(kamauRes.minimumContributionFloorApplied, true);
-  assert.equal(kamauRes.financialAssistanceStatus, "REQUIRES_AUTHORISED_REVIEW");
+  assert.equal(kamauRes.financialAssistanceStatus, "NOT_ASSESSED");
   assert.equal(kamauRes.isIndigent, null);
 });
 
