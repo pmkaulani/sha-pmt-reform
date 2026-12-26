@@ -30,8 +30,9 @@ import {
 } from "../src/lib/declaration-verification.js";
 import { HISTORICAL_ORIGINAL_AGI_MODEL_ID } from "../src/lib/model-versions-constants.js";
 
+// Canonical LF-normalized SHA-256 (Windows CRLF checkout: 4A2BE4D7583E57AB8D013784C30F96A0602BEDCB7A8E7E752D47C969B70D28D7)
 const EXPECTED_ORIGINAL_AGI_SHA256 =
-  "4A2BE4D7583E57AB8D013784C30F96A0602BEDCB7A8E7E752D47C969B70D28D7";
+  "8D6FB8E4FABF10432D7094CC35E9C8BB509AF51F6D8B4C6427CF147057A683EC";
 import {
   calculateHouseholdIncome,
   DEFAULT_COMMON_ASSESSMENT_PERIOD
@@ -424,9 +425,10 @@ test("Financial assistance (Reg 19): minimum floor, age>=65, and receivesAid rem
 // =========================================================================
 test("Historical AGI v2.1 boundary: isolated output does not leak into current contribution or routing, and original file SHA-256 matches", () => {
   const originalPath = path.join(SRC_ROOT, "lib", "AlgorithmSimulation.original-agi-v2.1.js");
+  const normalizedOriginal = fs.readFileSync(originalPath, "utf8").replace(/\r\n/g, "\n");
   const actualSha256 = crypto
     .createHash("sha256")
-    .update(fs.readFileSync(originalPath))
+    .update(normalizedOriginal, "utf8")
     .digest("hex")
     .toUpperCase();
   assert.equal(actualSha256, EXPECTED_ORIGINAL_AGI_SHA256);

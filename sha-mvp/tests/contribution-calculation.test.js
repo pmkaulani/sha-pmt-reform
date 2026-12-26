@@ -270,14 +270,16 @@ test("consumer parity: direct calculator, simulator, receipt view model, and cor
 
 test("historical compatibility: original AGI v2.1 hash, model version IDs, and historical indigence outputs remain preserved", () => {
   const originalPath = path.join(mvpRoot, "src/lib/AlgorithmSimulation.original-agi-v2.1.js");
+  // Canonical LF-normalized SHA-256 (Windows CRLF checkout: 4A2BE4D7583E57AB8D013784C30F96A0602BEDCB7A8E7E752D47C969B70D28D7)
+  const normalizedOriginal = fs.readFileSync(originalPath, "utf8").replace(/\r\n/g, "\n");
   const digest = crypto
     .createHash("sha256")
-    .update(fs.readFileSync(originalPath))
+    .update(normalizedOriginal, "utf8")
     .digest("hex")
     .toUpperCase();
   assert.equal(
     digest,
-    "4A2BE4D7583E57AB8D013784C30F96A0602BEDCB7A8E7E752D47C969B70D28D7"
+    "8D6FB8E4FABF10432D7094CC35E9C8BB509AF51F6D8B4C6427CF147057A683EC"
   );
 
   const versions = calculateProposedModelVersions(

@@ -65,8 +65,9 @@ const ORIGINAL_AGI_PATH = path.resolve(
   __dirname,
   "../src/lib/AlgorithmSimulation.original-agi-v2.1.js"
 );
+// Canonical LF-normalized SHA-256 (Windows CRLF checkout: 4A2BE4D7583E57AB8D013784C30F96A0602BEDCB7A8E7E752D47C969B70D28D7)
 const ORIGINAL_AGI_SHA256 =
-  "4A2BE4D7583E57AB8D013784C30F96A0602BEDCB7A8E7E752D47C969B70D28D7";
+  "8D6FB8E4FABF10432D7094CC35E9C8BB509AF51F6D8B4C6427CF147057A683EC";
 
 test("Phase 2: Canonical statutory citations match Regulations 17, 18(1), 18(2), 19, 21 and clarify research AGI boundary", () => {
   assert.equal(STATUTORY_CITATIONS.salaried, "Regulation 17");
@@ -414,7 +415,10 @@ test("Phase 10-12: Even-sample median, common-cohort affordability, ?meeting hel
   assert.equal(MODEL_VERSION_METADATA.declaredIncome.id, CURRENT_DECLARED_INCOME_MODEL_ID);
   assert.equal(MODEL_VERSION_METADATA.originalAgi.id, HISTORICAL_ORIGINAL_AGI_MODEL_ID);
 
-  const origBytes = fs.readFileSync(ORIGINAL_AGI_PATH);
+  const origBytes = Buffer.from(
+    fs.readFileSync(ORIGINAL_AGI_PATH, "utf8").replace(/\r\n/g, "\n"),
+    "utf8"
+  );
   const origHash = crypto.createHash("sha256").update(origBytes).digest("hex").toUpperCase();
   assert.equal(origHash, ORIGINAL_AGI_SHA256);
 
