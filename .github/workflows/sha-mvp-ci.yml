@@ -40,15 +40,22 @@ jobs:
         working-directory: sha-mvp
         run: npm test
 
+      - name: Set up Chrome for headless browser regression tests
+        uses: browser-actions/setup-chrome@v1
+        with:
+          chrome-version: stable
+
       - name: Build production bundle
         working-directory: sha-mvp
         run: npm run build
 
-      - name: Run headless browser regression suite
+      - name: Run headless browser regression suite (required)
         working-directory: sha-mvp
         run: |
-          if command -v google-chrome >/dev/null 2>&1 || command -v chromium >/dev/null 2>&1 || command -v chromium-browser >/dev/null 2>&1; then
-            npm run test:browser
-          else
-            echo "Chromium/Chrome not preinstalled on runner; skipping browser regression suite."
+          CHROME_BIN="$(command -v chrome || command -v google-chrome || command -v chromium || command -v chromium-browser || true)"
+          if [ -z "$CHROME_BIN" ]; then
+            echo "ERROR: Chrome/Chromium executable not found after setup-chrome step." >&2
+            exit 1
           fi
+          echo "Using browser binary: $CHROME_BIN"
+          CHROME_PATH="$CHROME_BIN" npm run test:browser

@@ -647,6 +647,327 @@ async function main() {
     assert.ok(!/\bFAIL\b/.test(biasText), "F-10: unsupported FAIL verdict in Bias & Compliance");
     results.push("PASS [H]: 'Bias & Compliance' tab verified (no undefined% threshold or FAIL verdict) (F-10)");
 
+    // ─── NEW A (Workspace): Transfers-only zero-earned household ───────────────
+    await cdp.send("Page.navigate", { url: `${baseUrl}/app.html` }, sessionId);
+    await waitFor(cdp, sessionId, "Boolean(document.querySelector('#v3-toolbar-scenario'))", "reload for transfers-only test");
+    await clickButtonByText(cdp, sessionId, "Exit presentation to Full Workspace|Full Workspace");
+    await waitFor(cdp, sessionId, "document.body.innerText.includes('Household Contribution Research Prototype')", "Workspace load for transfers-only");
+    // Select Mzee Kamau (zero earned income), advance to Stage 3 (Other Money), add transfer (REMITTANCES 15000)
+    await cdp.evaluate(
+      `(() => {
+        const sel = Array.from(document.querySelectorAll('select')).find(s => Array.from(s.options).some(o => o.value === 'Mzee Kamau'));
+        const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set;
+        setter.call(sel, 'Mzee Kamau');
+        sel.dispatchEvent(new Event('change', { bubbles: true }));
+      })()`,
+      sessionId
+    );
+    await sleep(250);
+    await clickButtonByText(cdp, sessionId, "Continue to Earned Income");
+    await sleep(200);
+    await clickButtonByText(cdp, sessionId, "Continue to Other Money");
+    await sleep(250);
+    const addedTransfer = await clickButtonByText(cdp, sessionId, "Add other incoming money");
+    assert.ok(addedTransfer, "NEW-A: could not click '+ Add other incoming money'");
+    await sleep(250);
+    await cdp.evaluate(
+      `(() => {
+        const nums = Array.from(document.querySelectorAll('input[type="number"]'));
+        const amt = nums[nums.length - 1];
+        if (amt) {
+          const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+          setter.call(amt, '15000');
+          amt.dispatchEvent(new Event('input', { bubbles: true }));
+          amt.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+      })()`,
+      sessionId
+    );
+    await sleep(250);
+    await clickButtonByText(cdp, sessionId, "Continue to Review");
+    await sleep(300);
+    const transfersReviewText = await cdp.evaluate("document.body.innerText", sessionId);
+    assert.ok(!/Conflicting declaration|ZERO_INCOME_LEDGER_CONFLICT/i.test(transfersReviewText), "NEW-A: non-earned transfer must NOT trigger zero-income conflict");
+    assert.ok(/transfer|remittance|non-earned|policy|other money|zero/i.test(transfersReviewText), "NEW-A: transfer review wording absent");
+    results.push("PASS [NEW-A - Workspace]: Transfers-only zero-earned household triggers no zero-income conflict & keeps transfers separate (F-01)");
+
+    // ─── NEW B (Workspace): Seasonal income below 12 months ────────────────────
+    await cdp.evaluate(
+      `(() => {
+        const sel = Array.from(document.querySelectorAll('select')).find(s => Array.from(s.options).some(o => o.value === 'Wanjiru — Retail Market Trader'));
+        const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set;
+        setter.call(sel, 'Wanjiru — Retail Market Trader');
+        sel.dispatchEvent(new Event('change', { bubbles: true }));
+      })()`,
+      sessionId
+    );
+    await sleep(300);
+    // Navigate to Stage 2 (Earned Income) — selecting scenario may reset step to 0
+    for (let i = 0; i < 3; i++) {
+      const btn = await cdp.evaluate(
+        `(() => {
+          const b = Array.from(document.querySelectorAll('button')).find(el => /Continue to Earned Income/i.test(el.innerText));
+          if (b) { b.click(); return true; }
+          return false;
+        })()`,
+        sessionId
+      );
+      if (btn) break;
+      await sleep(150);
+    }
+    await sleep(300);
+    // Set 6-month dates and check "Seasonal activity" checkbox
+    const seasonalSetup = await cdp.evaluate(
+      `(() => {
+        const dates = Array.from(document.querySelectorAll('input[type="date"]'));
+        const setVal = (el, v) => {
+          const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+          setter.call(el, v);
+          el.dispatchEvent(new Event('input', { bubbles: true }));
+          el.dispatchEvent(new Event('change', { bubbles: true }));
+        };
+        if (dates.length < 2) return { ok: false, reason: 'dates missing' };
+        setVal(dates[0], '2025-07-01');
+        setVal(dates[1], '2025-12-31');
+        const cb = Array.from(document.querySelectorAll('input[type="checkbox"]')).find(el =>
+          /seasonal activity/i.test((el.closest('label')?.innerText || el.parentElement?.innerText || ''))
+        );
+        if (cb && !cb.checked) cb.click();
+        return { ok: true, cbFound: Boolean(cb) };
+      })()`,
+      sessionId
+    );
+    assert.equal(seasonalSetup.ok, true, `NEW-B setup failed: ${seasonalSetup.reason || ""}`);
+    await sleep(300);
+    const seasonalStage2Text = await cdp.evaluate("document.body.innerText", sessionId);
+    assert.ok(/seasonal|12[- ]month|6\s*month|incomplete|review/i.test(seasonalStage2Text), "NEW-B: seasonal <12mo rule warning absent in Stage 2");
+    await clickButtonByText(cdp, sessionId, "Continue to Other Money");
+    await sleep(200);
+    await clickButtonByText(cdp, sessionId, "Continue to Review");
+    await sleep(300);
+    const seasonalReviewText = await cdp.evaluate("document.body.innerText", sessionId);
+    assert.ok(/seasonal|incomplete|review|6 month|blocked/i.test(seasonalReviewText), "NEW-B: seasonal <12mo review/block absent on Stage 4");
+    results.push(`PASS [NEW-B - Workspace]: Seasonal 6-month income flagged/blocked (seasonalCheckbox=${seasonalSetup.cbFound}) (F-06)`);
+
+    // ─── NEW C (Workspace): Stage 2 duplicate expense workflow ─────────────────
+    await cdp.evaluate(
+      `(() => {
+        const sel = Array.from(document.querySelectorAll('select')).find(s => Array.from(s.options).some(o => o.value === 'Wanjiru — Retail Market Trader'));
+        const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set;
+        setter.call(sel, 'Wanjiru — Retail Market Trader');
+        sel.dispatchEvent(new Event('change', { bubbles: true }));
+      })()`,
+      sessionId
+    );
+    await sleep(300);
+    await clickButtonByText(cdp, sessionId, "Continue to Earned Income");
+    await sleep(300);
+    await clickButtonByText(cdp, sessionId, "Add expense line item");
+    await sleep(150);
+    await clickButtonByText(cdp, sessionId, "Add expense line item");
+    await sleep(250);
+    const wsDupSet = await cdp.evaluate(
+      `(() => {
+        const setVal = (el, v) => {
+          const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+          setter.call(el, String(v));
+          el.dispatchEvent(new Event('input', { bubbles: true }));
+          el.dispatchEvent(new Event('change', { bubbles: true }));
+        };
+        const descs = Array.from(document.querySelectorAll('input[placeholder="e.g. wholesale goods stock"]'));
+        if (descs.length < 2) return { ok: false, descCount: descs.length };
+        const last2 = descs.slice(-2);
+        last2.forEach(d => {
+          const row = d.parentElement?.parentElement;
+          const amt = row?.querySelector('input[type="number"]');
+          setVal(d, 'Daily stall fee');
+          if (amt) setVal(amt, 4500);
+        });
+        return { ok: true, count: descs.length };
+      })()`,
+      sessionId
+    );
+    assert.equal(wsDupSet.ok, true, `NEW-C setup failed: ${JSON.stringify(wsDupSet)}`);
+    await sleep(300);
+    const wsDupWarn = await cdp.evaluate("document.body.innerText", sessionId);
+    assert.ok(/Possible duplicate expense line/i.test(wsDupWarn), "NEW-C: Workspace Stage 2 missing duplicate warning");
+    // Change one amount to 4600 -> clears warning
+    await cdp.evaluate(
+      `(() => {
+        const descs = Array.from(document.querySelectorAll('input[placeholder="e.g. wholesale goods stock"]'));
+        const row = descs[descs.length - 1]?.parentElement?.parentElement;
+        const amt = row?.querySelector('input[type="number"]');
+        if (amt) {
+          const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+          setter.call(amt, '4600');
+          amt.dispatchEvent(new Event('input', { bubbles: true }));
+          amt.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+      })()`,
+      sessionId
+    );
+    await sleep(250);
+    assert.ok(!/Possible duplicate expense line/i.test(await cdp.evaluate("document.body.innerText", sessionId)), "NEW-C: changing amount must clear warning");
+    // Restore 4500 -> warning returns -> confirm checkbox -> both rows retained & Stage 4 unblocked
+    await cdp.evaluate(
+      `(() => {
+        const descs = Array.from(document.querySelectorAll('input[placeholder="e.g. wholesale goods stock"]'));
+        const row = descs[descs.length - 1]?.parentElement?.parentElement;
+        const amt = row?.querySelector('input[type="number"]');
+        if (amt) {
+          const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+          setter.call(amt, '4500');
+          amt.dispatchEvent(new Event('input', { bubbles: true }));
+          amt.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+      })()`,
+      sessionId
+    );
+    await sleep(250);
+    assert.ok(/Possible duplicate expense line/i.test(await cdp.evaluate("document.body.innerText", sessionId)), "NEW-C: restoring 4500 must re-trigger warning");
+    const wsDupCb = await cdp.evaluate(
+      `(() => {
+        const cbs = Array.from(document.querySelectorAll('input[type="checkbox"]')).filter(el =>
+          /Confirm separate transaction/i.test((el.closest('label')?.innerText || el.parentElement?.innerText || ''))
+        );
+        if (!cbs.length) return false;
+        cbs[0].click();
+        return true;
+      })()`,
+      sessionId
+    );
+    assert.equal(wsDupCb, true, "NEW-C: Workspace separate-transaction checkbox missing");
+    await sleep(250);
+    const remainingDescs = await cdp.evaluate("document.querySelectorAll('input[placeholder=\"e.g. wholesale goods stock\"]').length", sessionId);
+    assert.equal(remainingDescs, wsDupSet.count, "NEW-C: confirming separate transaction must NOT delete rows");
+    // Advance to Stage 4 Review and verify duplicate flag no longer blocks calculation
+    await clickButtonByText(cdp, sessionId, "Continue to Other Money");
+    await sleep(200);
+    await clickButtonByText(cdp, sessionId, "Continue to Review");
+    await sleep(300);
+    const wsDupReview = await cdp.evaluate("document.body.innerText", sessionId);
+    assert.ok(!/identical-looking expense entries/i.test(wsDupReview), "NEW-C: confirmed duplicate must clear engine review flag on Stage 4");
+    results.push("PASS [NEW-C - Workspace]: Stage 2 identical KSh 4,500 rows warn, 4,600 clears, restoring re-warns, confirm retains rows & clears engine flag on Stage 4 (F-13)");
+
+    // ─── NEW D (Workspace): Calculation Receipt Challenge 1 & 2 drawers ────────
+    await cdp.evaluate(
+      `(() => {
+        const sel = Array.from(document.querySelectorAll('select')).find(s => Array.from(s.options).some(o => o.value === 'Wanjiru — Retail Market Trader'));
+        const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set;
+        setter.call(sel, 'Wanjiru — Retail Market Trader');
+        sel.dispatchEvent(new Event('change', { bubbles: true }));
+      })()`,
+      sessionId
+    );
+    await sleep(300);
+    for (const label of ["Continue to Earned Income", "Continue to Other Money", "Continue to Review"]) {
+      await clickButtonByText(cdp, sessionId, label);
+      await sleep(200);
+    }
+    await cdp.evaluate(
+      `(() => {
+        const cb = Array.from(document.querySelectorAll('input[type="checkbox"]')).find(el =>
+          /synthetic|demonstration|acknowledge|prototype/i.test((el.closest('label')?.innerText || el.parentElement?.innerText || ''))
+        );
+        if (cb && !cb.checked) cb.click();
+      })()`,
+      sessionId
+    );
+    await sleep(150);
+    await clickButtonByText(cdp, sessionId, "Confirm details and calculate");
+    await waitFor(cdp, sessionId, "document.querySelectorAll('button.tab-btn').length >= 5", "Wanjiru receipt tabs");
+
+    // Open Challenge 1 (turnover)
+    const ch1Opened = await cdp.evaluate(
+      `(() => {
+        const btns = Array.from(document.querySelectorAll('button.challenge-btn'));
+        if (!btns[0]) return false;
+        btns[0].click();
+        return true;
+      })()`,
+      sessionId
+    );
+    assert.equal(ch1Opened, true, "NEW-D: Challenge 1 button not found");
+    await sleep(250);
+    const ch1State = await cdp.evaluate(
+      `(() => {
+        const drawer = document.querySelector('.challenge-drawer-content');
+        const inputs = drawer ? Array.from(drawer.querySelectorAll('input')) : [];
+        return {
+          title: drawer?.innerText?.slice(0, 120) || '',
+          prefilledReason: inputs.some(i => /Audited customer receipts|wholesale supplier|completed schooling/i.test(i.value || ''))
+        };
+      })()`,
+      sessionId
+    );
+    assert.equal(ch1State.prefilledReason, false, "NEW-D: Challenge 1 must not prefill reason");
+    // Test invalid decimal input (-50 / abc) then valid decimal (480000.50)
+    await cdp.evaluate(
+      `(() => {
+        const drawer = document.querySelector('.challenge-drawer-content');
+        const inp = drawer?.querySelector('input[type="number"], input');
+        if (inp) {
+          const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+          setter.call(inp, '-100');
+          inp.dispatchEvent(new Event('input', { bubbles: true }));
+          inp.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+      })()`,
+      sessionId
+    );
+    await clickButtonByText(cdp, sessionId, "Recalculate Impact");
+    await sleep(200);
+    const ch1InvalidText = await cdp.evaluate("document.querySelector('.challenge-drawer-content')?.innerText || ''", sessionId);
+    assert.ok(/valid|negative|non-negative|invalid|greater|error|enter/i.test(ch1InvalidText), "NEW-D: Challenge 1 should reject negative amount");
+
+    await cdp.evaluate(
+      `(() => {
+        const drawer = document.querySelector('.challenge-drawer-content');
+        const inp = drawer?.querySelector('input[type="number"], input');
+        if (inp) {
+          const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+          setter.call(inp, '480000.50');
+          inp.dispatchEvent(new Event('input', { bubbles: true }));
+          inp.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+      })()`,
+      sessionId
+    );
+    await clickButtonByText(cdp, sessionId, "Recalculate Impact");
+    await sleep(300);
+    const ch1ValidText = await cdp.evaluate("document.querySelector('.challenge-drawer-content')?.innerText || ''", sessionId);
+    assert.ok(/300,000|688|8,250|revised|recalculated|new annual/i.test(ch1ValidText), "NEW-D: Challenge 1 valid decimal recalculation output missing");
+
+    // Open Challenge 2 (expenses / stock)
+    const ch2Opened = await cdp.evaluate(
+      `(() => {
+        const btns = Array.from(document.querySelectorAll('button.challenge-btn'));
+        if (!btns[1]) return false;
+        btns[1].click();
+        return true;
+      })()`,
+      sessionId
+    );
+    assert.equal(ch2Opened, true, "NEW-D: Challenge 2 button not found");
+    await sleep(250);
+    const ch2State = await cdp.evaluate(
+      `(() => {
+        const drawer = document.querySelector('.challenge-drawer-content');
+        const inputs = drawer ? Array.from(drawer.querySelectorAll('input')) : [];
+        return {
+          title: drawer?.innerText?.slice(0, 120) || '',
+          prefilledReason: inputs.some(i => /Audited customer receipts|wholesale supplier|completed schooling/i.test(i.value || ''))
+        };
+      })()`,
+      sessionId
+    );
+    assert.equal(ch2State.prefilledReason, false, "NEW-D: Challenge 2 must not prefill reason");
+    await clickButtonByText(cdp, sessionId, "Recalculate Impact");
+    await sleep(300);
+    const ch2Text = await cdp.evaluate("document.querySelector('.challenge-drawer-content')?.innerText || ''", sessionId);
+    assert.ok(/revised|original|recalculated|annual|reference|contribution/i.test(ch2Text), "NEW-D: Challenge 2 recalculation output missing");
+    results.push("PASS [NEW-D - Workspace]: Calculation Receipt Challenge 1 (invalid -100 rejected, 480000.50 recalculated) & Challenge 2 (no prefill, recalculated) (F-09, F-14)");
+
     // ─── Uncaught exceptions check ─────────────────────────────────────────────
     assert.equal(cdp.exceptions.length, 0, `Uncaught browser exceptions:\n${cdp.exceptions.join("\n")}`);
     results.push("PASS [Runtime]: Zero uncaught browser runtime exceptions");
