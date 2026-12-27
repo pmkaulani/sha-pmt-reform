@@ -11,7 +11,11 @@ import { calculateProposedModelVersions } from "./lib/model-versioning.js";
 import ModelVersionsTab from "./ModelVersionsTab.jsx";
 import DemoCalculationReceipt from "./DemoCalculationReceipt.jsx";
 import PresentationV3 from "./presentation/PresentationV3.jsx";
-import { applyPresentationScenarioSeed } from "./presentation/scenario-ledgers.js";
+import {
+  applyPresentationScenarioSeed,
+  getUnifiedScenarioCatalog,
+  SCENARIO_LEDGER_SEEDS
+} from "./presentation/scenario-ledgers.js";
 import { logger } from "./lib/Logger.js";
 import AppealPreparationTab from "./AppealPreparationTab.jsx";
 import ContributionStatementTab from "./ContributionStatementTab.jsx";
@@ -36,6 +40,7 @@ import {
   EVIDENCE_ROUTE_OPTIONS,
   EVIDENCE_ROUTE_PLACEHOLDER,
   EVIDENCE_ROUTE_HELPER_TEXT,
+  evaluateZeroIncomeConsistency,
   calculateMonthsFromDates,
   resolveEffectiveIncomeSources,
   DEFAULT_COMMON_ASSESSMENT_PERIOD
@@ -317,7 +322,7 @@ function AssetGrid({assets,toggle}) {
     <div className="grid-3">
       {opts.map(([icon,val,label])=>{
         const on=assets.includes(val);
-        return (
+  return (
           <button key={val} onClick={()=>toggle(val)} style={{padding:"14px 8px",borderRadius:8,border:`2px solid ${on?S.text:S.borderUp}`,background:on?S.text:S.surface,color:on?"#FFF":S.text,cursor:"pointer",fontFamily:"inherit",fontSize:13,fontWeight:on?700:500,textAlign:"center",transition:"all .2s",boxShadow:on?"0 4px 6px rgba(15,23,42,0.3)":"0 1px 2px rgba(0,0,0,0.02)",transform:on?"scale(1.02)":"scale(1)"}}>
             <div style={{marginBottom:8,display:"flex",justifyContent:"center"}}>{icon}</div>
             <div>{label}</div>
@@ -356,6 +361,8 @@ function FormPanel({d,upd,toggleAsset,step,setStep,onClassify,classifying,hasAck
       const rule = INCOME_SOURCE_RULES[src.sourceType] || INCOME_SOURCE_RULES.OTHER_EARNED;
       return rule.bucket !== "EARNED";
     });
+
+  const zeroConsistency = evaluateZeroIncomeConsistency(allSources, !!d.hasNoEarnedIncome);
 
   return (
     <div style={{background:S.surface,border:`1px solid ${S.border}`,borderRadius:12,padding:24,boxShadow:"0 4px 6px -1px rgba(0,0,0,0.05), 0 2px 4px -1px rgba(0,0,0,0.03)"}}>
@@ -586,7 +593,7 @@ function FormPanel({d,upd,toggleAsset,step,setStep,onClassify,classifying,hasAck
       {/* ───────────────────────────────────────────────────────────────────── */}
       {step===1&&<div style={{display:"grid",gap:16}}>
         {/* No Earned Income Pathway */}
-        <div style={{background: d.hasNoEarnedIncome ? S.sageD : S.faint, border: `1px solid ${d.hasNoEarnedIncome ? S.sageBd : S.border}`, borderRadius: 8, padding: "14px 16px"}}>
+        <div style={{background: d.hasNoEarnedIncome ? (zeroConsistency.hasConflict ? "#FEF2F2" : S.sageD) : S.faint, border: `1px solid ${d.hasNoEarnedIncome ? (zeroConsistency.hasConflict ? "#FECACA" : S.sageBd) : S.border}`, borderRadius: 8, padding: "14px 16px"}}>
           <label style={{display: "flex", alignItems: "flex-start", gap: 12, cursor: "pointer"}}>
             <input
               type="checkbox"
@@ -594,7 +601,8 @@ function FormPanel({d,upd,toggleAsset,step,setStep,onClassify,classifying,hasAck
               onChange={e => {
                 const checked = e.target.checked;
                 upd("hasNoEarnedIncome", checked);
-                if (checked) {
+                const nextConsistency = evaluateZeroIncomeConsistency(allSources, checked);
+                if (checked && !nextConsistency.hasConflict) {
                   upd("monthlyNetEarnedIncome", 0);
                 }
               }}
@@ -605,28 +613,48 @@ function FormPanel({d,upd,toggleAsset,step,setStep,onClassify,classifying,hasAck
                 Our household currently has no earned income
               </div>
               <div style={{fontSize: 12, color: S.muted, marginTop: 2, lineHeight: 1.4}}>
-                Select this if household members do not currently earn wages, casual day labour, small business profits, farming harvests or rental income. You can still record social assistance, remittances, loans and group funds in Stage 3.
+                Select this only if household members do not currently earn wages, casual day labour, small business profits, farming harvests or rental income. You can still record social assistance, remittances, loans and group funds in Stage 3.
               </div>
             </div>
           </label>
         </div>
 
-        {d.hasNoEarnedIncome ? (
+        {d.hasNoEarnedIncome && zeroConsistency.hasConflict ? (
+          <div role="alert" style={{padding: 14, background: "#FEF2F2", border: "1px solid #FECACA", borderRadius: 8, fontSize: 12.5, color: "#991B1B", lineHeight: 1.5, display: "grid", gap: 10}}>
+            <div>
+              <strong>Conflicting zero-income declaration (F-01):</strong> {zeroConsistency.message}
+            </div>
+            <div style={{display: "flex", gap: 8, flexWrap: "wrap"}}>
+              <button
+                type="button"
+                onClick={() => upd("hasNoEarnedIncome", false)}
+                style={{padding: "7px 12px", background: "#FFF", color: "#991B1B", border: "1px solid #FCA5A5", borderRadius: 6, fontSize: 12, fontWeight: 600, cursor: "pointer"}}
+              >
+                Keep populated income sources (uncheck zero declaration)
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  upd("incomeSources", []);
+                  upd("monthlyNetEarnedIncome", 0);
+                }}
+                style={{padding: "7px 12px", background: "#991B1B", color: "#FFF", border: "none", borderRadius: 6, fontSize: 12, fontWeight: 600, cursor: "pointer"}}
+              >
+                Clear earned sources &amp; confirm zero income
+              </button>
+            </div>
+          </div>
+        ) : d.hasNoEarnedIncome ? (
           <div style={{display:"grid",gap:12}}>
             <div style={{padding: 16, background: S.sageD, border: `1px solid ${S.sageBd}`, borderRadius: 8, color: S.sage}}>
               <div style={{display:"flex",alignItems:"center",gap:8,fontWeight:700,fontSize:14}}>
                 <CheckCircle2 size={18}/>
-                <span>Zero earned income declared for this household</span>
+                <span>Zero earned income declared for this household (not independently verified)</span>
               </div>
               <div style={{fontSize:12,color:S.text,marginTop:6,lineHeight:1.5}}>
-                The prototype's earned income base is set to <strong>KSh 0/month</strong>. You do not need to invent earnings. Click <strong>Continue to Other Money →</strong> below to record any cash transfers, family remittances, loans, or chama funds.
+                The prototype&apos;s earned income base is set to <strong>KSh 0/month</strong> per member declaration. You do not need to invent earnings. Click <strong>Continue to Other Money →</strong> below to record any cash transfers, family remittances, loans, or chama funds.
               </div>
             </div>
-            {earnedEntries.length > 0 && (
-              <div style={{padding: 12, background: "#FEF3C7", border: "1px solid #FCD34D", borderRadius: 8, fontSize: 12, color: "#92400E", lineHeight: 1.4}}>
-                <strong>Draft records retained:</strong> {earnedEntries.length} earned income source(s) were previously entered. They are retained in your draft but marked <strong>INACTIVE</strong> and will not be counted in the assessment. Unchecking the box above will re-activate them.
-              </div>
-            )}
           </div>
         ) : (
           <div style={{display:"grid",gap:14}}>
@@ -671,7 +699,7 @@ function FormPanel({d,upd,toggleAsset,step,setStep,onClassify,classifying,hasAck
                   const months = preview.observationMonths;
                   const uiRules = getIncomeSourceUiRules(src);
 
-                  return (
+  return (
                     <div key={src.id || originalIndex} style={{background:S.surface,border:`1px solid ${S.border}`,borderRadius:8,padding:14,boxShadow:"0 1px 2px rgba(0,0,0,0.02)"}}>
                       <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:12,flexWrap:"wrap",gap:8}}>
                         <div style={{display:"flex",alignItems:"center",gap:8}}>
@@ -782,7 +810,10 @@ function FormPanel({d,upd,toggleAsset,step,setStep,onClassify,classifying,hasAck
                             onChange={e=>{
                               const val = e.target.value;
                               updListItem("incomeSources", originalIndex, "observationStartDate", val);
-                              if (val && src.observationEndDate) {
+                              if (!val || !src.observationEndDate) {
+                                updListItem("incomeSources", originalIndex, "monthsObserved", null);
+                                updListItem("incomeSources", originalIndex, "manuallyEditedDuration", false);
+                              } else {
                                 const m = calculateMonthsFromDates(val, src.observationEndDate);
                                 if (m) {
                                   updListItem("incomeSources", originalIndex, "monthsObserved", m);
@@ -801,7 +832,10 @@ function FormPanel({d,upd,toggleAsset,step,setStep,onClassify,classifying,hasAck
                             onChange={e=>{
                               const val = e.target.value;
                               updListItem("incomeSources", originalIndex, "observationEndDate", val);
-                              if (src.observationStartDate && val) {
+                              if (!src.observationStartDate || !val) {
+                                updListItem("incomeSources", originalIndex, "monthsObserved", null);
+                                updListItem("incomeSources", originalIndex, "manuallyEditedDuration", false);
+                              } else {
                                 const m = calculateMonthsFromDates(src.observationStartDate, val);
                                 if (m) {
                                   updListItem("incomeSources", originalIndex, "monthsObserved", m);
@@ -814,8 +848,12 @@ function FormPanel({d,upd,toggleAsset,step,setStep,onClassify,classifying,hasAck
                         </div>
                         <FieldNumber
                           label="Observed Duration (Months)"
-                          value={src.monthsObserved || 12}
+                          value={src.monthsObserved ?? null}
                           onChange={v=>{
+                            if (v === null || v === "") {
+                              updListItem("incomeSources", originalIndex, "monthsObserved", null);
+                              return;
+                            }
                             const val = Math.max(1, Math.round(v));
                             updListItem("incomeSources", originalIndex, "monthsObserved", val);
                             if (src.observationStartDate && src.observationEndDate) {
@@ -830,9 +868,15 @@ function FormPanel({d,upd,toggleAsset,step,setStep,onClassify,classifying,hasAck
                           min={1}
                           max={60}
                           step={1}
-                          note={src.monthsObserved > 12 ? "Extended observation window (>12 months)" : undefined}
+                          allowNull={true}
+                          note={!src.observationStartDate || !src.observationEndDate ? "Missing dates — will not assume 12 months" : (src.monthsObserved > 12 ? "Extended observation window (>12 months)" : undefined)}
                         />
                       </div>
+                      {(!src.observationStartDate || !src.observationEndDate) && (
+                        <div style={{marginTop:8,padding:"8px 10px",background:"#FFFBEB",border:"1px solid #FCD34D",borderRadius:6,fontSize:12,color:"#92400E"}}>
+                          <strong>Observation dates missing (provisional):</strong> Enter both start and end dates; the prototype will not fabricate a 12-month window.
+                        </div>
+                      )}
 
                       {/* Gross and Operating Expenses */}
                       <div className="grid-2" style={{gap:10, marginTop:10}}>
@@ -910,74 +954,115 @@ function FormPanel({d,upd,toggleAsset,step,setStep,onClassify,classifying,hasAck
                             </button>
                           </div>
 
-                          {Array.isArray(src.expenses) && src.expenses.length > 0 ? (
+                          {Array.isArray(src.expenses) && src.expenses.length > 0 ? (() => {
+                            const sigCounts = new Map();
+                            src.expenses.forEach((row) => {
+                              const amt = Number(row.amountKsh) || 0;
+                              if (amt > 0) {
+                                const sig = `${row.category}|${amt}|${String(row.description || "").trim().toLowerCase()}`;
+                                sigCounts.set(sig, (sigCounts.get(sig) || 0) + 1);
+                              }
+                            });
+                            return (
                             <div style={{display:"grid",gap:8}}>
-                              {src.expenses.map((exp, expIdx)=>(
-                                <div key={exp.id || expIdx} style={{display:"grid",gridTemplateColumns:"2fr 1.2fr 2fr auto",gap:8,alignItems:"center",background:S.surface,padding:8,borderRadius:6,border:`1px solid ${S.borderUp}`}}>
-                                  <FieldSelect
-                                    label="Category"
-                                    value={exp.category}
-                                    onChange={cat=>{
-                                      const updated = [...src.expenses];
-                                      updated[expIdx] = { ...updated[expIdx], category: cat };
-                                      updListItem("incomeSources", originalIndex, "expenses", updated);
-                                    }}
-                                    options={[
-                                      ["STOCK_PURCHASES", "Stock purchases (goods for resale)"],
-                                      ["RAW_MATERIALS", "Raw materials & inputs"],
-                                      ["TRANSPORT", "Fuel & business transport"],
-                                      ["EQUIPMENT_REPAIRS", "Repairs & maintenance"],
-                                      ["LABOUR_PAID", "Casual / hired labour wages"],
-                                      ["RENT_UTILITIES", "Premises rent & utilities"],
-                                      ["FEES_LICENSES", "County fees & licences"],
-                                      ["OTHER_OPERATING", "Other direct operating costs"]
-                                    ]}
-                                    hideSpacer
-                                  />
-                                  <FieldNumber
-                                    label="Amount (KSh)"
-                                    value={exp.amountKsh}
-                                    onChange={amt=>{
-                                      const updated = [...src.expenses];
-                                      updated[expIdx] = { ...updated[expIdx], amountKsh: Number(amt || 0) };
-                                      const total = updated.reduce((sum, e) => sum + (Number(e.amountKsh) || 0), 0);
-                                      updListItem("incomeSources", originalIndex, "expenses", updated);
-                                      updListItem("incomeSources", originalIndex, "directCostsKsh", total);
-                                    }}
-                                    min={0}
-                                    step={100}
-                                    hideSpacer
-                                  />
-                                  <div>
-                                    <Label>Description / Note</Label>
-                                    <input
-                                      type="text"
-                                      value={exp.description || ""}
-                                      placeholder="e.g. wholesale goods stock"
-                                      onChange={e=>{
+                              {src.expenses.map((exp, expIdx)=>{
+                                const amt = Number(exp.amountKsh) || 0;
+                                const sig = `${exp.category}|${amt}|${String(exp.description || "").trim().toLowerCase()}`;
+                                const isDupRow = amt > 0 && (sigCounts.get(sig) || 0) > 1;
+                                return (
+                                <div key={exp.id || expIdx} style={{display:"grid",gap:6}}>
+                                  <div style={{display:"grid",gridTemplateColumns:"2fr 1.2fr 2fr auto",gap:8,alignItems:"center",background:S.surface,padding:8,borderRadius:6,border:`1px solid ${isDupRow ? "#F59E0B" : S.borderUp}`}}>
+                                    <FieldSelect
+                                      label="Category"
+                                      value={exp.category}
+                                      onChange={cat=>{
                                         const updated = [...src.expenses];
-                                        updated[expIdx] = { ...updated[expIdx], description: e.target.value };
+                                        updated[expIdx] = { ...updated[expIdx], category: cat };
                                         updListItem("incomeSources", originalIndex, "expenses", updated);
                                       }}
-                                      style={{width:"100%",background:S.surface,border:`1px solid ${S.borderUp}`,borderRadius:6,color:S.text,padding:"8px 10px",fontSize:12,fontFamily:"inherit"}}
+                                      options={[
+                                        ["STOCK_PURCHASES", "Stock purchases (goods for resale)"],
+                                        ["RAW_MATERIALS", "Raw materials & inputs"],
+                                        ["TRANSPORT", "Fuel & business transport"],
+                                        ["EQUIPMENT_REPAIRS", "Repairs & maintenance"],
+                                        ["LABOUR_PAID", "Casual / hired labour wages"],
+                                        ["RENT_UTILITIES", "Premises rent & utilities"],
+                                        ["FEES_LICENSES", "County fees & licences"],
+                                        ["OTHER_OPERATING", "Other direct operating costs"]
+                                      ]}
+                                      hideSpacer
                                     />
+                                    <FieldNumber
+                                      label="Amount (KSh)"
+                                      value={exp.amountKsh}
+                                      onChange={amtVal=>{
+                                        const updated = [...src.expenses];
+                                        updated[expIdx] = { ...updated[expIdx], amountKsh: Number(amtVal || 0) };
+                                        const total = updated.reduce((sum, e) => sum + (Number(e.amountKsh) || 0), 0);
+                                        updListItem("incomeSources", originalIndex, "expenses", updated);
+                                        updListItem("incomeSources", originalIndex, "directCostsKsh", total);
+                                      }}
+                                      min={0}
+                                      step={100}
+                                      hideSpacer
+                                    />
+                                    <div>
+                                      <Label>Description / Note</Label>
+                                      <input
+                                        type="text"
+                                        value={exp.description || ""}
+                                        placeholder="e.g. wholesale goods stock"
+                                        onChange={e=>{
+                                          const updated = [...src.expenses];
+                                          updated[expIdx] = { ...updated[expIdx], description: e.target.value };
+                                          updListItem("incomeSources", originalIndex, "expenses", updated);
+                                        }}
+                                        style={{width:"100%",background:S.surface,border:`1px solid ${S.borderUp}`,borderRadius:6,color:S.text,padding:"8px 10px",fontSize:12,fontFamily:"inherit"}}
+                                      />
+                                    </div>
+                                    <button
+                                      type="button"
+                                      onClick={()=>{
+                                        const updated = src.expenses.filter((_, idx) => idx !== expIdx);
+                                        const total = updated.reduce((sum, e) => sum + (Number(e.amountKsh) || 0), 0);
+                                        updListItem("incomeSources", originalIndex, "expenses", updated);
+                                        updListItem("incomeSources", originalIndex, "directCostsKsh", total);
+                                      }}
+                                      style={{background:"transparent",color:S.terra,border:`1px solid ${S.terraBd}`,borderRadius:4,padding:"6px 8px",fontSize:11,fontWeight:600,cursor:"pointer",marginTop:18}}
+                                    >
+                                      ✕
+                                    </button>
                                   </div>
-                                  <button
-                                    type="button"
-                                    onClick={()=>{
-                                      const updated = src.expenses.filter((_, idx) => idx !== expIdx);
-                                      const total = updated.reduce((sum, e) => sum + (Number(e.amountKsh) || 0), 0);
-                                      updListItem("incomeSources", originalIndex, "expenses", updated);
-                                      updListItem("incomeSources", originalIndex, "directCostsKsh", total);
-                                    }}
-                                    style={{background:"transparent",color:S.terra,border:`1px solid ${S.terraBd}`,borderRadius:4,padding:"6px 8px",fontSize:11,fontWeight:600,cursor:"pointer",marginTop:18}}
-                                  >
-                                    ✕
-                                  </button>
+                                  {isDupRow && (
+                                    <div style={{padding:"6px 10px",background:"#FFFBEB",border:"1px solid #FCD34D",borderRadius:6,fontSize:11.5,color:"#92400E"}}>
+                                      <div>
+                                        <strong>Possible duplicate expense line:</strong> Matches another entry ({exp.category}: KSh {amt.toLocaleString()}). Repeated transactions can be genuine — confirm below rather than deleting if separate.
+                                      </div>
+                                      <label style={{display:"inline-flex",alignItems:"center",gap:6,marginTop:4,fontWeight:600,cursor:"pointer"}}>
+                                        <input
+                                          type="checkbox"
+                                          checked={exp.confirmedSeparateTransaction === true}
+                                          onChange={e=>{
+                                            const checked = e.target.checked;
+                                            const updated = src.expenses.map((row, rIdx) => {
+                                              const rowSig = `${row.category}|${Number(row.amountKsh) || 0}|${String(row.description || "").trim().toLowerCase()}`;
+                                              return rIdx === expIdx || rowSig === sig
+                                                ? { ...row, confirmedSeparateTransaction: checked }
+                                                : row;
+                                            });
+                                            updListItem("incomeSources", originalIndex, "expenses", updated);
+                                          }}
+                                        />
+                                        Confirm separate transaction (not an accidental duplicate)
+                                      </label>
+                                    </div>
+                                  )}
                                 </div>
-                              ))}
+                                );
+                              })}
                             </div>
-                          ) : (
+                            );
+                          })() : (
                             <div style={{fontSize:11,color:S.muted,fontStyle:"italic",padding:"6px 0"}}>
                               No itemised expenses added. Direct costs will be treated as KSh 0 unless line items are added.
                             </div>
@@ -1199,7 +1284,7 @@ function FormPanel({d,upd,toggleAsset,step,setStep,onClassify,classifying,hasAck
                 PENDING_CLASSIFICATION: { bg: "#FEE2E2", text: "#991B1B", label: "Pending Classification Review" }
               }[preview.effectiveBucket || rule.bucket] || { bg: "#F1F5F9", text: "#475569", label: preview.effectiveBucket || rule.bucket };
 
-              return (
+  return (
                 <div key={src.id || originalIndex} style={{background:S.surface,border:`1px solid ${S.border}`,borderRadius:8,padding:14,boxShadow:"0 1px 2px rgba(0,0,0,0.02)"}}>
                   <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:12,flexWrap:"wrap",gap:8}}>
                     <div style={{display:"flex",alignItems:"center",gap:8}}>
@@ -1462,7 +1547,7 @@ function FormPanel({d,upd,toggleAsset,step,setStep,onClassify,classifying,hasAck
                 )}
                 {(() => {
                   const privacyState = resolvePrivacyPreferenceState(d);
-                  return (
+  return (
                     <div style={{background:S.surface,border:`1px solid ${S.border}`,borderRadius:8,padding:10,display:"grid",gap:8}}>
                       <div style={{fontSize:11,fontWeight:700,color:S.text,letterSpacing:0.4}}>
                         {OPTIONAL_DATA_SHARING_SECTION_TITLE}
@@ -1517,8 +1602,11 @@ function FormPanel({d,upd,toggleAsset,step,setStep,onClassify,classifying,hasAck
         const effectiveSources = resolveEffectiveIncomeSources(d.incomeSources || [], d.hasNoEarnedIncome);
         const hasStructuredSources = Array.isArray(effectiveSources) && effectiveSources.length > 0;
         const activePeriod = d.commonAssessmentPeriod || DEFAULT_COMMON_ASSESSMENT_PERIOD;
-        const liveIncomeSnapshot = hasStructuredSources
-          ? calculateHouseholdIncome(effectiveSources, activePeriod)
+        const liveIncomeSnapshot = (hasStructuredSources || (d.hasNoEarnedIncome && allSources.length > 0))
+          ? calculateHouseholdIncome(effectiveSources, activePeriod, {
+              hasNoEarnedIncome: !!d.hasNoEarnedIncome,
+              requireObservationDates: true
+            })
           : (d.hasNoEarnedIncome
               ? createZeroEarnedIncomeAssessment(activePeriod)
               : {
@@ -1542,8 +1630,8 @@ function FormPanel({d,upd,toggleAsset,step,setStep,onClassify,classifying,hasAck
                   monthlyFiduciaryFlowsKsh: 0,
                   requiresManualReview: false,
                   requiresPolicyDecision: false,
-                  assessmentInputMode: "DIRECT_ENTRY_DEMO_ONLY",
-                  calculationVersion: "direct-entry-baseline-v1.1"
+                  assessmentInputMode: "PROFILE_ONLY_DEMO",
+                  calculationVersion: "profile-only-baseline"
                 });
         const reviewData = buildAssessmentReview({
           inputs: d,
@@ -1558,7 +1646,7 @@ function FormPanel({d,upd,toggleAsset,step,setStep,onClassify,classifying,hasAck
         const canShowContributionPreview =
           liveIncomeSnapshot.canPopulatePrototypeEarnedIncomeBase === true;
 
-        return (
+  return (
           <div style={{display:"grid",gap:16}}>
             {/* Status Banner */}
             <div style={{background: isBlockedReview ? "#FEF2F2" : isProvisionalPolicy ? "#FFFBEB" : "#F0FDF4", border: `1px solid ${isBlockedReview ? "#FECACA" : isProvisionalPolicy ? "#FCD34D" : "#BBF7D0"}`, borderRadius:8, padding:14}}>
@@ -1764,11 +1852,17 @@ function FormPanel({d,upd,toggleAsset,step,setStep,onClassify,classifying,hasAck
                 Illustrative Calculation Preview
               </div>
               <div style={{display:"flex",justifyContent:"space-between",alignItems:"baseline",marginTop:6}}>
-                <div style={{fontSize:22,fontWeight:800,color: canShowContributionPreview ? S.sage : S.terra}}>
+                <div style={{fontSize:22,fontWeight:800,color: canShowContributionPreview ? S.sage : liveIncomeSnapshot.isProvisionalHighCostReview ? S.amber : S.terra}}>
                   {!canShowContributionPreview ? (
-                    <div>
-                      Assessment cannot proceed. Resolve the review flags first.
-                    </div>
+                    liveIncomeSnapshot.isProvisionalHighCostReview && liveIncomeSnapshot.provisionalMonthlyContribution != null ? (
+                      <div>
+                        Provisional ref.: KSh {(liveIncomeSnapshot.provisionalAnnualContribution || 0).toLocaleString()}/year (≈ KSh {liveIncomeSnapshot.provisionalMonthlyContribution.toLocaleString()}/mo · supporting records review required)
+                      </div>
+                    ) : (
+                      <div>
+                        Assessment cannot proceed. Resolve the review flags first.
+                      </div>
+                    )
                   ) : (
                     (()=>{
                       const earnedBase = liveIncomeSnapshot.annualisedEarnedNetKsh ?? ((d.monthlyNetEarnedIncome || 0) * 12);
@@ -1846,9 +1940,28 @@ function FormPanel({d,upd,toggleAsset,step,setStep,onClassify,classifying,hasAck
           </button>
         ) : (
           <div style={{display:"flex",flexDirection:"column",alignItems:"flex-end",gap:6}}>
+            {(() => {
+              const effSrc = resolveEffectiveIncomeSources(d.incomeSources || [], !!d.hasNoEarnedIncome);
+              const snap = (effSrc.length > 0 || (d.hasNoEarnedIncome && (d.incomeSources || []).length > 0))
+                ? calculateHouseholdIncome(effSrc, d.commonAssessmentPeriod || DEFAULT_COMMON_ASSESSMENT_PERIOD, {
+                    hasNoEarnedIncome: !!d.hasNoEarnedIncome,
+                    requireObservationDates: true
+                  })
+                : null;
+              return snap?.isProvisionalHighCostReview && snap.provisionalMonthlyContribution != null ? (
+                <button
+                  type="button"
+                  onClick={() => onClassify({ allowProvisionalHighCostReview: true })}
+                  disabled={classifying || !hasAcknowledgedDemo}
+                  style={{padding:"10px 20px",borderRadius:6,border:`1px solid ${S.amberBd}`,background:S.amberD,color:"#92400E",fontSize:13,fontWeight:700,cursor:classifying||!hasAcknowledgedDemo?"default":"pointer",fontFamily:"inherit",whiteSpace:"nowrap"}}
+                >
+                  Inspect provisional high-cost outcome (KSh {snap.provisionalMonthlyContribution.toLocaleString()}/mo · pending review) →
+                </button>
+              ) : null;
+            })()}
             <button
               type="button"
-              onClick={onClassify}
+              onClick={() => onClassify()}
               disabled={classifying || !hasAcknowledgedDemo}
               style={{padding:"12px 28px",borderRadius:6,border:"none",background:classifying||!hasAcknowledgedDemo?S.borderUp:S.sage,color:classifying||!hasAcknowledgedDemo?S.muted:"#FFF",fontSize:14,fontWeight:700,cursor:classifying||!hasAcknowledgedDemo?"default":"pointer",fontFamily:"inherit",boxShadow:classifying||!hasAcknowledgedDemo?"none":"0 2px 4px rgba(5,150,105,0.2)",transition:"all .2s",whiteSpace:"nowrap"}}
             >
@@ -2184,24 +2297,12 @@ function USSDTab({results}) {
 }
 
 function MetricsTab() {
-  // FIX (audit v2): this used to hardcode "KSh 575/mo" and "KSh 64 B" —
-  // stale figures from before the average contribution was updated to
-  // KSh 520 (new vulnerability exemptions pulled it down from 575). Your
-  // own gen_assumptions.cjs / exec_brief_text.txt already reflect 520/~58B;
-  // this tab (the thing people actually click) didn't. Now computed live
-  // from the same function your revenue docs are generated from, so the
-  // three can never drift apart again.
-  const revenue = generateRevenueStressTest();
-  const targetScenario = revenue.scenarios.find(s => s.label === 'Target') ?? revenue.scenarios[2];
-
-  // Error rates are now computed live from a synthetic population run through
-  // both models. Uses the proposed model as the "truth" reference and counts
-  // where the current (flawed) model misclassifies. Seeded at 500 households
-  // for stable percentages. These are simulation estimates, not survey data.
+  // Deterministic seeded simulation over 500 synthetic households (F-05 / F-10).
+  // Unverified national revenue projections (KSh 58B / KSh 520) and undated payer
+  // compliance ratios (22.7%) have been removed until supported by verified administrative data.
   const [errorRates, setErrorRates] = useState(null);
   useEffect(() => {
-    // Run off the main thread on next tick so the tab renders immediately
-    const id = setTimeout(() => setErrorRates(calculatePopulationErrorRates(500)), 0);
+    const id = setTimeout(() => setErrorRates(calculatePopulationErrorRates(500, 20261227)), 0);
     return () => clearTimeout(id);
   }, []);
 
@@ -2210,25 +2311,23 @@ function MetricsTab() {
   const payRatio = errorRates ? `${errorRates.payoutRatio}%` : '…';
   const excNum = errorRates ? errorRates.floorDisagreementRate : 0;
   const incNum = errorRates ? errorRates.rateDisagreementRate : 0;
-  const simNote = 'Synthetic demonstration only: both prototype calculations run over 500 generated households. The proposed model is a comparison reference, not independently verified ground truth.';
+  const simNote = 'Synthetic demonstration only (seed 20261227): both prototype calculations run over 500 generated households. The proposed model is a comparison reference, not independently verified ground truth.';
 
   const metrics=[
-    {label:"Model disagreement: proposed applies floor",cur:excRate,tgt:"Design target: < 10%",desc:`Households where the proposed model applies the KSh 300 minimum contribution floor while the illustrative baseline calculates a higher rate-based amount. ${simNote} This is a comparison between models, not proof of real-world targeting error or statutory indigence.`},
+    {label:"Model disagreement: proposed applies floor",cur:excRate,tgt:"Design target: < 10%",desc:`Households where the proposed model applies the KSh 300 minimum contribution floor while the illustrative baseline calculates a higher rate-based amount. ${simNote}`},
     {label:"Model disagreement: baseline applies floor",cur:incRate,tgt:"Design target: < 10%",desc:`Households where the illustrative baseline applies the minimum floor while the proposed model calculates a higher rate-based amount. ${simNote}`},
-    {label:"Group disparity check",cur:"Synthetic diagnostic only",tgt:"Design target: ≤ 3 pp",desc:"Measures synthetic model disagreement disparity across groups. Real outcome labels and official administrative records are required for statutory compliance testing."},
+    {label:"Group disparity check",cur:"Descriptive diagnostic only",tgt:"See Bias & Compliance tab",desc:"Synthetic sample disagreement metrics across county and head-gender groups. Real outcome labels and official administrative records are required for statutory compliance testing."},
     {label:"Monthly Contribution Ratio",cur:payRatio,tgt:"Comparative",desc:`Aggregate proposed model monthly contributions as a percentage of illustrative baseline contributions across the 500 generated households. ${simNote}`},
-    {label:"Active Payers (Parliamentary Oversight)",cur:"22.7%",tgt:"> 60%",desc:"5 Million of 22 Million registered members — parliamentary oversight reference figure"},
   ];
   const barData=[
     {name:"Floor Disagree %",cur:excNum,tgt:10},
     {name:"Rate Disagree %",cur:incNum,tgt:10},
-    {name:"Active Payers %",cur:22.7,tgt:60},
   ];
   return (
     <div style={{display:"flex",flexDirection:"column",gap:24}}>
       <div>
-        <div style={{fontFamily:"'Inter',sans-serif",fontSize:24,fontWeight:700,color:S.text,marginBottom:10}}>Evidence indicators and design targets</div>
-        <div style={{fontSize:14,color:S.text,lineHeight:1.6}}>This panel mixes synthetic prototype outputs, external figures cited in project materials, and proposed engineering targets. It is not a live SHA monitoring dashboard. Verify each external source and publication date before quoting a figure outside this demonstration.</div>
+        <div style={{fontFamily:"'Inter',sans-serif",fontSize:24,fontWeight:700,color:S.text,marginBottom:10}}>Model Comparison Indicators (Synthetic Sample)</div>
+        <div style={{fontSize:14,color:S.text,lineHeight:1.6}}>This panel reports seeded synthetic simulation outputs comparing the prototype ledger model against the illustrative PMT-style comparator. It is not a live SHA monitoring dashboard or national revenue forecast.</div>
       </div>
 
       {/* Metrics grid */}
@@ -2237,9 +2336,9 @@ function MetricsTab() {
           <div key={m.label} style={{padding:"20px",background:S.surface,borderRadius:10,border:`1px solid ${S.border}`,boxShadow:"0 1px 2px rgba(0,0,0,0.02)"}}>
             <div style={{fontSize:12,fontWeight:700,letterSpacing:"0.5px",textTransform:"uppercase",color:S.muted,marginBottom:12}}>{m.label}</div>
             <div className="metrics-row">
-              <div><div style={{fontSize:11,fontWeight:600,color:S.terra,marginBottom:4}}>VALUE SHOWN</div><div className="metrics-val" style={{color:S.terra}}>{m.cur}</div></div>
+              <div><div style={{fontSize:11,fontWeight:600,color:S.terra,marginBottom:4}}>SIMULATED SAMPLE</div><div className="metrics-val" style={{color:S.terra}}>{m.cur}</div></div>
               <div style={{color:S.borderUp,fontSize:20,paddingBottom:2}}>→</div>
-              <div><div style={{fontSize:11,fontWeight:600,color:S.sage,marginBottom:4}}>DESIGN TARGET</div><div className="metrics-val" style={{color:S.sage}}>{m.tgt}</div></div>
+              <div><div style={{fontSize:11,fontWeight:600,color:S.sage,marginBottom:4}}>REFERENCE</div><div className="metrics-val" style={{color:S.sage}}>{m.tgt}</div></div>
             </div>
             <div style={{fontSize:13,color:S.muted}}>{m.desc}</div>
           </div>
@@ -2248,13 +2347,13 @@ function MetricsTab() {
 
       {/* Chart */}
       <div style={{padding:"20px",background:S.surface,border:`1px solid ${S.border}`,borderRadius:12,minWidth:0,overflowX:"auto"}}>
-        <Label>Values shown vs proposed design targets</Label>
+        <Label>Synthetic sample model disagreement vs benchmark thresholds</Label>
         <ResponsiveContainer width="99%" height={220}>
           <BarChart data={barData} margin={{top:10,right:0,left:-15,bottom:0}}>
             <XAxis dataKey="name" tick={{fill:S.text,fontSize:12,fontWeight:500}} axisLine={false} tickLine={false}/>
             <YAxis tick={{fill:S.muted,fontSize:12}} axisLine={false} tickLine={false}/>
             <Tooltip cursor={{fill:S.faint}} contentStyle={{background:S.surface,border:`1px solid ${S.border}`,borderRadius:8,color:S.text,fontSize:13,fontWeight:500,boxShadow:"0 4px 6px rgba(0,0,0,0.05)"}}/>
-            <Bar dataKey="cur" name="Value shown" fill={S.terra} radius={[4,4,0,0]} maxBarSize={60}/>
+            <Bar dataKey="cur" name="Synthetic sample" fill={S.terra} radius={[4,4,0,0]} maxBarSize={60}/>
             <Bar dataKey="tgt" name="Design target" fill={S.sage} radius={[4,4,0,0]} maxBarSize={60}/>
           </BarChart>
         </ResponsiveContainer>
@@ -2266,58 +2365,18 @@ function MetricsTab() {
         <div style={{minWidth: 0}}>
           <div style={{fontSize:13,fontWeight:700,letterSpacing:"0.5px",textTransform:"uppercase",color:S.blue,marginBottom:8}}>What this prototype can and cannot establish</div>
           <div style={{fontSize:14,color:S.text,lineHeight:1.6,wordBreak:"break-word",overflowWrap:"anywhere"}}>
-            {/* FIX (audit v2): this used to claim the model was "trained with
-                an Equalized Odds constraint enforced at the optimization
-                level" and "cannot converge" past a 0.05 margin. It isn't
-                trained at all — calculateProposedModel() is a deterministic
-                rules engine (fixed deductions and percentages), not a fitted
-                model, so there is no training and nothing to "converge".
-                Disparity across groups is a real, checkable, computed
-                property — see testCurrentModelDisparityByCounty() and the
-                Bias & Compliance tab — but it's a property you verify by
-                running that test against real assessment data, not one the
-                formulas guarantee by construction. */}
-            This is a deterministic rules engine, not a trained model. The Bias & Compliance dashboard currently runs disagreement and disparity calculations on generated synthetic households, using the proposal as a comparison reference. It does not evaluate real SHA assessment records, establish equalized odds, or prove population-level fairness, accuracy or legal compliance. A real pilot dataset and independently defined outcome labels are required for those conclusions.
+            This is a deterministic rules engine, not a trained ML model. National revenue projections and external active-payer compliance ratios have been withheld here until verified KNBS and SHA administrative datasets are available.
           </div>
         </div>
       </div>
 
-      {/* Illustrative revenue scenario */}
-      <div style={{padding:"24px",background:S.surface,border:`2px solid ${S.sageBd}`,borderRadius:12,boxShadow:"0 4px 6px rgba(0,0,0,0.02)"}}>
-        <div style={{display:"flex",alignItems:"center",gap:12,marginBottom:8}}>
-          <div style={{width:40,height:40,borderRadius:8,background:S.sageD,display:"flex",alignItems:"center",justifyContent:"center"}}><CheckCircle2 color={S.sage} size={24}/></div>
-          <div>
-            <div style={{fontSize:16,fontWeight:700,color:S.text}}>Revenue Sustainability Projection</div>
-            <div style={{fontSize:13,color:S.muted}}>Scenario arithmetic generated by the prototype from stated population, premium and compliance assumptions. It does not predict actual SHA collections.</div>
-          </div>
+      {/* Withheld Revenue Projection Notice (F-05) */}
+      <div style={{padding:"20px",background:S.faint,border:`1px solid ${S.border}`,borderRadius:12}}>
+        <div style={{fontSize:15,fontWeight:700,color:S.text,marginBottom:6}}>
+          National Revenue &amp; Active-Payer Projections Removed (F-05 / F-10)
         </div>
-        <div style={{fontSize:13,color:S.text,lineHeight:1.6,marginBottom:16}}>
-          The government's core concern includes revenue sustainability. This scenario illustrates how assumed premiums and compliance rates affect projected collections. It is not a validated forecast or proof that the proposed model will increase revenue.
-        </div>
-        <div className="grid-2">
-          <div style={{background:S.terraD,padding:16,borderRadius:8,border:`1px solid ${S.terraBd}`}}>
-            <div style={{fontSize:12,fontWeight:700,color:S.terra,marginBottom:12,textTransform:"uppercase"}}>Illustrative baseline scenario</div>
-            <div style={{display:"grid",gap:8,fontSize:13,color:S.text}}>
-              <div className="flex-wrap-mobile" style={{justifyContent:"space-between"}}><span>Registered members</span><span style={{fontWeight:600}}>22 Million</span></div>
-              <div className="flex-wrap-mobile" style={{justifyContent:"space-between"}}><span>Compliance rate</span><span style={{fontWeight:700,color:S.terra}}>22.7%</span></div>
-              <div className="flex-wrap-mobile" style={{justifyContent:"space-between"}}><span>Active payers</span><span style={{fontWeight:600}}>5 Million</span></div>
-              <div className="flex-wrap-mobile" style={{justifyContent:"space-between"}}><span>Avg. premium collected</span><span style={{fontWeight:600}}>KSh 1,500/mo</span></div>
-              <div className="flex-wrap-mobile" style={{borderTop:`1px solid ${S.terraBd}`,paddingTop:8,justifyContent:"space-between",fontWeight:700}}><span>Annual Revenue</span><span style={{color:S.terra,fontSize:16}}>KSh 90 B</span></div>
-            </div>
-          </div>
-          <div style={{background:S.sageD,padding:16,borderRadius:8,border:`1px solid ${S.sageBd}`}}>
-            <div style={{fontSize:12,fontWeight:700,color:S.sage,marginBottom:12,textTransform:"uppercase"}}>Proposed-model scenario</div>
-            <div style={{display:"grid",gap:8,fontSize:13,color:S.text}}>
-              <div className="flex-wrap-mobile" style={{justifyContent:"space-between"}}><span>Eligible informal workers</span><span style={{fontWeight:600}}>15.5M – 16.7M</span></div>
-              <div className="flex-wrap-mobile" style={{justifyContent:"space-between"}}><span>Compliance rate</span><span style={{fontWeight:700,color:S.sage}}>60%</span></div>
-              <div className="flex-wrap-mobile" style={{justifyContent:"space-between"}}><span>Active payers</span><span style={{fontWeight:600}}>{(targetScenario.enrolledPopulation/1e6).toFixed(1)} Million</span></div>
-              <div className="flex-wrap-mobile" style={{justifyContent:"space-between"}}><span>Avg. premium collected</span><span style={{fontWeight:600}}>KSh 520/mo</span></div>
-              <div className="flex-wrap-mobile" style={{borderTop:`1px solid ${S.sageBd}`,paddingTop:8,justifyContent:"space-between",fontWeight:700}}><span>Annual Revenue</span><span style={{color:S.sage,fontSize:16}}>KSh {targetScenario.annualRevenueBillions} B</span></div>
-            </div>
-          </div>
-        </div>
-        <div style={{marginTop:16,padding:12,background:S.blueD,borderRadius:6,border:`1px solid ${S.blueBd}`,fontSize:12,color:S.text,lineHeight:1.5}}>
-          <strong style={{color:S.blue}}>Scenario Summary:</strong> Across an estimated 15.5M informal workers at KSh 520/month average contribution and 60% illustrative participation, annual collection calculates to KSh {targetScenario.annualRevenueBillions}B. This is a transparent mathematical arithmetic scenario only and does not predict official collections or account for unverified subsidy expenditure.
+        <div style={{fontSize:13,color:S.muted,lineHeight:1.6}}>
+          Illustrative national collection scenarios (previously citing KSh 58B at KSh 520/month) and undated compliance ratios (22.7%) were removed after independent post-release audit because experimental deductions are disabled by default and population-level compliance requires verified administrative data rather than prototype assumptions.
         </div>
       </div>
     </div>
@@ -2527,29 +2586,30 @@ function DiscrepancyRecordsTab({results}) {
 // moment one exists; the plumbing here doesn't change.
 // ─────────────────────────────────────────────────────────────────────────────
 function BiasComplianceTab() {
-  const [population, setPopulation] = useState(() => generateSyntheticPopulation(300));
+  const [seed, setSeed] = useState(20261227);
+  const [population, setPopulation] = useState(() => generateSyntheticPopulation(300, {}, 20261227));
   const countyTest = testCurrentModelDisparityByCounty(population, 'county');
   const genderTest = testCurrentModelDisparityByCounty(population, 'headGender');
   const discrepancyStats = summarizeDiscrepancyStatistics(population);
 
   const ResultCard = ({ test, label }) => {
     const insufficient = !test.groupCount;
-    const title = insufficient ? "INSUFFICIENT SAMPLE" : test.passed ? "PASS" : "FAIL";
-    const foreground = insufficient ? S.amber : test.passed ? S.sage : S.terra;
-    const background = insufficient ? S.amberD : test.passed ? S.sageD : S.terraD;
-    const border = insufficient ? S.amberBd : test.passed ? S.sageBd : S.terraBd;
+    const title = insufficient ? "INSUFFICIENT SAMPLE" : "SYNTHETIC DIAGNOSTIC";
+    const foreground = insufficient ? S.amber : S.blue;
+    const background = insufficient ? S.amberD : S.blueD;
+    const border = insufficient ? S.amberBd : S.blueBd;
     return (
       <div style={{padding:16,background,border:"1px solid " + border,borderRadius:8}}>
         <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:8}}>
-          {insufficient ? <Info size={18} color={foreground}/> : test.passed ? <CheckCircle2 size={18} color={foreground}/> : <AlertTriangle size={18} color={foreground}/>}
+          <Info size={18} color={foreground}/>
           <div style={{fontSize:13,fontWeight:700,color:foreground}}>{label}: {title}</div>
         </div>
         <div style={{fontSize:13,color:S.text,marginBottom:4}}>
-          Max disparity: <strong>{insufficient ? "Not measurable" : String(test.maxDisparity) + "%"}</strong>
-          {!insufficient && " (threshold ≤" + test.threshold + "%)"}
+          Observed synthetic disparity: <strong>{insufficient ? "Not measurable" : String(test.maxDisparity) + "%"}</strong>
+          {!insufficient && " (descriptive metric only · no formal compliance threshold evaluated)"}
         </div>
         <div style={{fontSize:12,color:S.muted}}>
-          {test.groupCount} groups included (N≥30 each){test.excludedGroups?.length ? ", " + test.excludedGroups.length + " excluded for small sample size" : ""}. Synthetic sample results are not a population fairness finding.
+          {test.groupCount} groups included (N≥30 each){test.excludedGroups?.length ? ", " + test.excludedGroups.length + " excluded for small sample size" : ""}. High floor rates (~94–96%) reflect this synthetic generator&apos;s uniform income bands rather than KNBS empirical prevalence.
         </div>
       </div>
     );
@@ -2558,15 +2618,15 @@ function BiasComplianceTab() {
   return (
     <div style={{display:"grid",gap:24}}>
       <div>
-        <div style={{fontFamily:"'Inter',sans-serif",fontSize:24,fontWeight:700,color:S.text,marginBottom:10}}>Bias & Compliance Dashboard</div>
-        <div style={{fontSize:14,color:S.text,lineHeight:1.6}}>Synthetic sample diagnostics only. The dashboard demonstrates the shape of the calculations; it does not establish SHA compliance or real-world fairness.</div>
+        <div style={{fontFamily:"'Inter',sans-serif",fontSize:24,fontWeight:700,color:S.text,marginBottom:10}}>Bias &amp; Compliance Diagnostic (Synthetic Seed #{seed})</div>
+        <div style={{fontSize:14,color:S.text,lineHeight:1.6}}>Deterministic synthetic sample diagnostics only. No formal pass/fail compliance verdict is issued without real outcome labels and administrative data.</div>
       </div>
 
       <div style={{padding:16,background:S.blueD,border:`1px solid ${S.blueBd}`,borderRadius:8,display:"flex",justifyContent:"space-between",alignItems:"center",gap:12,flexWrap:"wrap"}}>
         <div style={{flex:1, minWidth:250, fontSize:13,color:S.text,lineHeight:1.5}}>
-          <strong style={{color:S.blue}}>SYNTHETIC DEMONSTRATION:</strong> This dashboard analyses {population.length} randomly generated households. The sample is not representative of Kenya and cannot prove national fairness, fraud prevalence or model accuracy. Generating a new batch only refreshes this dashboard, not the main household profile.
+          <strong style={{color:S.blue}}>SYNTHETIC DEMONSTRATION:</strong> This dashboard analyses {population.length} generated households (seed {seed}). The sample is not representative of Kenya and cannot prove national fairness, fraud prevalence or model accuracy. Generating a new batch only refreshes this dashboard, not the main household profile.
         </div>
-        <button onClick={()=>setPopulation(generateSyntheticPopulation(300))} style={{padding:"8px 16px",background:S.blue,color:"#fff",border:"none",borderRadius:6,fontSize:13,fontWeight:600,cursor:"pointer",whiteSpace:"nowrap"}}>Simulate New Data</button>
+        <button onClick={()=>{ const nextSeed = seed + 1; setSeed(nextSeed); setPopulation(generateSyntheticPopulation(300, {}, nextSeed)); }} style={{padding:"8px 16px",background:S.blue,color:"#fff",border:"none",borderRadius:6,fontSize:13,fontWeight:600,cursor:"pointer",whiteSpace:"nowrap"}}>Simulate Next Seed (#{seed + 1})</button>
       </div>
 
       <div style={{padding:16,background:S.surface,border:`1px solid ${S.border}`,borderRadius:8,display:"flex",justifyContent:"space-between",alignItems:"center",gap:12,flexWrap:"wrap"}}>
@@ -2831,7 +2891,13 @@ export default function SHADemo() {
     });
   };
 
-  const classify=(onComplete)=>{
+  const classify=(onCompleteOrOpts)=>{
+    const opts = typeof onCompleteOrOpts === "function"
+      ? { onComplete: onCompleteOrOpts }
+      : (onCompleteOrOpts || {});
+    const onComplete = opts.onComplete;
+    const allowProvisionalHighCostReview = opts.allowProvisionalHighCostReview === true;
+
     const frozenPeriod = inputs.commonAssessmentPeriod || createPreviousCompletedTwelveMonthPeriod();
     let assessmentInputs = {
       ...inputs,
@@ -2839,20 +2905,22 @@ export default function SHADemo() {
     };
     let incomeAssessment = null;
 
-    if (inputs.hasNoEarnedIncome) {
-      assessmentInputs.monthlyNetEarnedIncome = 0;
-    }
-
-    // Structured income path for custom assessments.
+    // Structured income path (and F-01 zero-income conflict validation when draft sources exist).
     const effectiveSources = resolveEffectiveIncomeSources(inputs.incomeSources || [], inputs.hasNoEarnedIncome);
+    const hasDraftSourcesWithZeroToggle =
+      inputs.hasNoEarnedIncome === true && Array.isArray(inputs.incomeSources) && inputs.incomeSources.length > 0;
 
     if (
-      Array.isArray(effectiveSources) &&
-      effectiveSources.length > 0
+      (Array.isArray(effectiveSources) && effectiveSources.length > 0) ||
+      hasDraftSourcesWithZeroToggle
     ) {
       incomeAssessment = calculateHouseholdIncome(
         effectiveSources,
-        frozenPeriod
+        frozenPeriod,
+        {
+          hasNoEarnedIncome: inputs.hasNoEarnedIncome === true,
+          requireObservationDates: true
+        }
       );
 
       if (!incomeAssessment.isValid) {
@@ -2862,26 +2930,31 @@ export default function SHADemo() {
       }
 
       if (!incomeAssessment.canPopulatePrototypeEarnedIncomeBase) {
-        const firstFlag = incomeAssessment.reviewFlags[0];
-
-        setFormError(
-          firstFlag?.message ||
-          "This assessment requires review before a contribution calculation can proceed."
-        );
-
-        setStep(3);
-        return;
+        if (allowProvisionalHighCostReview && incomeAssessment.isProvisionalHighCostReview) {
+          assessmentInputs = {
+            ...assessmentInputs,
+            monthlyNetEarnedIncome: incomeAssessment.reviewOnlyMonthlyEarnedNetKsh ?? 0,
+            incomeAssessmentSnapshot: incomeAssessment,
+            assessmentInputMode: "STRUCTURED_LEDGER_PROVISIONAL"
+          };
+        } else {
+          const firstFlag = incomeAssessment.reviewFlags[0];
+          setFormError(
+            firstFlag?.message ||
+            "This assessment requires review before a contribution calculation can proceed."
+          );
+          setStep(incomeAssessment.hasZeroIncomeConflict ? 1 : 3);
+          return;
+        }
+      } else {
+        assessmentInputs = {
+          ...assessmentInputs,
+          monthlyNetEarnedIncome:
+            inputs.hasNoEarnedIncome ? 0 : incomeAssessment.monthlyEarnedNetKsh,
+          incomeAssessmentSnapshot: incomeAssessment,
+          assessmentInputMode: "STRUCTURED_LEDGER",
+        };
       }
-
-      assessmentInputs = {
-        ...assessmentInputs,
-
-        monthlyNetEarnedIncome:
-          inputs.hasNoEarnedIncome ? 0 : incomeAssessment.monthlyEarnedNetKsh,
-
-        incomeAssessmentSnapshot: incomeAssessment,
-        assessmentInputMode: "STRUCTURED_LEDGER",
-      };
     } else if (inputs.hasNoEarnedIncome) {
       assessmentInputs = {
         ...assessmentInputs,
@@ -2899,10 +2972,11 @@ export default function SHADemo() {
       }
       assessmentInputs = {
         ...assessmentInputs,
-        assessmentInputMode: "DEMO_DIRECT_ENTRY",
+        assessmentInputMode: "PROFILE_ONLY_DEMO",
         incomeAssessmentSnapshot: {
-          calculationStatus: "DEMO_DIRECT_ENTRY",
+          calculationStatus: "PROFILE_ONLY_BASELINE",
           canPopulatePrototypeEarnedIncomeBase: true,
+          canIssueFormalStatement: false,
           isDemoDirectEntry: true,
           commonAssessmentPeriod: frozenPeriod,
           monthlyEarnedNetKsh: assessmentInputs.monthlyNetEarnedIncome || 0,
@@ -3245,13 +3319,43 @@ export default function SHADemo() {
                 }}
               >
                 <option value="Custom">Custom Household (Empty / Manual entry)</option>
-                <optgroup label="Synthetic demonstration households">
-                  {Object.entries(SCENARIOS).map(([name, sc]) => (
-                    <option key={name} value={name}>
-                      {name} — {sc.badge} ({sc.sub})
-                    </option>
-                  ))}
-                </optgroup>
+                {(() => {
+                  const catalog = getUnifiedScenarioCatalog(SCENARIOS);
+                  return (
+                    <>
+                      <optgroup label="Earning households (structured ledgers)">
+                        {catalog.earningCases.map((name) => {
+                          const seed = SCENARIO_LEDGER_SEEDS[name];
+                          return (
+                            <option key={name} value={name}>
+                              {seed?.displayLabel || name} — {seed?.shortRole || SCENARIOS[name].sub}
+                            </option>
+                          );
+                        })}
+                      </optgroup>
+                      <optgroup label="Reference & zero-income cases">
+                        {catalog.referenceCases.map((name) => {
+                          const seed = SCENARIO_LEDGER_SEEDS[name];
+                          return (
+                            <option key={name} value={name}>
+                              {seed?.displayLabel || name} — {seed?.shortRole || SCENARIOS[name].sub}
+                            </option>
+                          );
+                        })}
+                      </optgroup>
+                      <optgroup label="Profile-only examples (statement withheld)">
+                        {catalog.profileOnly.map((name) => {
+                          const seed = SCENARIO_LEDGER_SEEDS[name];
+                          return (
+                            <option key={name} value={name}>
+                              {seed?.displayLabel || name} — {seed?.shortRole || SCENARIOS[name].sub}
+                            </option>
+                          );
+                        })}
+                      </optgroup>
+                    </>
+                  );
+                })()}
               </select>
               <div style={{fontSize:11,color:S.muted,marginTop:6,lineHeight:1.4}}>
                 Synthetic demonstration data only. Preset records are generated test profiles, not real SHA member records.

@@ -88,15 +88,44 @@ export function buildReceiptViewModel(results) {
   const breakdown =
     next.calculationBreakdown || {};
 
+  const isZeroIncomeConflict = Boolean(
+    snapshot.calculationStatus === "BLOCKED_ZERO_INCOME_CONFLICT" ||
+      snapshot.hasZeroIncomeConflict === true ||
+      (d.hasNoEarnedIncome === true &&
+        Array.isArray(snapshot.lines) &&
+        snapshot.lines.some(
+          (l) =>
+            l.bucket === "EARNED" &&
+            ((Number(l.totalReceivedKsh) || 0) > 0 ||
+              (Number(l.totalReportedCostsKsh) || 0) > 0)
+        ))
+  );
+
   const isAssessmentBlocked =
+    isZeroIncomeConflict ||
     snapshot.calculationStatus === "BLOCKED_MANUAL_REVIEW" ||
     snapshot.calculationStatus === "BLOCKED_EXTENDED_OBSERVATION_PERIOD" ||
     snapshot.calculationStatus === "BLOCKED_SHORT_WINDOW_REVIEW" ||
+    snapshot.calculationStatus === "PROVISIONAL_DATES_MISSING" ||
     snapshot.calculationStatus === "VALIDATION_FAILED" ||
     snapshot.calculationStatus === "BLOCKED_PERIOD_ALIGNMENT" ||
     snapshot.canPopulatePrototypeEarnedIncomeBase === false ||
     snapshot.requiresManualReview === true ||
     snapshot.requiresPolicyDecision === true;
+
+  const isProvisionalHighCost = Boolean(
+    snapshot.isProvisionalHighCostReview === true ||
+      snapshot.provisionalStatus === "PROVISIONAL_HIGH_COST_REVIEW" ||
+      snapshot.calculationStatus === "PROVISIONAL_HIGH_COST_REVIEW"
+  );
+
+  const isProfileOnlyAssessment = Boolean(
+    snapshot.assessmentInputMode === "PROFILE_ONLY_DEMO" ||
+      snapshot.calculationStatus === "PROFILE_ONLY_BASELINE" ||
+      snapshot.calculationStatus === "DEMO_DIRECT_ENTRY" ||
+      snapshot.isDemoDirectEntry === true ||
+      (d.assessmentInputMode === "DEMO_DIRECT_ENTRY" && d.hasNoEarnedIncome !== true)
+  );
 
   const contribution = resolveAssessmentContribution(next, {
     isBlocked: isAssessmentBlocked
@@ -420,6 +449,11 @@ export function buildReceiptViewModel(results) {
         results.auditRecord?.algorithmVersion ||
         MISSING_MODEL_VERSION,
       ledgerVersion: snapshot.calculationVersion || MISSING_LEDGER_VERSION,
+      ledgerVersionDisplay:
+        snapshot.calculationVersion &&
+        snapshot.calculationVersion !== MISSING_LEDGER_VERSION
+          ? snapshot.calculationVersion
+          : (isProfileOnlyAssessment ? "Profile-only example (no ledger run)" : "Not recorded"),
       sourceCommit: results.modelVersions?.declaredIncome?.sourceCommit || "b8095765247dce9751fc4f32bf35f0611f86ce52",
       policyAssumptionMode: next.policyAssumptionMode || "UNAPPROVED_ADJUSTMENTS_DISABLED",
       enableExperimentalPolicyAdjustments: results.adminParamsSnapshot?.enableExperimentalPolicyAdjustments === true
@@ -434,27 +468,39 @@ export function buildReceiptViewModel(results) {
     declarationFingerprint:
       results.auditRecord?.declarationVerification?.fingerprint || null,
 
-    commonAssessmentPeriod: {
-      ...(snapshot.commonAssessmentPeriod ||
-        d.commonAssessmentPeriod || {
-          startDate: DEFAULT_COMMON_ASSESSMENT_PERIOD.startDate,
-          endDate: DEFAULT_COMMON_ASSESSMENT_PERIOD.endDate,
-          windowMonths: DEFAULT_COMMON_ASSESSMENT_PERIOD.windowMonths,
-          label: DEFAULT_COMMON_ASSESSMENT_PERIOD.label
-        }),
-      assessmentStartedAt:
-        snapshot.assessmentStartedAt ||
-        snapshot.commonAssessmentPeriod?.assessmentStartedAt ||
-        d.commonAssessmentPeriod?.assessmentStartedAt ||
-        DEFAULT_COMMON_ASSESSMENT_PERIOD.assessmentStartedAt,
-      observedMonths:
-        snapshot.observedMonths ??
-        snapshot.commonAssessmentPeriod?.observedMonths ??
-        null,
-      isAnnualised:
-        snapshot.isAnnualised === true ||
-        (snapshot.observedMonths != null && snapshot.observedMonths < 12)
-    },
+    commonAssessmentPeriod: (() => {
+      const earnedLines = incomeLines.filter((l) => l.bucket === "EARNED" && l.isActive !== false);
+      const anyMissingDates =
+        snapshot.calculationStatus === "PROVISIONAL_DATES_MISSING" ||
+        (earnedLines.length > 0 && earnedLines.some((l) => l.observationDatesMissing === true));
+      const periodSrc = snapshot.commonAssessmentPeriod || d.commonAssessmentPeriod || null;
+      const resolvedStart = anyMissingDates
+        ? null
+        : (periodSrc?.startDate || DEFAULT_COMMON_ASSESSMENT_PERIOD.startDate);
+      const resolvedEnd = anyMissingDates
+        ? null
+        : (periodSrc?.endDate || DEFAULT_COMMON_ASSESSMENT_PERIOD.endDate);
+      return {
+        startDate: resolvedStart,
+        endDate: resolvedEnd,
+        windowMonths: periodSrc?.windowMonths ?? DEFAULT_COMMON_ASSESSMENT_PERIOD.windowMonths,
+        label: anyMissingDates
+          ? "Observation dates not supplied (provisional)"
+          : (periodSrc?.label || DEFAULT_COMMON_ASSESSMENT_PERIOD.label),
+        datesMissing: anyMissingDates,
+        assessmentStartedAt:
+          snapshot.assessmentStartedAt ||
+          periodSrc?.assessmentStartedAt ||
+          DEFAULT_COMMON_ASSESSMENT_PERIOD.assessmentStartedAt,
+        observedMonths:
+          anyMissingDates
+            ? null
+            : (snapshot.observedMonths ?? periodSrc?.observedMonths ?? null),
+        isAnnualised:
+          snapshot.isAnnualised === true ||
+          (snapshot.observedMonths != null && snapshot.observedMonths < 12)
+      };
+    })(),
 
     incomeLines,
     otherLines,
@@ -467,18 +513,35 @@ export function buildReceiptViewModel(results) {
       totalNetMonthlyKsh
     },
 
+    isZeroIncomeConflict,
+    isProvisionalHighCost,
+    isProfileOnlyAssessment,
+    provisionalContribution: isProvisionalHighCost
+      ? {
+          monthly: snapshot.provisionalMonthlyContribution ?? null,
+          annual: snapshot.provisionalAnnualContribution ?? null
+        }
+      : null,
     isAssessmentBlocked,
-    isContributionAvailable: hasAvailableContribution,
-    assessmentStatusTitle: isAssessmentBlocked
-      ? "ASSESSMENT PENDING CLASSIFICATION REVIEW"
-      : (!hasAvailableContribution
-          ? "ASSESSMENT PENDING REVIEW — CONTRIBUTION AMOUNT NOT YET DETERMINED"
-          : null),
-    assessmentPendingMessage: isAssessmentBlocked
-      ? "ASSESSMENT PENDING REVIEW — CONTRIBUTION AMOUNT NOT YET DETERMINED. No final contribution amount has been calculated because one or more income classifications require review."
-      : (!hasAvailableContribution
-          ? "ASSESSMENT PENDING REVIEW — CONTRIBUTION AMOUNT NOT YET DETERMINED."
-          : null),
+    isContributionAvailable: hasAvailableContribution && !isZeroIncomeConflict,
+    assessmentStatusTitle: isZeroIncomeConflict
+      ? "ASSESSMENT BLOCKED — ZERO-INCOME DECLARATION CONFLICTS WITH INCOME LEDGER"
+      : isProvisionalHighCost
+        ? "PROVISIONAL RESULT — HIGH-COST REVIEW REQUIRED (EXPERIMENTAL 90% THRESHOLD)"
+        : isAssessmentBlocked
+          ? "ASSESSMENT PENDING CLASSIFICATION REVIEW"
+          : (!hasAvailableContribution
+              ? "ASSESSMENT PENDING REVIEW — CONTRIBUTION AMOUNT NOT YET DETERMINED"
+              : null),
+    assessmentPendingMessage: isZeroIncomeConflict
+      ? "A zero-income declaration cannot override populated earned-income records. Uncheck the zero-income declaration or reconcile the conflicting source records before a contribution reference can be calculated."
+      : isProvisionalHighCost
+        ? "Declared costs are 90% or more of receipts. This experimental threshold is not a fraud finding. Final calculation is paused pending supporting-record review; a provisional figure is shown separately for review."
+        : isAssessmentBlocked
+          ? "ASSESSMENT PENDING REVIEW — CONTRIBUTION AMOUNT NOT YET DETERMINED. No final contribution amount has been calculated because one or more income classifications require review."
+          : (!hasAvailableContribution
+              ? "ASSESSMENT PENDING REVIEW — CONTRIBUTION AMOUNT NOT YET DETERMINED."
+              : null),
 
     monthlyNetIncomeKsh,
 

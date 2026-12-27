@@ -61,8 +61,10 @@ export default function ContributionStatementTab({ results, demoPaymentEntries =
   const snap = d.incomeAssessmentSnapshot || {};
   const isAssessmentBlocked =
     snap.calculationStatus === "BLOCKED_MANUAL_REVIEW" ||
+    snap.calculationStatus === "BLOCKED_ZERO_INCOME_CONFLICT" ||
     snap.calculationStatus === "BLOCKED_EXTENDED_OBSERVATION_PERIOD" ||
     snap.calculationStatus === "BLOCKED_SHORT_WINDOW_REVIEW" ||
+    snap.calculationStatus === "PROVISIONAL_DATES_MISSING" ||
     snap.calculationStatus === "VALIDATION_FAILED" ||
     snap.calculationStatus === "BLOCKED_PERIOD_ALIGNMENT" ||
     snap.canPopulatePrototypeEarnedIncomeBase === false ||
@@ -261,7 +263,7 @@ export default function ContributionStatementTab({ results, demoPaymentEntries =
           </div>
           <div>
             <div style={{ fontSize: 11, fontWeight: 600, color: "#64748B", textTransform: "uppercase" }}>
-              {isContributionUnavailable ? "ASSESSMENT PENDING REVIEW — CONTRIBUTION AMOUNT NOT YET DETERMINED" : "Authoritative Annual & Monthly Equivalent"}
+              {isContributionUnavailable ? "ASSESSMENT PENDING REVIEW — CONTRIBUTION AMOUNT NOT YET DETERMINED" : "Illustrative Annual & Monthly Equivalent"}
             </div>
             {isContributionUnavailable ? (
               <>

@@ -531,12 +531,128 @@ export function checkIncomePeriodAlignment(sources, commonAssessmentPeriod = nul
   return null;
 }
 
+export const REVIEW_TRIGGER_CATEGORY = Object.freeze({
+  MATHEMATICALLY_INVALID: "MATHEMATICALLY_INVALID",
+  INCOMPLETE_INFORMATION: "INCOMPLETE_INFORMATION",
+  UNUSUAL_LEGITIMATE: "UNUSUAL_LEGITIMATE",
+  UNRESOLVED_OVERLAP_OR_FLOW: "UNRESOLVED_OVERLAP_OR_FLOW"
+});
+
+/**
+ * Classifies a review flag code into a transparent review category (F-07).
+ */
+export function classifyReviewTriggerCategory(code) {
+  switch (code) {
+    case "COST_BREAKDOWN_DISCREPANCY":
+    case "NEGATIVE_REPORTED_NET":
+    case "ZERO_INCOME_LEDGER_CONFLICT":
+      return REVIEW_TRIGGER_CATEGORY.MATHEMATICALLY_INVALID;
+    case "INVENTORY_RECONCILIATION_REQUIRED":
+    case "OBSERVATION_DATES_MISSING":
+    case "ASSESSMENT_PERIOD_MISMATCH":
+    case "SEASONAL_PERIOD_INCOMPLETE":
+    case "LIMITED_OBSERVATION_PERIOD":
+    case "SHORT_WINDOW_PROVISIONAL":
+    case "EXTENDED_OBSERVATION_PERIOD":
+      return REVIEW_TRIGGER_CATEGORY.INCOMPLETE_INFORMATION;
+    case "HIGH_COST_RATIO_UNEVIDENCED":
+    case "DUPLICATE_EXPENSE_ENTRY":
+    case "IMPLAUSIBLE_INCOME_VALUE":
+      return REVIEW_TRIGGER_CATEGORY.UNUSUAL_LEGITIMATE;
+    case "UNVERIFIED_OVERLAP_CLAIM":
+    case "DUPLICATE_OVERLAP_REQUIRES_REVIEW":
+    case "FLOW_CLASSIFICATION_REQUIRES_REVIEW":
+    case "TRANSFER_TREATMENT_REQUIRES_POLICY":
+    default:
+      return REVIEW_TRIGGER_CATEGORY.UNRESOLVED_OVERLAP_OR_FLOW;
+  }
+}
+
+/**
+ * Canonical zero-income declaration consistency check (F-01).
+ * Distinguishes:
+ *  - NO_EARNED_SOURCES: no earned source records present
+ *  - EXPLICIT_ZERO_DECLARATION: declared zero with no conflicting earned sources
+ *  - ZERO_ACTIVITY_SOURCES: earned sources present, all with KSh 0 receipts and KSh 0 costs
+ *  - CONFLICT_POSITIVE_OR_ACTIVE_LEDGER: zero declared while populated earned sources exist
+ *  - POSITIVE_EARNED_LEDGER: zero not declared
+ */
+export function evaluateZeroIncomeConsistency(sources = [], hasNoEarnedIncome = false) {
+  const list = Array.isArray(sources) ? sources : [];
+  const earnedSources = list.filter((s) => {
+    if (!s || typeof s !== "object") return false;
+    const rule = INCOME_SOURCE_RULES[s.sourceType];
+    return rule?.bucket === "EARNED";
+  });
+
+  const declaredZero =
+    hasNoEarnedIncome === true ||
+    earnedSources.some((s) => s.inactiveReason === "ZERO_EARNED_INCOME_DECLARED");
+
+  if (!declaredZero) {
+    return {
+      isConsistent: true,
+      hasConflict: false,
+      state: earnedSources.length === 0 ? "NO_EARNED_SOURCES" : "POSITIVE_EARNED_LEDGER",
+      conflictingSourceIds: [],
+      message: null
+    };
+  }
+
+  if (earnedSources.length === 0) {
+    return {
+      isConsistent: true,
+      hasConflict: false,
+      state: "EXPLICIT_ZERO_DECLARATION",
+      conflictingSourceIds: [],
+      message: null
+    };
+  }
+
+  const conflicting = earnedSources.filter((s) => {
+    const received = Number(s.amountReceivedKsh);
+    const directCosts = Number(s.directCostsKsh);
+    const expSum = Array.isArray(s.expenses)
+      ? s.expenses.reduce((sum, e) => sum + (Number(e?.amountKsh) || 0), 0)
+      : 0;
+    const hasReceived = Number.isFinite(received) && received > 0;
+    const hasCosts = (Number.isFinite(directCosts) && directCosts > 0) || expSum > 0;
+    const hasStock =
+      (s.openingStockKsh !== undefined && s.openingStockKsh !== null && Number(s.openingStockKsh) > 0) ||
+      (s.closingStockKsh !== undefined && s.closingStockKsh !== null && Number(s.closingStockKsh) > 0);
+    return hasReceived || hasCosts || hasStock;
+  });
+
+  if (conflicting.length > 0) {
+    const totalGross = conflicting.reduce((sum, s) => sum + (Number(s.amountReceivedKsh) || 0), 0);
+    return {
+      isConsistent: false,
+      hasConflict: true,
+      state: "CONFLICT_POSITIVE_OR_ACTIVE_LEDGER",
+      conflictingSourceIds: conflicting.map((s) => s.id || s.label || "earned-source"),
+      conflictingGrossKsh: roundKsh(totalGross),
+      message: `Zero-income declaration conflicts with ${conflicting.length} populated earned-income record(s) (gross receipts: KSh ${roundKsh(totalGross).toLocaleString()}). Uncheck the zero-income declaration to calculate from the ledger, or remove/reconcile the conflicting earned-income source record(s) before continuing.`
+    };
+  }
+
+  return {
+    isConsistent: true,
+    hasConflict: false,
+    state: "ZERO_ACTIVITY_SOURCES",
+    conflictingSourceIds: [],
+    message: null
+  };
+}
+
 function resolveSourceObservationPeriodDetails(source) {
   let months = null;
   let dateError = null;
   let contradictionError = null;
+  const hasStart = Boolean(source?.observationStartDate && String(source.observationStartDate).trim() !== "");
+  const hasEnd = Boolean(source?.observationEndDate && String(source.observationEndDate).trim() !== "");
+  const datesMissing = !hasStart || !hasEnd;
 
-  if (source?.observationStartDate && source?.observationEndDate) {
+  if (hasStart && hasEnd) {
     const s = parseDateOnly(source.observationStartDate);
     const e = parseDateOnly(source.observationEndDate);
     if (!s || !e) {
@@ -553,6 +669,8 @@ function resolveSourceObservationPeriodDetails(source) {
         }
       }
     }
+  } else if (hasStart !== hasEnd) {
+    dateError = "Both observation start date and end date are required when supplying dates.";
   } else if (source?.monthsObserved !== undefined && source?.monthsObserved !== null) {
     const rawMonths = Number(source.monthsObserved);
     if (Number.isInteger(rawMonths) && rawMonths >= 1) {
@@ -562,6 +680,9 @@ function resolveSourceObservationPeriodDetails(source) {
 
   return {
     months,
+    datesMissing,
+    hasStart,
+    hasEnd,
     dateError,
     contradictionError
   };
@@ -641,20 +762,47 @@ function evaluateSourceCostsAndInventory(source, rule) {
       otherOperatingCostsKsh = costs;
     }
 
-    const seenExpenseSignatures = new Set();
+    // F-13: Detect all possible duplicate expense rows (including blank-description repeats).
+    // Never silently delete or drop a row; respect explicit member confirmation.
+    const expenseSignatureGroups = new Map();
     for (const exp of itemisedExpenses) {
       const descNorm = String(exp.description || "").trim().toLowerCase();
-      if (descNorm && exp.amountKsh > 0) {
+      if (exp.amountKsh > 0) {
         const sig = `${exp.category}|${exp.amountKsh}|${descNorm}`;
-        if (seenExpenseSignatures.has(sig)) {
+        if (!expenseSignatureGroups.has(sig)) expenseSignatureGroups.set(sig, []);
+        expenseSignatureGroups.get(sig).push(exp);
+      }
+    }
+    for (const group of expenseSignatureGroups.values()) {
+      if (group.length > 1) {
+        const allConfirmedSeparate = group.every(
+          (g) => g.confirmedSeparateTransaction === true
+        );
+        const rawSourceMatch = Array.isArray(source?.expenses)
+          ? source.expenses.filter((se) =>
+              group.some((g) => g.id && se?.id && String(g.id) === String(se.id))
+            )
+          : [];
+        const confirmedInRaw =
+          rawSourceMatch.length === group.length &&
+          rawSourceMatch.every((se) => se?.confirmedSeparateTransaction === true);
+        if (!allConfirmedSeparate && !confirmedInRaw) {
+          const sample = group[0];
+          const descLabel = String(sample.description || "").trim()
+            ? `"${sample.description}"`
+            : "(no description)";
           costFlags.push({
             code: "DUPLICATE_EXPENSE_ENTRY",
+            category: REVIEW_TRIGGER_CATEGORY.UNUSUAL_LEGITIMATE,
             sourceId: source.id,
-            message: `${rule.label} has duplicate identical expense entries (${exp.category}: KSh ${exp.amountKsh.toLocaleString()} — "${exp.description}"). Confirm this is not double-counted.`
+            duplicateExpenseIds: group.map((g) => g.id),
+            expenseCategory: sample.category,
+            amountKsh: sample.amountKsh,
+            occurrenceCount: group.length,
+            isBlocking: true,
+            message: `${rule.label} has ${group.length} identical-looking expense entries (${sample.category}: KSh ${sample.amountKsh.toLocaleString()} — ${descLabel}). Identical transactions can be legitimate; confirm they are separate entries rather than accidental duplicates (not a fraud finding).`
           });
-          break;
         }
-        seenExpenseSignatures.add(sig);
       }
     }
 
@@ -898,7 +1046,13 @@ export function validateIncomeSources(sources, commonAssessmentPeriod = null, op
     }
     const months = periodDetails.months;
 
-    if (months === null) {
+    const allowMissingDatesProvisional =
+      options?.requireObservationDates === true &&
+      periodDetails.datesMissing &&
+      !periodDetails.dateError &&
+      !periodDetails.contradictionError;
+
+    if (months === null && !allowMissingDatesProvisional) {
       errors.push(
         `${prefix}: Observation period must be between 1 and 12 months (or longer with documented dates), or valid start/end dates must be provided.`
       );
@@ -1062,6 +1216,47 @@ export function calculateHouseholdIncome(sources, commonAssessmentPeriod = DEFAU
     };
   }
 
+  // F-01: Zero-income declaration must NEVER silently override a populated earned-income ledger.
+  const zeroConsistency = evaluateZeroIncomeConsistency(
+    sources,
+    options?.hasNoEarnedIncome === true
+  );
+  if (zeroConsistency.hasConflict) {
+    return {
+      isValid: true,
+      calculationStatus: "BLOCKED_ZERO_INCOME_CONFLICT",
+      canPopulatePrototypeEarnedIncomeBase: false,
+      requiresManualReview: true,
+      hasZeroIncomeConflict: true,
+      zeroIncomeConsistency: zeroConsistency,
+      hasUnverifiedDuplicateOverlaps: false,
+      monthlyEarnedNetKsh: null,
+      reviewOnlyMonthlyEarnedNetKsh: null,
+      annualisedEarnedNetKsh: null,
+      reviewOnlyAnnualisedEarnedNetKsh: null,
+      monthlyPolicyReviewResourcesKsh: null,
+      monthlyNonEarnedFlowsKsh: null,
+      monthlyFiduciaryFlowsKsh: null,
+      monthlyAmbiguousFlowsKsh: null,
+      reviewFlags: [{
+        code: "ZERO_INCOME_LEDGER_CONFLICT",
+        category: REVIEW_TRIGGER_CATEGORY.MATHEMATICALLY_INVALID,
+        isBlocking: true,
+        conflictingSourceIds: zeroConsistency.conflictingSourceIds,
+        conflictingGrossKsh: zeroConsistency.conflictingGrossKsh,
+        message: zeroConsistency.message
+      }],
+      errors: [],
+      lines: [],
+      duplicateRelationships: [],
+      observedMonths: null,
+      expectedDurationMonths: commonAssessmentPeriod?.windowMonths ?? 12,
+      commonAssessmentPeriod: commonAssessmentPeriod || DEFAULT_COMMON_ASSESSMENT_PERIOD,
+      flowClassificationBoundaryNote: FLOW_CLASSIFICATION_BOUNDARY_NOTE,
+      calculationVersion: CURRENT_HOUSEHOLD_INCOME_LEDGER_VERSION
+    };
+  }
+
   const periodAlignmentError = checkIncomePeriodAlignment(sources, commonAssessmentPeriod);
 
   if (periodAlignmentError) {
@@ -1124,7 +1319,12 @@ export function calculateHouseholdIncome(sources, commonAssessmentPeriod = DEFAU
     const rule = INCOME_SOURCE_RULES[source.sourceType];
 
     const periodDetails = resolveSourceObservationPeriodDetails(source);
-    let months = periodDetails.months || (source.monthsObserved ? Number(source.monthsObserved) : 12);
+    let months = periodDetails.months;
+    if (months === null && source.monthsObserved) {
+      months = Number(source.monthsObserved);
+    }
+    const effectiveMonthsForMath = months && months > 0 ? months : 12;
+    const isDatesMissing = periodDetails.datesMissing === true;
 
     const received = Number(source.amountReceivedKsh || 0);
 
@@ -1144,7 +1344,10 @@ export function calculateHouseholdIncome(sources, commonAssessmentPeriod = DEFAU
 
     if (rule.costsAllowed) {
       if (costFlags.length > 0) {
-        requiresManualReview = true;
+        const hasBlockingCostFlag = costFlags.some((f) => f.isBlocking !== false);
+        if (hasBlockingCostFlag) {
+          requiresManualReview = true;
+        }
         reviewFlags.push(...costFlags);
       }
       if (source.isActive !== false) {
@@ -1296,17 +1499,20 @@ export function calculateHouseholdIncome(sources, commonAssessmentPeriod = DEFAU
       requiresManualReview = true;
       reviewFlags.push({
         code: "HIGH_COST_RATIO_UNEVIDENCED",
+        category: REVIEW_TRIGGER_CATEGORY.UNUSUAL_LEGITIMATE,
+        isBlocking: false,
+        isProvisionalTrigger: true,
         sourceId: source.id,
         costRatio: Math.round(costRatio * 1000) / 1000,
         memberCostEvidenceRefIgnored: rawCostEvidenceRef !== null,
-        message: `${rule.label}: costs are 90% or more of receipts. Supporting records or an assisted review are required (experimental threshold, not a fraud finding).`
+        message: `${rule.label}: costs are 90% or more of receipts (${Math.round(costRatio * 100)}%). This experimental threshold flags unusually thin margins for supporting-record review — it is NOT a fraud finding. A provisional calculation is shown so legitimate low-margin businesses can proceed to review.`
       });
     }
 
     const reportedNet = countedReceivedKsh - costs;
-    const monthlyReceived = countedReceivedKsh / months;
-    const monthlyCosts = costs / months;
-    const monthlyNet = reportedNet / months;
+    const monthlyReceived = countedReceivedKsh / effectiveMonthsForMath;
+    const monthlyCosts = costs / effectiveMonthsForMath;
+    const monthlyNet = reportedNet / effectiveMonthsForMath;
 
     let countedInEarnedIncome = false;
 
@@ -1315,8 +1521,8 @@ export function calculateHouseholdIncome(sources, commonAssessmentPeriod = DEFAU
       countedInEarnedIncome = false;
     } else if (rule.bucket === "EARNED") {
       monthlyEarnedTotal += monthlyNet;
-      annualisedFromUnroundedTotal += months === 12 ? reportedNet : (reportedNet / months) * 12;
-      if (months !== 12) {
+      annualisedFromUnroundedTotal += effectiveMonthsForMath === 12 ? reportedNet : (reportedNet / effectiveMonthsForMath) * 12;
+      if (months !== 12 || isDatesMissing) {
         hasIncompleteAnnualCoverage = true;
       }
       countedInEarnedIncome = true;
@@ -1418,6 +1624,17 @@ export function calculateHouseholdIncome(sources, commonAssessmentPeriod = DEFAU
         periodStatus = "FLOW_CLASSIFICATION_REQUIRED";
       } else if (inventoryReviewRequired) {
         periodStatus = "INVENTORY_RECONCILIATION_REQUIRED";
+      } else if (isDatesMissing && rule.bucket === "EARNED" && options?.requireObservationDates === true) {
+        requiresManualReview = true;
+        periodStatus = "DATES_MISSING_PROVISIONAL";
+        reviewFlags.push({
+          code: "OBSERVATION_DATES_MISSING",
+          category: REVIEW_TRIGGER_CATEGORY.INCOMPLETE_INFORMATION,
+          isBlocking: false,
+          isProvisionalTrigger: true,
+          sourceId: source.id,
+          message: `${rule.label} has no observation start/end dates supplied. The prototype will not invent a 12-month window; supply valid dates or treat any calculation as provisional.`
+        });
       } else if (months > 12) {
         periodStatus = "BLOCKED_EXTENDED_OBSERVATION_PERIOD";
         reviewFlags.push({
@@ -1526,7 +1743,8 @@ export function calculateHouseholdIncome(sources, commonAssessmentPeriod = DEFAU
       flowDecisionWarning: flowTreatment?.warning ?? null,
       verificationProvenance:
         flowTreatment?.verificationProvenance ?? (source.provenance || "MEMBER_DECLARED_UNVERIFIED"),
-      observationMonths: months,
+      observationMonths: isDatesMissing && options?.requireObservationDates === true ? null : months,
+      observationDatesMissing: isDatesMissing,
       observationStartDate: source.observationStartDate || null,
       observationEndDate: source.observationEndDate || null,
       periodStatus,
@@ -1675,10 +1893,44 @@ export function calculateHouseholdIncome(sources, commonAssessmentPeriod = DEFAU
     lines.some(line => line.inactiveReason === "ZERO_EARNED_INCOME_DECLARED") &&
     lines.every(line => line.bucket !== "EARNED" || !line.isActive);
 
+  const normalizedReviewFlags = reviewFlags.map((flag) => ({
+    ...flag,
+    category: flag.category || classifyReviewTriggerCategory(flag.code)
+  }));
+  const hasHighCostProvisionalOnly =
+    normalizedReviewFlags.some((f) => f.code === "HIGH_COST_RATIO_UNEVIDENCED") &&
+    !hasExtendedPeriod &&
+    !hasInventoryReview &&
+    !hasUnresolvedReimbursements &&
+    !hasUnverifiedDuplicateOverlaps &&
+    !hasAmbiguousFlows &&
+    !hasProvisionalShortWindowSources &&
+    normalizedReviewFlags.every(
+      (f) =>
+        f.code === "HIGH_COST_RATIO_UNEVIDENCED" ||
+        f.code === "DUPLICATE_EXPENSE_ENTRY"
+    );
+
+  const hasMissingDatesOnly =
+    normalizedReviewFlags.some((f) => f.code === "OBSERVATION_DATES_MISSING") &&
+    !hasExtendedPeriod &&
+    !hasInventoryReview &&
+    !hasUnresolvedReimbursements &&
+    !hasUnverifiedDuplicateOverlaps &&
+    !hasAmbiguousFlows &&
+    !hasProvisionalShortWindowSources &&
+    normalizedReviewFlags.every(
+      (f) =>
+        f.code === "OBSERVATION_DATES_MISSING" ||
+        (f.code === "DUPLICATE_EXPENSE_ENTRY" && !f.isBlocking)
+    );
+
   let calculationStatus = hasOnlyExplicitZeroEarned ? "CALCULATED_EXPLICIT_ZERO_EARNED" : "CALCULATED_STANDARD";
 
   if (hasExtendedPeriod) {
     calculationStatus = "BLOCKED_EXTENDED_OBSERVATION_PERIOD";
+  } else if (hasMissingDatesOnly) {
+    calculationStatus = "PROVISIONAL_DATES_MISSING";
   } else if (requiresManualReview || hasInventoryReview || hasUnresolvedReimbursements) {
     calculationStatus = "BLOCKED_MANUAL_REVIEW";
   } else if (hasProvisionalShortWindowSources) {
@@ -1686,6 +1938,20 @@ export function calculateHouseholdIncome(sources, commonAssessmentPeriod = DEFAU
   } else if (requiresPolicyDecision) {
     calculationStatus = "PROVISIONAL_PENDING_POLICY";
   }
+
+  const isProvisionalReviewEligible =
+    hasHighCostProvisionalOnly &&
+    Number.isFinite(reviewOnlyAnnualisedEarnedNetKsh) &&
+    reviewOnlyAnnualisedEarnedNetKsh >= 0;
+  const provisionalAnnualAtRate = isProvisionalReviewEligible
+    ? Math.round(reviewOnlyAnnualisedEarnedNetKsh * 0.0275 * 100) / 100
+    : null;
+  const provisionalAnnualContribution = isProvisionalReviewEligible
+    ? Math.max(3600, provisionalAnnualAtRate)
+    : null;
+  const provisionalMonthlyContribution = isProvisionalReviewEligible
+    ? Math.max(300, Math.round(provisionalAnnualContribution / 12))
+    : null;
 
   const snapshot = JSON.parse(JSON.stringify(sources));
   const activeEarnedMonths = lines
@@ -1702,9 +1968,21 @@ export function calculateHouseholdIncome(sources, commonAssessmentPeriod = DEFAU
     observedMonths: activeEarnedMonths.length === 1
       ? activeEarnedMonths[0]
       : activeEarnedMonths.length > 1
-        ? Math.min(...activeEarnedMonths)
+        ? (activeEarnedMonths.some((m) => m === null) ? null : Math.min(...activeEarnedMonths))
         : 0,
     isAnnualised: hasIncompleteAnnualCoverage,
+    isProvisional: isProvisionalReviewEligible || hasMissingDatesOnly,
+    isProvisionalHighCostReview: hasHighCostProvisionalOnly,
+    provisionalStatus: hasHighCostProvisionalOnly
+      ? "PROVISIONAL_HIGH_COST_REVIEW"
+      : hasMissingDatesOnly
+        ? "PROVISIONAL_DATES_MISSING"
+        : null,
+    provisionalMonthlyContribution,
+    provisionalAnnualContribution,
+    hasDuplicateExpenseWarnings: normalizedReviewFlags.some((f) => f.code === "DUPLICATE_EXPENSE_ENTRY"),
+    hasZeroIncomeConflict: false,
+    zeroIncomeConsistency: zeroConsistency,
 
     calculationStatus,
     canPopulatePrototypeEarnedIncomeBase,
@@ -1736,7 +2014,7 @@ export function calculateHouseholdIncome(sources, commonAssessmentPeriod = DEFAU
       ? "Transfers and social assistance require approved SHA policy rules regarding means-testing inclusion or exclusion (including remittances and investment returns)."
       : null,
 
-    reviewFlags,
+    reviewFlags: normalizedReviewFlags,
 
     hasExtendedPeriod,
     hasProvisionalShortWindowSources,
@@ -1774,7 +2052,7 @@ export function createZeroEarnedIncomeAssessment(commonAssessmentPeriod = null) 
     timestamp: new Date().toISOString(),
     assessmentStartedAt: effectivePeriod.assessmentStartedAt || new Date().toISOString(),
     expectedDurationMonths: effectivePeriod.windowMonths ?? 12,
-    observedMonths: 12,
+    observedMonths: effectivePeriod.startDate && effectivePeriod.endDate ? (effectivePeriod.windowMonths ?? 12) : null,
     isAnnualised: false,
     calculationStatus: "CALCULATED_EXPLICIT_ZERO_EARNED",
     canPopulatePrototypeEarnedIncomeBase: true,

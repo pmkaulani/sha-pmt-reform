@@ -981,7 +981,8 @@ export const PRESETS = [
     name: 'Informal Settlement',
     description: 'Nairobi hawker. High M-Pesa velocity but trapped in digital debt.',
     icon: '🏙️',
-    badge: 'Digital Debt Penalty',
+  // F-16: Removed withdrawn model rule badge "Digital Debt Penalty".
+    badge: 'Digital Debt Context',
     badgeColor: '#dc2626',
     inputs: {
       monthlyNetEarnedIncome: 7000,
@@ -1073,7 +1074,8 @@ export const PRESETS = [
     name: 'Mzee Kamau',
     description: 'Elderly citizen in Nyeri. Has assets but zero monthly income.',
     icon: '🧓',
-    badge: 'Age Override',
+  // F-16: Removed withdrawn model rule badge "Age Override".
+    badge: 'Elderly Zero-Income Case',
     badgeColor: '#7c3aed',
     inputs: {
       monthlyNetEarnedIncome: 0,
@@ -2033,93 +2035,101 @@ function randChoice(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
 function randInt(min, max) { return Math.floor(min + Math.random() * (max - min + 1)); }
 function randBool(pTrue) { return Math.random() < pTrue; }
 
-export function generateSyntheticHousehold() {
-  const county = randChoice(SYNTHETIC_COUNTIES);
+export function generateSyntheticHousehold(rng = Math.random) {
+  const rChoice = (arr) => arr[Math.floor(rng() * arr.length)];
+  const rInt = (min, max) => Math.floor(min + rng() * (max - min + 1));
+  const rBool = (pTrue) => rng() < pTrue;
+  const county = rChoice(SYNTHETIC_COUNTIES);
   const isUrban = ['Nairobi', 'Mombasa', 'Kisumu', 'Nakuru', 'Uasin Gishu', 'Kiambu', 'Kisii', 'Nyeri', 'Machakos', 'Trans Nzoia'].includes(county);
-  const headGender = randChoice(['MALE', 'FEMALE']);
-  const headAge = randInt(19, 78);
-  const householdSize = Math.max(1, Math.round(1 + Math.random() * 5 + (Math.random() < 0.08 ? Math.random() * 10 : 0)));
-  const hasCar = randBool(isUrban ? 0.22 : 0.08);
-  const hasMoto = randBool(isUrban ? 0.15 : 0.28);
+  const headGender = rChoice(['MALE', 'FEMALE']);
+  const headAge = rInt(19, 78);
+  const householdSize = Math.max(1, Math.round(1 + rng() * 5 + (rng() < 0.08 ? rng() * 10 : 0)));
+  const hasCar = rBool(isUrban ? 0.22 : 0.08);
+  const hasMoto = rBool(isUrban ? 0.15 : 0.28);
   const assets = [
     ...(hasCar ? ['CAR'] : []),
     ...(hasMoto ? ['MOTORCYCLE'] : []),
-    ...(randBool(0.55) ? ['TV'] : []),
-    ...(randBool(0.4) ? ['FRIDGE'] : []),
-    ...(randBool(0.7) ? ['FEATURE_PHONE'] : []),
+    ...(rBool(0.55) ? ['TV'] : []),
+    ...(rBool(0.4) ? ['FRIDGE'] : []),
+    ...(rBool(0.7) ? ['FEATURE_PHONE'] : []),
   ];
-  const grossMpesaMonthly = Math.round(Math.exp(6 + Math.random() * 4)); // roughly log-spread ~400 to ~90,000
-  const monthlyNetEarnedIncome = Math.max(0, Math.round(grossMpesaMonthly * (0.2 + Math.random() * 0.6)));
-  const ownershipStatus = isUrban && randBool(0.5) ? 'RENTED' : 'OWNED';
+  const grossMpesaMonthly = Math.round(Math.exp(6 + rng() * 4)); // log-spread ~400 to ~90,000
+  const monthlyNetEarnedIncome = Math.max(0, Math.round(grossMpesaMonthly * (0.2 + rng() * 0.6)));
+  const ownershipStatus = isUrban && rBool(0.5) ? 'RENTED' : 'OWNED';
 
-  // NEW (system design, post-audit-v2): occasionally generate multi-item
-  // cases so the Bias & Compliance tab's fuzz testing actually exercises
-  // the new vehicles/landParcels/rentalProperties code paths, not just the
-  // legacy single-item fallback path every time.
   const vehicleTypes = ['STANDARD_OLD', 'STANDARD_NEW', 'LUXURY', 'COMMERCIAL'];
-  const numVehicles = hasCar ? (randBool(0.15) ? randInt(2, 3) : 1) : 0;
-  const vehicles = Array.from({ length: numVehicles }, () => ({ type: randChoice(vehicleTypes) }));
+  const numVehicles = hasCar ? (rBool(0.15) ? rInt(2, 3) : 1) : 0;
+  const vehicles = Array.from({ length: numVehicles }, () => ({ type: rChoice(vehicleTypes) }));
 
-  const totalLandAcreage = isUrban ? (randBool(0.1) ? randInt(1, 2) : 0) : randInt(0, 8);
-  const splitLand = totalLandAcreage > 0 && randBool(0.08);
+  const totalLandAcreage = isUrban ? (rBool(0.1) ? rInt(1, 2) : 0) : rInt(0, 8);
+  const splitLand = totalLandAcreage > 0 && rBool(0.08);
   const landParcels = splitLand
-    ? [{ acres: Math.round(totalLandAcreage * 0.6), county }, { acres: Math.round(totalLandAcreage * 0.4), county: randChoice(SYNTHETIC_COUNTIES) }]
+    ? [{ acres: Math.round(totalLandAcreage * 0.6), county }, { acres: Math.round(totalLandAcreage * 0.4), county: rChoice(SYNTHETIC_COUNTIES) }]
     : [];
 
-  const isLandlord = randBool(0.05);
+  const isLandlord = rBool(0.05);
   const rentalProperties = isLandlord
-    ? Array.from({ length: randInt(1, 5) }, () => randBool(0.85) ? { monthlyRentCharged: randInt(5000, 35000), isOccupied: true } : { monthlyRentCharged: 0, isOccupied: false })
+    ? Array.from({ length: rInt(1, 5) }, () => rBool(0.85) ? { monthlyRentCharged: rInt(5000, 35000), isOccupied: true } : { monthlyRentCharged: 0, isOccupied: false })
     : [];
 
   return {
     county, headGender, headAge, householdSize,
     dwellingType: 'TRADITIONAL',
-    wallMaterial: randChoice(['MUD', 'IRON_SHEETS', 'STONE', 'BRICK']),
-    roofMaterial: randChoice(['GRASS_THATCH', 'IRON_SHEETS', 'TILES']),
-    floorMaterial: randChoice(['EARTH', 'CEMENT', 'TILES']),
-    rooms: randInt(1, 5),
+    wallMaterial: rChoice(['MUD', 'IRON_SHEETS', 'STONE', 'BRICK']),
+    roofMaterial: rChoice(['GRASS_THATCH', 'IRON_SHEETS', 'TILES']),
+    floorMaterial: rChoice(['EARTH', 'CEMENT', 'TILES']),
+    rooms: rInt(1, 5),
     ownershipStatus,
-    monthlyRent: ownershipStatus === 'RENTED' ? randInt(2000, 25000) : 0,
-    subletIncome: randBool(0.05) ? randInt(1000, 8000) : 0,
-    waterSource: randChoice(['BOREHOLE', 'PIPED', 'RIVER']),
-    sanitationType: randChoice(['PIT_LATRINE', 'FLUSH']),
-    cookingEnergy: randChoice(['FIREWOOD', 'CHARCOAL', 'GAS']),
-    lightingEnergy: randChoice(['NONE', 'SOLAR', 'ELECTRICITY']),
+    monthlyRent: ownershipStatus === 'RENTED' ? rInt(2000, 25000) : 0,
+    subletIncome: rBool(0.05) ? rInt(1000, 8000) : 0,
+    waterSource: rChoice(['BOREHOLE', 'PIPED', 'RIVER']),
+    sanitationType: rChoice(['PIT_LATRINE', 'FLUSH']),
+    cookingEnergy: rChoice(['FIREWOOD', 'CHARCOAL', 'GAS']),
+    lightingEnergy: rChoice(['NONE', 'SOLAR', 'ELECTRICITY']),
     assets,
-    vehicleType: hasCar ? randChoice(vehicleTypes) : 'STANDARD_OLD',
+    vehicleType: hasCar ? rChoice(vehicleTypes) : 'STANDARD_OLD',
     vehicles,
-    motorcycleIsCommercial: hasMoto ? randBool(0.5) : false,
+    motorcycleIsCommercial: hasMoto ? rBool(0.5) : false,
     landAcreage: totalLandAcreage,
     landParcels,
     rentalProperties,
-    livestockCount: isUrban ? 0 : (randBool(0.6) ? randInt(0, 25) : 0),
-    receivesAid: randBool(0.06),
-    isRefugee: randBool(0.02),
+    livestockCount: isUrban ? 0 : (rBool(0.6) ? rInt(0, 25) : 0),
+    receivesAid: rBool(0.06),
+    isRefugee: rBool(0.02),
     grossMpesaMonthly,
-    transactionCount: randInt(10, 200),
-    avgRetainedBalance: Math.round(grossMpesaMonthly * (0.02 + Math.random() * 0.15)),
-    isSeasonalWorker: randBool(0.15),
+    transactionCount: rInt(10, 200),
+    avgRetainedBalance: Math.round(grossMpesaMonthly * (0.02 + rng() * 0.15)),
+    isSeasonalWorker: rBool(0.15),
     lowSeasonRetainedBalance: 0,
     monthlyNetEarnedIncome,
-    diasporaRemittances: randBool(0.04) ? randInt(5000, 40000) : 0,
-    fulizaDefaults: randBool(0.05) ? randInt(1, 3) : 0,
-    kraPinType: randBool(0.2) ? randChoice(['PAYE', 'BUSINESS']) : 'NONE',
-    isNtsaVerified: hasCar ? randBool(0.7) : false,
+    diasporaRemittances: rBool(0.04) ? rInt(5000, 40000) : 0,
+    fulizaDefaults: rBool(0.05) ? rInt(1, 3) : 0,
+    kraPinType: rBool(0.2) ? rChoice(['PAYE', 'BUSINESS']) : 'NONE',
+    isNtsaVerified: hasCar ? rBool(0.7) : false,
     hiddenWealthDiscovered: false,
-    hasSaccoAccount: randBool(0.18),
+    hasSaccoAccount: rBool(0.18),
     saccoShareCapital: 0,
-    hasChronicIllness: randBool(0.09),
-    hasRegisteredDisability: randBool(0.05),
+    hasChronicIllness: rBool(0.09),
+    hasRegisteredDisability: rBool(0.05),
     isGroupTreasurer: false,
-    consentWithheld: randBool(0.03),
-    msisdn: `2547${randInt(10000000, 99999999)}`,
+    consentWithheld: rBool(0.03),
+    msisdn: `2547${rInt(10000000, 99999999)}`,
   };
 }
 
-export function generateSyntheticPopulation(n = 300, adminParams = {}) {
+function createSeededRng(seed = 20261227) {
+  let state = seed >>> 0;
+  return () => {
+    state = (1664525 * state + 1013904223) >>> 0;
+    return state / 4294967296;
+  };
+}
+
+export function generateSyntheticPopulation(n = 300, adminParams = {}, seed = null) {
+  const rng = seed !== null && seed !== undefined ? createSeededRng(Number(seed)) : Math.random;
   const population = [];
   for (let i = 0; i < n; i++) {
-    const inputs = generateSyntheticHousehold();
+    const inputs = generateSyntheticHousehold(rng);
     const lassoAnnual = calculateCurrentModel(inputs);
     const currentResult = calculateCurrentModelContribution(lassoAnnual);
     const proposedResult = calculateProposedModel(inputs, adminParams);
@@ -2144,8 +2154,8 @@ export function generateSyntheticPopulation(n = 300, adminParams = {}) {
  * @param {number} n  Population size (default 500 for stable percentages)
  * @returns {Object} Synthetic disagreement metrics
  */
-export function calculatePopulationErrorRates(n = 500) {
-  const pop = generateSyntheticPopulation(n);
+export function calculatePopulationErrorRates(n = 500, seed = 20261227) {
+  const pop = generateSyntheticPopulation(n, {}, seed);
   let floorDisagreement = 0; // proposed on floor, current above floor
   let rateDisagreement = 0;  // proposed above floor, current on floor
   let totalDisagreements = 0;

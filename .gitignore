@@ -36,6 +36,7 @@ Desktop.ini
 # Archives (large binaries — keep deliverables lean)
 SHA_Final_Deliverables.zip
 sha-mvp.zip
+local-archive-docs/
 
 # Misc
 *.tmp

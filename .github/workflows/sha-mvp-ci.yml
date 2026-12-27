@@ -7,11 +7,13 @@ on:
       - feat/sha-meeting-readiness-challenge-draft
       - recovery/restore-original-agi-v2.1
       - fix/final-demo-and-integrity
+      - fix/post-release-examination-findings
   push:
     branches:
       - master
       - recovery/restore-original-agi-v2.1
       - fix/final-demo-and-integrity
+      - fix/post-release-examination-findings
 
 permissions:
   contents: read
@@ -38,6 +40,22 @@ jobs:
         working-directory: sha-mvp
         run: npm test
 
+      - name: Set up Chrome for headless browser regression tests
+        uses: browser-actions/setup-chrome@v1
+        with:
+          chrome-version: stable
+
       - name: Build production bundle
         working-directory: sha-mvp
         run: npm run build
+
+      - name: Run headless browser regression suite (required)
+        working-directory: sha-mvp
+        run: |
+          CHROME_BIN="$(command -v chrome || command -v google-chrome || command -v chromium || command -v chromium-browser || true)"
+          if [ -z "$CHROME_BIN" ]; then
+            echo "ERROR: Chrome/Chromium executable not found after setup-chrome step." >&2
+            exit 1
+          fi
+          echo "Using browser binary: $CHROME_BIN"
+          CHROME_PATH="$CHROME_BIN" npm run test:browser

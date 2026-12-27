@@ -66,7 +66,7 @@ export default function ContributionStatementDocument({ receipt, results, format
         <div>
           <span className="v3-statement-label">Model</span>
           <strong>{receipt.model?.version || "Research prototype"}</strong>
-          <span>{receipt.model?.ledgerVersion || "Ledger version not recorded"}</span>
+          <span>{receipt.model?.ledgerVersionDisplay || ((receipt.model?.ledgerVersion && receipt.model.ledgerVersion !== "UNKNOWN_OR_MISSING_LEDGER_VERSION") ? receipt.model.ledgerVersion : "Not recorded")}</span>
         </div>
       </section>
 
@@ -74,13 +74,19 @@ export default function ContributionStatementDocument({ receipt, results, format
         {receipt.isAssessmentBlocked || receipt.isContributionAvailable === false ? (
           <div>
             <span className="v3-statement-label">
-              {receipt.assessmentStatusTitle || "ASSESSMENT PENDING REVIEW — CONTRIBUTION AMOUNT NOT YET DETERMINED"}
+              {receipt.isProvisionalHighCost
+                ? "PROVISIONAL HIGH-COST ESTIMATE — SUPPORTING RECORDS REQUIRED"
+                : (receipt.assessmentStatusTitle || "ASSESSMENT PENDING REVIEW — CONTRIBUTION AMOUNT NOT YET DETERMINED")}
             </span>
             <div className="v3-statement-contribution-value">
-              Not determined — pending review
+              {receipt.isProvisionalHighCost && receipt.provisionalContribution?.annual != null
+                ? <>Provisional ref.: {formatKshAmount(receipt.provisionalContribution.annual)} <small>per year (≈ {formatKsh(receipt.provisionalContribution.monthly)}/mo · pending review)</small></>
+                : "Not determined — pending review"}
             </div>
             <span className="v3-statement-contribution-note">
-              {receipt.assessmentPendingMessage || "ASSESSMENT PENDING REVIEW — CONTRIBUTION AMOUNT NOT YET DETERMINED."}
+              {receipt.isProvisionalHighCost
+                ? "Experimental 90% cost-ratio check triggered. Legitimate low-margin traders can submit business records for review; this provisional estimate is not final or verified."
+                : (receipt.assessmentPendingMessage || "ASSESSMENT PENDING REVIEW — CONTRIBUTION AMOUNT NOT YET DETERMINED.")}
               {receipt.declarationFingerprint ? ` · Local change-detector ID: ${receipt.declarationFingerprint}` : ""}
             </span>
           </div>
@@ -94,7 +100,7 @@ export default function ContributionStatementDocument({ receipt, results, format
                     ? "Regulation 18(1) & (2) reference calculation (pending Reg. 19 assistance determination)"
                     : receipt.financialAssistanceBoundary?.isAssistanceRequested
                       ? "Regulation 18(1) & (2) reference calculation (assistance request recorded — NOT_ASSESSED)"
-                      : "Authoritative calculated annual contribution"}
+                      : "Calculated annual reference (illustrative)"}
               </span>
               <div className="v3-statement-contribution-value">
                 {formatKshAmount(
@@ -136,7 +142,7 @@ export default function ContributionStatementDocument({ receipt, results, format
           <div><dt>Household size</dt><dd>{household.size ?? "Not recorded"}</dd></div>
           <div><dt>Dependants</dt><dd>{household.dependantCount ?? "Not recorded"}</dd></div>
           <div><dt>Age / gender</dt><dd>{household.headDescription || "Not recorded"}</dd></div>
-          <div><dt>Assessment period</dt><dd>{periodLabel} ({receipt.commonAssessmentPeriod?.observedMonths ?? periodMonths} mo observed{receipt.commonAssessmentPeriod?.isAnnualised ? "; annualised" : ""})</dd></div>
+          <div><dt>Assessment period</dt><dd>{receipt.commonAssessmentPeriod?.datesMissing ? "Observation dates not supplied (provisional)" : `${periodLabel} (${receipt.commonAssessmentPeriod?.observedMonths ?? periodMonths} mo observed${receipt.commonAssessmentPeriod?.isAnnualised ? "; annualised" : ""})`}</dd></div>
           <div><dt>Dwelling / tenure</dt><dd>{[household.dwellingType, household.ownershipStatus].filter(Boolean).join(" · ") || "Not recorded"}</dd></div>
           <div><dt>Walls / roof / floor</dt><dd>{[household.wallMaterial, household.roofMaterial, results?.d?.floorMaterial].filter(Boolean).join(" · ") || "Not recorded"}</dd></div>
           <div><dt>Water / sanitation</dt><dd>{[household.waterSource, results?.d?.sanitationType].filter(Boolean).join(" · ") || "Not recorded"}</dd></div>
@@ -205,7 +211,11 @@ export default function ContributionStatementDocument({ receipt, results, format
           );
         }) : (
           <div className="v3-statement-empty-line">
-            {results?.d?.hasNoEarnedIncome ? "Zero earned income was explicitly declared." : "No source-level earned-income ledger was supplied for this profile-only demonstration."}
+            {receipt.isZeroIncomeConflict
+              ? "Contradictory zero-income declaration detected while earned-income records exist. Reconcile the conflict before issuing a final statement."
+              : results?.d?.hasNoEarnedIncome
+                ? "Zero earned income was declared by the member (not independently verified)."
+                : "No source-level earned-income ledger was supplied for this profile-only demonstration."}
           </div>
         )}
         <table className="v3-statement-table v3-statement-total-table">
@@ -291,7 +301,7 @@ export default function ContributionStatementDocument({ receipt, results, format
               />
               <StatementRow label={`Minimum monthly floor · ${STATUTORY_CITATIONS.nonSalariedFloor}`} total={formatKshAmount(contribution.minimumMonthlyFloor ?? STATUTORY_CITATIONS.monthlyFloorKsh)} />
               <StatementRow
-                label="Authoritative annual contribution"
+                label="Calculated annual reference (illustrative)"
                 total={formatKshAmount(contribution.authoritativeAnnualContribution ?? contribution.illustrativeAnnualEquivalent)}
                 emphasis="final"
               />

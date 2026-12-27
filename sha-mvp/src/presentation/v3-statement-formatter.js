@@ -173,14 +173,14 @@ export function formatV3TextStatement(results, receipt) {
       : "Not stated";
   const headText = d.headAge ? `${genderLabel}, ${d.headAge} years` : genderLabel;
 
-  const obsStart = receipt.commonAssessmentPeriod?.startDate || DEFAULT_COMMON_ASSESSMENT_PERIOD.startDate;
-  const obsEnd = receipt.commonAssessmentPeriod?.endDate || DEFAULT_COMMON_ASSESSMENT_PERIOD.endDate;
-  const obsPeriodText = `${obsStart} – ${obsEnd}`;
+  const obsStart = receipt.commonAssessmentPeriod?.startDate || null;
+  const obsEnd = receipt.commonAssessmentPeriod?.endDate || null;
+  const obsPeriodText = obsStart && obsEnd ? `${obsStart} – ${obsEnd}` : "Not supplied (incomplete observation period)";
 
   const ref = receipt.reference || "DEMO-WANJIRU-RETAIL-001";
   const dateLabel = receipt.date || "Not recorded";
   const modelVersion = receipt.model?.version || CURRENT_DECLARED_INCOME_MODEL_ID;
-  const ledgerVersion = receipt.model?.ledgerVersion || null;
+  const ledgerVersion = receipt.model?.ledgerVersionDisplay || receipt.model?.ledgerVersion || null;
 
   const monthlyContrib = receipt.contribution.finalMonthlyEquivalent;
   const authoritativeAnnualContrib =
@@ -229,7 +229,7 @@ export function formatV3TextStatement(results, receipt) {
       : [
           centred(
             isRoundedMonthly
-              ? `AUTHORITATIVE ANNUAL CONTRIBUTION: ${formatKshAmount(authoritativeAnnualContrib)} PER YEAR · APPROX. MONTHLY EQUIVALENT: ~${formatKsh(monthlyContrib)}/MO`
+              ? `CALCULATED ANNUAL REFERENCE (ILLUSTRATIVE): ${formatKshAmount(authoritativeAnnualContrib)} PER YEAR · APPROX. MONTHLY EQUIVALENT: ~${formatKsh(monthlyContrib)}/MO`
               : `CALCULATED PROTOTYPE CONTRIBUTION: ${formatKsh(monthlyContrib)} PER MONTH · ${formatKshAmount(
                   authoritativeAnnualContrib
                 )} PER YEAR`
@@ -257,8 +257,10 @@ export function formatV3TextStatement(results, receipt) {
     DASH
   ];
 
-  // Ledger rows for earned income
-  if (d.hasNoEarnedIncome) {
+  // F-01: Never print zero-income declaration label when ledger conflicts with it
+  if (receipt.isZeroIncomeConflict) {
+    lines.push(tableRow("CONFLICT: zero declared vs populated earned ledger", "BLOCKED", "Reconcile required"));
+  } else if (d.hasNoEarnedIncome && receipt.incomeLines.length === 0) {
     lines.push(tableRow("Zero earned income explicitly declared", "KSh 0", "KSh 0"));
   } else if (receipt.incomeLines.length > 0) {
     receipt.incomeLines.forEach((line, idx) => {
@@ -409,7 +411,7 @@ export function formatV3TextStatement(results, receipt) {
   // Section 04: Annualised Net Earned-Income Base
   const monthlyResolved = receipt.monthlyNetIncomeKsh;
   const annualBase = receipt.reconciliation.annualNetEarnedBase;
-  const obsMonths = receipt.commonAssessmentPeriod?.observedMonths ?? receipt.commonAssessmentPeriod?.windowMonths ?? 12;
+  const obsMonths = receipt.commonAssessmentPeriod?.observedMonths ?? null;
   lines.push("");
   lines.push("04. ANNUALISED NET EARNED-INCOME BASE");
   lines.push(DASH);
@@ -418,11 +420,13 @@ export function formatV3TextStatement(results, receipt) {
     lines.push(kvLine("ANNUALISED NET EARNED-INCOME BASE (A):", "Pending review"));
   } else {
     lines.push(kvLine("Monthly resolved net earned income:", formatKsh(monthlyResolved)));
-    lines.push(kvLine("Number of completed observation months:", String(obsMonths)));
+    lines.push(kvLine("Number of completed observation months:", obsMonths != null ? String(obsMonths) : "Not supplied"));
     lines.push(
       obsMonths === 12
         ? `Calculation: exact 12-month total = ${formatKsh(annualBase)} (monthly avg: ${formatKsh(monthlyResolved)})`
-        : `Annualisation: (${obsMonths}-month observed net ÷ ${obsMonths}) × 12 = ${formatKsh(annualBase)}`
+        : obsMonths != null
+          ? `Annualisation: (${obsMonths}-month observed net ÷ ${obsMonths}) × 12 = ${formatKsh(annualBase)}`
+          : `Observation period not supplied — annualised baseline = ${formatKsh(annualBase)} (illustrative)`
     );
     lines.push(kvLine("ANNUALISED NET EARNED-INCOME BASE (A):", formatKsh(annualBase)));
   }
@@ -542,7 +546,7 @@ export function formatV3TextStatement(results, receipt) {
       } KSh 300 — minimum floor ${c.minimumContributionFloorApplied ? "APPLIED" : "NOT applied"}`
     );
     lines.push(DASH);
-    lines.push(kvLine("AUTHORITATIVE ANNUAL CONTRIBUTION:", formatKshAmount(authoritativeAnnualContrib)));
+    lines.push(kvLine("CALCULATED ANNUAL REFERENCE (ILLUSTRATIVE):", formatKshAmount(authoritativeAnnualContrib)));
     lines.push(
       kvLine(
         isRoundedMonthly ? "APPROXIMATE MONTHLY EQUIVALENT (ROUNDED):" : "FINAL ILLUSTRATIVE MONTHLY CONTRIBUTION:",
@@ -568,13 +572,17 @@ export function formatV3TextStatement(results, receipt) {
   lines.push("Income declaration: Member-reported synthetic data");
   lines.push(
     `Observation window: ${
-      d.hasNoEarnedIncome
-        ? "Explicit zero earned income · PASSED"
-        : receipt.incomeLines.length === 0
-          ? "Profile-only demonstration baseline (no itemised ledger window)"
-          : receipt.status === "BLOCKED_EXTENDED_OBSERVATION_PERIOD" || receipt.status === "BLOCKED_SHORT_WINDOW_REVIEW"
-            ? `${receipt.status} · REVIEW REQUIRED`
-            : `${obsMonths} completed months (${receipt.commonAssessmentPeriod?.startDate || "—"} to ${receipt.commonAssessmentPeriod?.endDate || "—"})${receipt.commonAssessmentPeriod?.isAnnualised ? "; annualised" : ""} · PASSED`
+      receipt.isZeroIncomeConflict
+        ? "CONFLICT — zero-income declaration conflicts with populated earned-income ledger · BLOCKED"
+        : d.hasNoEarnedIncome && receipt.incomeLines.length === 0
+          ? "Explicit zero earned income declared (not independently verified)"
+          : receipt.incomeLines.length === 0
+            ? "Profile-only demonstration baseline (no itemised ledger window)"
+            : receipt.status === "BLOCKED_EXTENDED_OBSERVATION_PERIOD" || receipt.status === "BLOCKED_SHORT_WINDOW_REVIEW" || receipt.status === "PROVISIONAL_DATES_MISSING"
+              ? `${receipt.status} · REVIEW REQUIRED`
+              : obsMonths != null
+                ? `${obsMonths} completed months (${receipt.commonAssessmentPeriod?.startDate || "Not supplied"} to ${receipt.commonAssessmentPeriod?.endDate || "Not supplied"})${receipt.commonAssessmentPeriod?.isAnnualised ? "; annualised" : ""} · PASSED`
+                : "Not supplied · INCOMPLETE"
     }`
   );
   lines.push(

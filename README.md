@@ -8,32 +8,30 @@ An independent research prototype for evaluating declared-income ledger approach
 
 ## The Problem
 
-Kenya's Social Health Authority deployed a linear-regression Proxy Means Test (PMT) algorithm—developed using the 2021 Kenya Continuous Household Survey (KCHS, ~17,000 households) with 43 variables across separate urban and rural submodels predicting log per-capita consumption. 
+Kenya's Social Health Authority deployed a linear-regression Proxy Means Test (PMT) algorithm—developed using the 2021 Kenya Continuous Household Survey (KCHS, 17,000 households) with 43 variables across separate urban and rural submodels predicting log per-capita consumption. According to the Kenya National Bureau of Statistics (KNBS) [*2025 Economic Survey Popular Version*](https://www.knbs.or.ke/wp-content/uploads/2025/05/2025-Economic-Survey-Popular-Version.pdf) (May 2025), informal sector employment accounted for **83.6% of total employment** in 2024 (*share of employment, not total population*).
 
-An independent econometric reconstruction of SHA's model by *Lighthouse Reports* (May 2026), in collaboration with *Africa Uncensored* and *The Guardian*, revealed severe structural inaccuracies:
-- **Overpredicts consumption for the poorest:** Among the poorest households, approximately 16% are classified correctly, while about 80% have their consumption overpredicted—subjecting indigent families to premiums they cannot afford.
-- **Severe rural-urban disparity:** The model achieves an $R^2$ of **0.66** for the urban submodel, but drops to **0.46** for the rural submodel, meaning more than half the variance in rural household living standards is unaccounted for.
-- **Large-scale misclassification:** Among the bottom 40% of households, 39% are erroneously predicted to fall above that welfare band. In the bottom 25%, more than half are misclassified upward.
-- **Systematic demographic penalties:** Poor households with basic electricity access and poor female-headed households are significantly more likely to be misclassified as non-poor (modeling in Lighthouse Reports' interactive audit identified exclusion errors reaching 56% for electrified poor households and 65% for female-headed poor households, compared to 34% for male-headed households).
-- **Methodological caveats:** As noted by Lighthouse Reports, this analysis reflects an external reconstruction of the disclosed formula and variables; real-world self-reporting and field verification could affect live scores; and the study evaluated the existing regression without benchmarking PMT against alternative targeting architectures.
+An independent econometric reconstruction of SHA's disclosed model formula and variables by [*Lighthouse Reports* — "Hiding Behind AI"](https://www.lighthousereports.com/investigation/hiding-behind-ai/) and its companion [methodology note](https://www.lighthousereports.com/methodology/how-we-investigated-kenyas-ai-means-testing-system/) (published **4 May 2026**), in collaboration with *Africa Uncensored* and *The Guardian*, reported the following findings (*external reconstruction — not SHA's production source code or an official government audit*):
+- **Overpredicts consumption for the poorest:** Among the poorest households in the reconstructed test set, **16%** are predicted correctly and **80%** have their consumption overpredicted, while more than 60% of the wealthiest households have their consumption underpredicted.
+- **Rural-urban explanatory gap:** The reconstructed model achieves an $R^2$ of **0.66** for the urban submodel and **0.46** for the rural submodel. *(Lighthouse Reports notes these $R^2$ values are broadly consistent with PMT models deployed in other countries.)*
+- **Exclusion errors among low-income households:** Among the bottom 40% of households (roughly the KNBS poverty line), the reconstructed model exhibits an exclusion error rate of **39%**. Within the bottom 25%, more than half are predicted to have incomes above the 25th percentile.
+- **Subgroup disparities (qualitative finding):** Lighthouse Reports found that truly poor households deviating from typical poverty proxies—such as poor households with access to electricity and mostly female poor households—are more likely to be excluded (classified as non-poor) than comparable poor households without those attributes. *(Exact subgroup percentages previously listed here were removed pending primary-table verification in the methodology note.)*
+- **Methodological caveats:** As noted by Lighthouse Reports, this analysis reflects an external replication of the formula and variables released in response to an Access to Information request; because undisclosed weights or implementation details may differ, it does not replicate SHA's live production output.
 
 ### Pre-Deployment Warnings & IDinsight Review
 
-The model's inequities were documented before rollout:
-- **Internal warnings:** A previously unpublished report by global advisory firm IDinsight, completed shortly before the October 2024 launch, found the model inequitable—particularly for low-income households—and warned that the 2021 KCHS training dataset was outdated.
-- **Fundamentally flawed architecture:** Investigative reporting by *Africa Uncensored* revealed that consultants viewed the resulting inequities as structural deficiencies that could not fundamentally be corrected through minor parameter tuning.
-- **Alternative design limitations:** Lighthouse Reports also tested IDinsight's proposed two-step logistic design and found it yielded lower overall classification accuracy (47% placed in the correct final band, compared to 54% for the linear OLS model), demonstrating that swapping statistical models without instituting statutory deduction baselines and procedural safeguards remains insufficient.
+The model's equity risks were raised before rollout:
+- **Internal warnings:** In the [4 May 2026 methodology note](https://www.lighthousereports.com/methodology/how-we-investigated-kenyas-ai-means-testing-system/), Lighthouse Reports reports obtaining an [IDinsight](https://www.idinsight.org/project/improving-equity-in-ai-for-estimating-household-incomes/) evaluation authored shortly before the 2024 launch that described the model as "inequitable, particularly for low-income households."
+- **Two-step logistic comparison:** Lighthouse Reports also replicated a two-step logistic regression alternative proposed in that evaluation and reported that **54%** of households were placed in the correct final band by the OLS-based model, compared with **47%** by the two-step logistic model. *(Note: this repository separately hypothesises that adding explicit income-ledger rules, deductions, and procedural safeguards may address transparency and error-review gaps; that hypothesis is **not** a finding of Lighthouse Reports or IDinsight.)*
 
 ### Transparency & Algorithmic Opacity
 
-- **Access to Information request (2025):** In August 2025, *Africa Uncensored* formally requested the model's mathematical formula, input variables, and weighting coefficients under the Access to Information Act.
-- **Ombudsman direction:** After SHA failed to acknowledge the request, the Commission on Administrative Justice (CAJ / Ombudsman) ordered SHA to respond.
-- **Withheld coefficients:** In November 2025, SHA disclosed the 43 variables and model formula, but withheld the regression coefficients, leaving the empirical weights used to assess household wealth concealed from the public.
+- **Access to Information request (2025):** According to reporting around the investigation, *Africa Uncensored* formally requested the model's mathematical formula, input variables, and weighting coefficients under the Access to Information Act in 2025.
+- **Ombudsman direction & partial disclosure:** After intervention by the Commission on Administrative Justice (CAJ / Ombudsman), SHA disclosed the 43 variables and model formula, while keeping the full operational regression coefficients undisclosed.
 
 ### Parliamentary & Judicial Interventions
 
-- **Health Committee findings (March 2026):** The National Assembly Health Committee cautioned SHA officials that the fund faces grave sustainability risks, reporting monthly collections of approximately KSh 7.4 billion against recurrent costs of roughly KSh 7.2 billion, leaving virtually no margin for operational shocks. An earlier committee inquiry found that SHA had failed to implement transparent means testing as required by Section 27(2)(c) of the Social Health Insurance Act, and noted that mandatory lump-sum annual premiums excluded low-income households. *(Note: This project argues that informal-sector non-compliance is driven in substantial part by unaffordable algorithmic assessments and procedural opacity).*
-- **High Court structural interdict (March 19, 2026):** In a constitutional challenge to the rollout, Justice Bahati Mwamuye held that the October 2024 implementation violated constitutional rights to health and dignity. While declining to suspend the health scheme outright, the court issued a 90-day structural interdict ordering the Ministry of Health to file a comprehensive affidavit detailing corrective measures—including emergency-treatment safeguards—and criticised the transparency of the health technology procurement.
+- **Parliamentary sustainability context:** Public hearings by the National Assembly Departmental Committee on Health have examined SHA's financing pressures and affordability challenges. *(Specific monthly collection/recurrent-cost figures previously cited here — KSh 7.4B vs KSh 7.2B — were removed because no primary Hansard or parliamentary committee report URL could be independently verified.)*
+- **High Court ruling (reported 19 March 2026):** As *secondary press reporting* by [Citizen Digital (19 March 2026)](https://citizen.digital/article/high-court-orders-health-ministry-to-ensure-no-one-is-denied-emergency-treatment-n379294) describes (*primary Kenya Law judgment text not independently read here*), Justice Bahati Mwamuye—ruling on petitions brought by Senator Okiya Omtatah, Eliud Karanja Matindi, and Dr. Magare Gikenyi—directed the Ministry of Health to guarantee emergency medical treatment for all Kenyans (including non-salaried individuals) and ordered the Ministry to file a compliance affidavit within 90 days detailing corrective measures and emergency-care safeguards.
 
 ---
 
@@ -121,30 +119,27 @@ The declared-income engine and demonstration interface have undergone an end-to-
 
 ### Revenue Modeling & Informal Sector Participation
 
-- **Demographic baseline:** Kenya has approximately 16.7 million eligible informal-sector workers (drawn from an estimated 12–14 million total households, with 12.2 million recorded in the 2019 KNBS Census).
-- **Current revenue imbalance:** Formal-sector PAYE employees (~3.3 million contributors) contribute roughly KSh 73 billion annually against SHA's KSh 102 billion target, while informal compliance has lagged severely (early administrative data reported fewer than 200,000 paying informal members contributing ~KSh 780 million).
-- **Beyond nominal premium tiers:** In May 2026, SHA stated that 92% of assessed informal households are assigned premiums of KSh 850 or less (45% between KSh 300–500 and 47% between KSh 501–850). However, compliance is dictated not merely by the sticker price, but by citizen trust in the fairness of the assessment and how contributions are structured.
-- **AGI revenue projection (Uncalibrated Illustrative Scenario):** If modeled under an illustrative benchmark of 60% informal-worker compliance (drawing on regional community-based health financing hypotheses), an average monthly assessment of **KSh 520** would mathematically yield an indicative **~KSh 58 billion annually**. *Essential Caveat:* This figure is an unverified, illustrative simulation and NOT an actuarial revenue projection or an empirically validated yield. Actual collections depend on empirical income distributions, collection costs, digital payment friction, and formal SHA administrative policy.
+> **Note (Post-Release Audit, F-05 / F-08):** Earlier draft national revenue projections (including `~KSh 58 billion` based on an illustrative `KSh 520/month` average contribution) and unverified/undated administrative counts have been removed from this README and the prototype dashboard (`MetricsTab`). Because experimental deductions are disabled by default and the prototype has no access to KNBS microdata or SHA payer records, national revenue and compliance estimates cannot be asserted without verified empirical datasets.
+
+- **Demographic baseline context:** Public policy analysis should anchor eligible non-salaried population estimates directly to published KNBS survey releases (e.g., 2019 Kenya Population and Housing Census / KIHBS 2025/26 once published) with exact publication dates and population definitions.
+- **No unverified revenue forecast:** This prototype does not forecast national SHA collections or informal-sector compliance rates.
 
 ---
 
 ## Policy Context (2025–2026)
 
-This reform aligns with major policy, judicial, and statistical developments across Kenya's healthcare transition:
+This reform explores declared-income transparency alongside broader public discussions on Kenya's Social Health Insurance transition:
 
-- **Lipa SHA Pole Pole (Live since July 2025):** SHA's installment payment mechanism, integrated with the Hustler Fund's insurance premium financing platform, enables informal-sector members to spread annual premiums over up to 24 months. The program requires the first four months' premium upfront, with the remaining 20 months paid in daily, weekly, or monthly installments via M-Pesa Ratiba or USSD. However, individuals with existing SHA arrears or Hustler Fund loans overdue past 45 days are disqualified. At v2.1's projected KSh 520 average monthly assessment, an upfront four-month deposit (~KSh 2,080) remains a potential barrier for ultra-low-income households unless paired with zero-deposit or subsidized entry tiers.
-- **Ombudsman Payment-Records Order (July 2026):** On an application dated Nov 19, 2025, the Commission on Administrative Justice ordered SHA to release within 21 days disaggregated hospital reimbursement records (NHIF disbursements from 2018–2024 and SHA/SHIF payments from 2025 onward). While that ruling enforces provider payment transparency, this repository delivers **algorithmic transparency** for household means testing.
-- **KIHBS 2025/26 Recalibration Opportunity:** The Kenya National Bureau of Statistics (KNBS) commenced a 12-month national fieldwork campaign for the 2025/26 Kenya Integrated Household Budget Survey in July 2025 across 24,480 households and 960 refugee camp households. Once published, this survey will provide an updated empirical dataset to retrain national means-testing models, eliminating dependence on outdated 2021 survey data.
+- **Lipa SHA Pole Pole:** SHA's installment payment mechanism enables eligible informal-sector members to spread annual premiums across installments (verify current deposit terms, eligibility criteria, and arrears rules directly with official SHA publications before citing figures).
+- **Ombudsman Payment-Records Order:** Transparency orders regarding hospital reimbursements address the provider-payment side; this prototype explores **algorithmic transparency** on the household means-testing side.
+- **KIHBS Survey Recalibration:** Official household budget survey microdata (once formally published by KNBS with sampling weights and strata) would be required to empirically calibrate or benchmark any national means-testing model.
 
 ---
 
-## Where SHA Stands Now (December 2026)
+## Where SHA Stands Now (Notes)
 
-- **Defense of Means-Testing Tool:** Following the joint "Error by Design" investigative report (Africa Uncensored, Lighthouse Reports, and The Guardian in May 2026), SHA defended its Means Testing Instrument, stating that it continues to refine assessment models as more administrative and household data becomes available.
-- **Appeals & Administrative Recalibration:** SHA announced initiatives to strengthen dispute resolution and appeals, including clearer communication on premium determinations, multi-channel dispute lodgement (digital and assisted CHP channels), shortened review timelines, and administrative adjustments for verified discrepancies.
-- **Reported Premium Distribution:** In May 2026, SHA stated that 92% of assessed informal households are assigned premiums of KSh 850 or less (with 45% assessed between KSh 300–500 and 47% between KSh 501–850).
-- **Transparency Gap Remains:** As of December 2026, neither the empirical regression coefficients nor a revised algorithm codebase has been published, leaving the computational basis of household means testing opaque to the public.
-- **Operational Status:** County remittance compliance remains a significant operational bottleneck, with SHA reporting in September 2026 that only nine counties meet monthly statutory remittance deadlines, while cumulative disbursements to healthcare providers have reached KSh 215 billion since scheme inception.
+- **Undisclosed official coefficients:** Neither the official operational regression coefficients nor the production codebase for SHA's Regulation 21(6) / Fifth Schedule means-testing instrument is publicly replicated in this repository.
+- **External statistics removed pending source verification (F-08):** Previously listed specific percentages and shilling totals (e.g., payer counts, active-payer ratios, county remittance compliance counts, and cumulative disbursement figures) have been removed here until accompanied by primary source URLs, exact publication dates, and population denominators.
 
 ---
 
@@ -213,20 +208,21 @@ This reform aligns with major policy, judicial, and statistical developments acr
 | Constitution Art. 27(4) | Protection against sex, economic, and regional discrimination | Design objective: demographic and regional impact must be tested on validated outcome data |
 | DPA 2019 §§26, 32, 35, 36, 39, 48 | Data-subject rights (§26), conditions & withdrawal of consent (§32), automated individual decision-making (§35), right to object to processing (§36), limitation to retention of personal data (§39), and conditions for transfer outside Kenya (§48) | Design mapping only: optional sharing choices are recorded locally without penalising contribution calculations; no live consent portal, backend request submission, enforced retention schedule, DPIA approval, or legal compliance certification exists in this browser prototype |
 | AI Bill 2026 | Algorithmic impact assessment, bias testing, and explainability | Design mapping only: no legal certification or independent algorithmic impact assessment has been completed |
-| Ombudsman Direction (Nov 2025) | Access to Information compliance (Africa Uncensored FOI) | ⚠️ Partly complied by SHA: Model formula and 43 variables disclosed; regression coefficients withheld |
-| High Court (Mwita, June 2025) | Salaried deduction double taxation observation | ℹ️ Judicial observation only; petition struck out as premature; Ministry continues salaried deductions noting tax-deductibility under Tax Laws (Amendment) Act 2024 |
-| High Court (Mwamuye, March 19, 2026) | 90-day structural interdict on constitutional violations in rollout | 📋 Complementary: Open-source reference addressing means-testing transparency alongside the Ministry's mandated corrective affidavit process |
+| Ombudsman Direction (Nov 2025) | Access to Information compliance (Africa Uncensored FOI) | ⚠️ Partly complied by SHA (per investigative reporting): model formula and 43 variables disclosed; operational regression coefficients undisclosed |
+| High Court (Mwita, June 2025) | Salaried deduction double taxation observation | ℹ️ Judicial observation only (verify primary judgment text before citing formally) |
+| High Court (Mwamuye, reported 19 March 2026) | Emergency treatment safeguards & 90-day compliance affidavit ([Citizen Digital](https://citizen.digital/article/high-court-orders-health-ministry-to-ensure-no-one-is-denied-emergency-treatment-n379294); primary Kenya Law text not read here) | 📋 Press-reported ruling (upheld SHIF legal framework per [Willow Health Media](https://willowhealthmedia.org/social-health-insurance-fund-is-legal-emergency-care-a-must-for-all-high-court-rules/) while ordering 90-day action plan/affidavit) |
 
 ---
 
 ## Key Documents
 
-- **Executive Summary** — One-page overview for decision-makers ([docs/EXECUTIVE_SUMMARY_ONE_PAGER.docx](docs/EXECUTIVE_SUMMARY_ONE_PAGER.docx))
-- **Algorithm Documentation** — Full technical specification with formulae ([docs/SHA_Algorithm_v2.1_Documentation.docx](docs/SHA_Algorithm_v2.1_Documentation.docx))
-- **AI Bill 2026 Compliance** — Regulatory compliance framework ([docs/AI_BILL_2026_COMPLIANCE.docx](docs/AI_BILL_2026_COMPLIANCE.docx))
-- **Legal Ethical Architectural Evaluation** — Constitutional and statutory compliance framework ([docs/LEGAL_ETHICAL_ARCHITECTURAL_EVALUATION.docx](docs/LEGAL_ETHICAL_ARCHITECTURAL_EVALUATION.docx))
-- **Calculation Receipts** — Proposed citizen-facing explanation framework ([docs/SHAP_DEDUCTION_RECEIPTS.docx](docs/SHAP_DEDUCTION_RECEIPTS.docx))
-- **Privacy Policy** — Draft data protection policy for proposed deployment; not a compliance certification ([docs/PRIVACY_POLICY.docx](docs/PRIVACY_POLICY.docx))
+- **Reissued One-Pager (Post-Release Baseline)** — Revised overview reflecting the baseline `KSh 30,000/mo → KSh 825/mo` (`KSh 9,900/yr`) calculation with experimental deductions disabled ([SHA-PMT-Reform-One-Pager.pdf](SHA-PMT-Reform-One-Pager.pdf))
+- **Stakeholder Correction Draft (Not Sent)** — Draft notice correcting superseded `KSh 520/mo` figures ([docs/STAKEHOLDER_BRIEF_CORRECTION_DRAFT.md](docs/STAKEHOLDER_BRIEF_CORRECTION_DRAFT.md))
+- **Institutional Handover Pack** — Governance, pilot plan, model limitations, and risk register ([docs/institutional-handover/](docs/institutional-handover/))
+- **Data Governance & Evaluation Docs** — [docs/DATA_GOVERNANCE.md](docs/DATA_GOVERNANCE.md), [docs/EMPIRICAL_EVALUATION_PROTOCOL.md](docs/EMPIRICAL_EVALUATION_PROTOCOL.md), [docs/FINAL_INTEGRITY_AUDIT.md](docs/FINAL_INTEGRITY_AUDIT.md)
+- **Privacy Policy (Draft)** — Draft data protection policy for proposed deployment; not a compliance certification ([docs/PRIVACY_POLICY.docx](docs/PRIVACY_POLICY.docx))
+
+> **Documentation Cleanup Notice (F-03 / F-04 / F-05 / F-15):** Superseded legacy `.docx` briefings, `docs/PROJECT BRIEF.pdf`, three legacy `.xlsx` models (`IMPLEMENTATION_ROADMAP.xlsx`, `SHA_Financial_Model.xlsx`, `SHA_Impact_Summary.xlsx`), and three unused `gen_exec*.cjs` generator scripts containing fictional households framed as real, outdated `KSh 520/mo`, `KES 52B` / `KSh 58B`, or `KSh 11B` figures, `FairLearn`/18-flag claims, or personal/unsupported email/phone details were removed from the active branch (and archived locally outside version control). Removing files in a new commit does not erase prior git history.
 
 ---
 
@@ -316,7 +312,7 @@ flowchart TD
     end
 
     AGI -- Unresolved Overlaps / Inventory / Flows --> Blocked[Fail-Closed Review State\nNo Final Payable Amount]
-    AGI -- Resolved 12-Month Net Income --> Calc[Authoritative Annual Contribution\nReg 18: 2.75% / KSh 3,600 Floor]
+    AGI -- Resolved 12-Month Net Income --> Calc[Illustrative Annual Reference\nReg 18: 2.75% / KSh 3,600 Floor]
     Calc --> Statement[Itemised Arithmetic Statement\nReg 19 Financial Assistance: NOT_ASSESSED]
 ```
 
@@ -357,10 +353,9 @@ Comparative empirical evaluation of means-testing reform is strictly **BLOCKED**
 
 ---
 
-## Author
+## Project Maintenance
 
-**Peter M. Kaulani**  
-pmkaulani@gmail.com
+Maintained as an independent academic and policy research prototype. For questions or technical review, open an issue in the repository rather than emailing personal addresses. (Note: personal contact details were removed from active public documents under F-15; prior commits remain in git history.)
 
 ---
 
