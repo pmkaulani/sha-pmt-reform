@@ -672,7 +672,7 @@ test("Annual vs monthly contribution rounding: fractional, whole-shilling, and m
   });
   const fracReceipt = buildReceiptViewModel({ d: { county: "Nakuru", householdSize: 1, incomeSources: [] }, next: fracResults });
   const fracText = formatV3TextStatement({ d: { county: "Nakuru", householdSize: 1, incomeSources: [] }, next: fracResults }, fracReceipt);
-  assert.ok(fracText.includes("AUTHORITATIVE ANNUAL CONTRIBUTION: KSh 7,425"));
+  assert.ok(fracText.includes("CALCULATED ANNUAL REFERENCE (ILLUSTRATIVE): KSh 7,425"));
   assert.ok(fracText.includes("~KSh 619 (exact: KSh 618.75)"));
 
   // Case 2: KSh 360,000/yr -> exact whole shilling 9,900/yr = 825/mo

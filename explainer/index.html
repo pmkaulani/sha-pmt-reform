@@ -228,8 +228,8 @@
         <span class="dot"></span>
         Hackathon Winner — June 2026
       </div>
-      <h1>Kenya's Health Insurance Algorithm Is <em>Overcharging the Poorest</em></h1>
-      <p>SHA's means-testing model uses roof material and radio ownership to predict consumption. It's wrong for 80% of the poorest households. We built the fix — a working, interactive prototype you can try right now.</p>
+      <h1>Independent Research Prototype: <em>Declared-Income Means Testing</em></h1>
+      <p>An open research prototype exploring how declared-income ledgers and itemised business costs compare with an author-created proxy-means comparator under Kenya's non-salaried 2.75% rate and KSh 300 floor. Not an official Social Health Authority (SHA) tool.</p>
       <a href="https://sha-pmt-reform.vercel.app/" target="_blank" class="hero-cta">
         Try the Live MVP
         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
@@ -237,50 +237,31 @@
     </div>
   </section>
 
-  <!-- ════════════ THE NUMBERS ════════════ -->
+  <!-- ════════════ THE CONTEXT ════════════ -->
   <section>
     <div class="container">
       <div class="fade-in">
-        <div class="section-label">The Scale of the Problem</div>
-        <h2 class="section-title">The algorithm was known to be flawed <em style="font-style:normal;color:#f87171;">before launch</em></h2>
-        <p class="section-desc">IDinsight warned SHA the model was "inequitable, particularly for low-income households." SHA deployed it anyway. Here's what happened.</p>
-      </div>
-
-      <div class="stats-row fade-in">
-        <div class="stat-card">
-          <div class="stat-number">80%</div>
-          <div class="stat-label">of poorest households have consumption <strong>overpredicted</strong> by the algorithm</div>
-        </div>
-        <div class="stat-card">
-          <div class="stat-number">56%</div>
-          <div class="stat-label">exclusion error rate for poor households with basic electricity</div>
-        </div>
-        <div class="stat-card">
-          <div class="stat-number">KSh 11B</div>
-          <div class="stat-label">lost to hospital-side fraud in just 6 months (Oct 2024 – Apr 2025)</div>
-        </div>
-        <div class="stat-card">
-          <div class="stat-number">22.7%</div>
-          <div class="stat-label">actual payment rate — only ~7.1M of 31.39M registered are paying premiums</div>
-        </div>
+        <div class="section-label">Methodological Context</div>
+        <h2 class="section-title">Why income ledgers differ from proxy indicators</h2>
+        <p class="section-desc">Proxy means tests infer capacity from household characteristics rather than direct net earnings. This prototype explores an alternative declared-income ledger approach using <strong>synthetic demonstration profiles only</strong>. External administrative figures require independent verification before policy citation.</p>
       </div>
 
       <div class="problem-grid fade-in">
         <div class="problem-card">
-          <h3>🏠 Your Roof Determines Your Premium</h3>
-          <p>A tile roof adds KSh 150,000 to your wealth score. A stone wall adds KSh 120,000. An elderly pensioner in an inherited stone house is classified as wealthy.</p>
+          <h3>🏠 Housing Materials vs Net Earnings</h3>
+          <p>Proxy models often weight walls, roofs, and flooring heavily. An inherited permanent house can diverge from current liquid earnings.</p>
         </div>
         <div class="problem-card">
-          <h3>💡 Electricity Is Treated as Luxury</h3>
-          <p>Having electricity adds KSh 80,000 to your score. In 2026 Kenya, where 75%+ of households have access, this punishes the majority for basic infrastructure.</p>
+          <h3>💡 Basic Utilities &amp; Infrastructure</h3>
+          <p>Broad electrification can weaken the signal value of electricity access as an indicator of surplus disposable income.</p>
         </div>
         <div class="problem-card">
-          <h3>📱 M-Pesa Volume = Personal Income</h3>
-          <p>A Chama treasurer handling KSh 80K/month in group funds has that counted as personal income. She's overcharged 5× because of how the algorithm reads mobile money.</p>
+          <h3>📱 Mobile-Money Velocity vs Income</h3>
+          <p>Gross M-Pesa turnover can include custodial group funds (e.g. chama contributions) and business stock rotation rather than personal profit.</p>
         </div>
         <div class="problem-card">
-          <h3>🏥 People Are Being Denied Treatment</h3>
-          <p>The "Error by Design" investigation (May 2026) documented cancer and dialysis patients losing treatment access because the algorithm priced them out of coverage.</p>
+          <h3>📄 Transparent Calculation Statements</h3>
+          <p>Every declared-income assessment shows gross receipts, allowable costs, net income, statutory rate, and review flags line by line.</p>
         </div>
       </div>
     </div>
@@ -290,9 +271,9 @@
   <section class="comparison-section">
     <div class="container">
       <div class="fade-in">
-        <div class="section-label">Before → After</div>
-        <h2 class="section-title">Real households, real impact</h2>
-        <p class="section-desc">These are representative Kenyan households. See how the current algorithm treats them versus the AGI model.</p>
+        <div class="section-label">Synthetic Walkthrough</div>
+        <h2 class="section-title">Illustrative synthetic profiles</h2>
+        <p class="section-desc">Fictional demonstration profiles run through both the repository's author-created PMT-style comparator (not SHA's official instrument) and the declared-income prototype (experimental deductions disabled).</p>
       </div>
 
       <div class="comparison-grid fade-in">
@@ -301,30 +282,30 @@
           <div class="comparison-header">
             <div class="comparison-avatar" style="background:rgba(251,191,36,0.15);">👩‍🌾</div>
             <div>
-              <div class="comparison-name">Mama Wanjiku</div>
-              <div class="comparison-desc">Chama treasurer, Kakamega · Handles KSh 80K/month in group funds</div>
+              <div class="comparison-name">Mama Wanjiku (Synthetic Profile)</div>
+              <div class="comparison-desc">Chama treasurer, Kakamega · High M-Pesa velocity (KSh 120K/mo incl. custodial funds) · KSh 18,000/mo net earnings</div>
             </div>
           </div>
           <div class="comparison-body">
             <div class="comparison-col">
-              <div class="comparison-col-label">Current Algorithm</div>
-              <div class="comparison-line"><span class="comparison-line-label">M-Pesa counted as</span> <span class="comparison-line-value red">Personal income</span></div>
-              <div class="comparison-line"><span class="comparison-line-label">Wealth score</span> <span class="comparison-line-value red">KSh 768,000</span></div>
+              <div class="comparison-col-label">Illustrative Comparator (Not SHA's Instrument)</div>
+              <div class="comparison-line"><span class="comparison-line-label">M-Pesa assumption</span> <span class="comparison-line-value red">Gross-flow weighted</span></div>
+              <div class="comparison-line"><span class="comparison-line-label">Comparator base</span> <span class="comparison-line-value red">KSh 1,379,600 / yr</span></div>
               <div class="comparison-premium">
-                <span class="comparison-premium-label">Monthly premium</span>
-                <span class="comparison-premium-value red">KSh 1,760</span>
+                <span class="comparison-premium-label">Comparator output</span>
+                <span class="comparison-premium-value red">KSh 3,162 / mo</span>
               </div>
-              <div style="margin-top:8px;"><span class="tag tag-red">❌ Overcharged 5×</span></div>
+              <div style="margin-top:8px;"><span class="tag tag-red">Synthetic comparator</span></div>
             </div>
             <div class="comparison-col">
-              <div class="comparison-col-label">AGI Model v2.1</div>
-              <div class="comparison-line"><span class="comparison-line-label">M-Pesa counted as</span> <span class="comparison-line-value green">Fiduciary (80% exempt)</span></div>
-              <div class="comparison-line"><span class="comparison-line-label">Effective AGI</span> <span class="comparison-line-value green">KSh 6,000</span></div>
+              <div class="comparison-col-label">Declared-Income Prototype (Baseline)</div>
+              <div class="comparison-line"><span class="comparison-line-label">Custodial funds</span> <span class="comparison-line-value green">Separated from earned income</span></div>
+              <div class="comparison-line"><span class="comparison-line-label">Evaluated AGI</span> <span class="comparison-line-value green">KSh 216,000 / yr</span></div>
               <div class="comparison-premium">
-                <span class="comparison-premium-label">Monthly premium</span>
-                <span class="comparison-premium-value green">KSh 300</span>
+                <span class="comparison-premium-label">Prototype reference</span>
+                <span class="comparison-premium-value green">KSh 495 / mo</span>
               </div>
-              <div style="margin-top:8px;"><span class="tag tag-green">✓ Correctly subsidised</span></div>
+              <div style="margin-top:8px;"><span class="tag tag-green">Baseline (KSh 5,940 / yr)</span></div>
             </div>
           </div>
         </div>
@@ -334,65 +315,63 @@
           <div class="comparison-header">
             <div class="comparison-avatar" style="background:rgba(96,165,250,0.15);">👴</div>
             <div>
-              <div class="comparison-name">Mzee Kamau</div>
-              <div class="comparison-desc">Pensioner, age 72, Nyeri · Lives in inherited stone house, no income</div>
+              <div class="comparison-name">Mzee Kamau (Synthetic Profile)</div>
+              <div class="comparison-desc">Elderly resident, age 72, Nyeri · Inherited stone house · Zero earned income declared</div>
             </div>
           </div>
           <div class="comparison-body">
             <div class="comparison-col">
-              <div class="comparison-col-label">Current Algorithm</div>
-              <div class="comparison-line"><span class="comparison-line-label">Stone walls</span> <span class="comparison-line-value red">+KSh 120,000</span></div>
-              <div class="comparison-line"><span class="comparison-line-label">Tile roof</span> <span class="comparison-line-value red">+KSh 150,000</span></div>
-              <div class="comparison-line"><span class="comparison-line-label">Electricity</span> <span class="comparison-line-value red">+KSh 80,000</span></div>
+              <div class="comparison-col-label">Illustrative Comparator (Not SHA's Instrument)</div>
+              <div class="comparison-line"><span class="comparison-line-label">Housing proxy</span> <span class="comparison-line-value red">Author-authored weights</span></div>
+              <div class="comparison-line"><span class="comparison-line-label">Comparator base</span> <span class="comparison-line-value red">KSh 534,000 / yr</span></div>
               <div class="comparison-premium">
-                <span class="comparison-premium-label">Monthly premium</span>
-                <span class="comparison-premium-value red">KSh 801</span>
+                <span class="comparison-premium-label">Comparator output</span>
+                <span class="comparison-premium-value red">KSh 1,224 / mo</span>
               </div>
-              <div style="margin-top:8px;"><span class="tag tag-red">❌ Penalised for ancestral home</span></div>
+              <div style="margin-top:8px;"><span class="tag tag-red">Synthetic comparator</span></div>
             </div>
             <div class="comparison-col">
-              <div class="comparison-col-label">AGI Model v2.1</div>
-              <div class="comparison-line"><span class="comparison-line-label">Housing proxies</span> <span class="comparison-line-value green">Excluded</span></div>
-              <div class="comparison-line"><span class="comparison-line-label">Age override</span> <span class="comparison-line-value green">72, no car, &lt;KSh 5K</span></div>
-              <div class="comparison-line"><span class="comparison-line-label">Classification</span> <span class="comparison-line-value green">Auto-indigent</span></div>
+              <div class="comparison-col-label">Declared-Income Prototype (Baseline)</div>
+              <div class="comparison-line"><span class="comparison-line-label">Earned base</span> <span class="comparison-line-value green">Zero declared (unverified)</span></div>
+              <div class="comparison-line"><span class="comparison-line-label">Reg. 18(2) floor</span> <span class="comparison-line-value green">Applied (not Reg. 19)</span></div>
               <div class="comparison-premium">
-                <span class="comparison-premium-label">Monthly premium</span>
-                <span class="comparison-premium-value green">KSh 300</span>
+                <span class="comparison-premium-label">Prototype reference</span>
+                <span class="comparison-premium-value green">KSh 300 / mo</span>
               </div>
-              <div style="margin-top:8px;"><span class="tag tag-green">✓ Correctly subsidised</span></div>
+              <div style="margin-top:8px;"><span class="tag tag-green">Baseline (KSh 3,600 / yr)</span></div>
             </div>
           </div>
         </div>
 
-        <!-- Household 3: Nairobi Professional -->
+        <!-- Household 3: Wanjiru (Retail Market Trader) -->
         <div class="comparison-card">
           <div class="comparison-header">
-            <div class="comparison-avatar" style="background:rgba(52,211,153,0.15);">👨‍💼</div>
+            <div class="comparison-avatar" style="background:rgba(52,211,153,0.15);">🧺</div>
             <div>
-              <div class="comparison-name">Nairobi Professional</div>
-              <div class="comparison-desc">KRA PIN holder, NTSA-registered car, high M-Pesa retained balance</div>
+              <div class="comparison-name">Wanjiru (Synthetic Profile)</div>
+              <div class="comparison-desc">Retail market trader, Nakuru · KSh 540K gross − KSh 180K costs = KSh 360K net/yr</div>
             </div>
           </div>
           <div class="comparison-body">
             <div class="comparison-col">
-              <div class="comparison-col-label">Current Algorithm</div>
-              <div class="comparison-line"><span class="comparison-line-label">Income signal</span> <span class="comparison-line-value" style="color:#fbbf24;">Partial capture</span></div>
-              <div class="comparison-line"><span class="comparison-line-label">Wealth detection</span> <span class="comparison-line-value" style="color:#fbbf24;">Misses KRA + NTSA</span></div>
+              <div class="comparison-col-label">Illustrative Comparator (Not SHA's Instrument)</div>
+              <div class="comparison-line"><span class="comparison-line-label">Income basis</span> <span class="comparison-line-value" style="color:#fbbf24;">Author-authored proxy</span></div>
+              <div class="comparison-line"><span class="comparison-line-label">Comparator base</span> <span class="comparison-line-value" style="color:#fbbf24;">KSh 662,000 / yr</span></div>
               <div class="comparison-premium">
-                <span class="comparison-premium-label">Monthly premium</span>
-                <span class="comparison-premium-value" style="color:#fbbf24;">KSh 500–800</span>
+                <span class="comparison-premium-label">Comparator output</span>
+                <span class="comparison-premium-value" style="color:#fbbf24;">KSh 1,517 / mo</span>
               </div>
-              <div style="margin-top:8px;"><span class="tag tag-red">❌ Undercharged — evades real rate</span></div>
+              <div style="margin-top:8px;"><span class="tag tag-red">Synthetic comparator</span></div>
             </div>
             <div class="comparison-col">
-              <div class="comparison-col-label">AGI Model v2.1</div>
-              <div class="comparison-line"><span class="comparison-line-label">Income signal</span> <span class="comparison-line-value green">KRA × NTSA × Safaricom</span></div>
-              <div class="comparison-line"><span class="comparison-line-label">Triangulation</span> <span class="comparison-line-value green">Full cross-reference</span></div>
+              <div class="comparison-col-label">Declared-Income Prototype (Baseline)</div>
+              <div class="comparison-line"><span class="comparison-line-label">Net earnings</span> <span class="comparison-line-value green">KSh 30,000 / mo</span></div>
+              <div class="comparison-line"><span class="comparison-line-label">Evaluated AGI</span> <span class="comparison-line-value green">KSh 360,000 / yr</span></div>
               <div class="comparison-premium">
-                <span class="comparison-premium-label">Monthly premium</span>
-                <span class="comparison-premium-value green">KSh 900–1,200</span>
+                <span class="comparison-premium-label">Prototype reference</span>
+                <span class="comparison-premium-value green">KSh 825 / mo</span>
               </div>
-              <div style="margin-top:8px;"><span class="tag tag-green">✓ Pays proportionately</span></div>
+              <div style="margin-top:8px;"><span class="tag tag-green">Baseline (KSh 9,900 / yr)</span></div>
             </div>
           </div>
         </div>
@@ -404,59 +383,58 @@
   <section>
     <div class="container">
       <div class="fade-in">
-        <div class="section-label">The Solution</div>
-        <h2 class="section-title">Adjustable Gross Income (AGI) Model</h2>
-        <p class="section-desc">Replaces housing proxy guesswork with digitally verifiable income signals. Same statutory 2.75% rate — no legislation needed. Just a better tax base.</p>
+        <div class="section-label">Prototype Design</div>
+        <h2 class="section-title">Declared-Income Ledger &amp; Review Architecture</h2>
+        <p class="section-desc">Explores transparent income recording with explicit separation of member declarations, allowable operating costs, and unapproved policy assumptions. No live government registries or payment rails are connected.</p>
       </div>
 
       <div class="features-grid fade-in">
         <div class="feature-card">
-          <div class="feature-icon">🔺</div>
-          <h3>Triangulated Verification</h3>
-          <p>Cross-references KRA income data, NTSA vehicle registry, and Safaricom M-Pesa retained balance. Three independent signals audit every self-declaration.</p>
+          <div class="feature-icon">📒</div>
+          <h3>Structured Income Ledger</h3>
+          <p>Records gross receipts, inventory COGS, and itemised operating expenses over explicit start/end observation dates.</p>
         </div>
         <div class="feature-card">
           <div class="feature-icon">🛡️</div>
-          <h3>8 Vulnerability Exemptions</h3>
-          <p>PWDs (30% deduction), Bodabodas (50% commercial), Seasonal workers, Chama treasurers, Diaspora, Refugees, SACCO savers, and Consent-withheld pathway.</p>
+          <h3>Conflict &amp; Duplicate Safeguards</h3>
+          <p>Blocks contradictory zero-income declarations alongside populated ledgers and flags potential duplicate expense rows for confirmation.</p>
         </div>
         <div class="feature-card">
-          <div class="feature-icon">🚩</div>
-          <h3>18-Flag Fraud Engine</h3>
-          <p>Detects phantom dependents, hidden vehicles, income splitting, multi-SIM concealment, and false commercial claims — all automated, no housing inspections.</p>
+          <div class="feature-icon">📄</div>
+          <h3>Itemised Statements</h3>
+          <p>Every calculation shows the full ladder from gross receipts to net earned base, statutory 2.75% rate, and KSh 300 floor reference.</p>
         </div>
         <div class="feature-card">
-          <div class="feature-icon">📊</div>
-          <h3>SHAP Deduction Receipts</h3>
-          <p>Every household gets a plain-language receipt explaining exactly why their premium is what it is. Full transparency, constitutional Art. 35 compliance.</p>
-        </div>
-        <div class="feature-card">
-          <div class="feature-icon">🏙️</div>
-          <h3>3-Tier Cost of Living</h3>
-          <p>Nairobi/Mombasa/Kisumu (KSh 18K), secondary cities (KSh 10K), rural (KSh 4K). Actual rent deducted up to a capped ceiling — not a flat assumed value.</p>
+          <div class="feature-icon">⚙️</div>
+          <h3>Experimental Adjustments Off by Default</h3>
+          <p>Cost-of-living, dependency, disability, and chronic-illness deductions are disabled in baseline runs pending formal policy approval.</p>
         </div>
         <div class="feature-card">
           <div class="feature-icon">⚖️</div>
-          <h3>Full Legal Compliance</h3>
-          <p>Constitution Art. 27/43/54/56, DPA 2019, AI Bill 2026, SHA Act 2023 §27. No legislative amendment required — the model changes the base, not the rate.</p>
+          <h3>Statutory Boundary Disclosures</h3>
+          <p>Distinguishes LN 49/2024 Reg. 18(2) minimum contributions from Reg. 19 financial assistance determinations.</p>
+        </div>
+        <div class="feature-card">
+          <div class="feature-icon">🔬</div>
+          <h3>Local Browser-Only Simulation</h3>
+          <p>All data remains in browser memory during the session. No KRA, NTSA, IPRS, bank, or M-Pesa APIs are contacted.</p>
         </div>
       </div>
     </div>
   </section>
 
-  <!-- ════════════ LEGAL CONTEXT ════════════ -->
+  <!-- ════════════ SCOPE ════════════ -->
   <section style="padding: 60px 0;">
     <div class="container">
       <div class="fade-in" style="text-align:center;">
-        <div class="section-label">Legal Context</div>
-        <h2 class="section-title" style="max-width:700px;margin:0 auto 12px;">Three legal mandates require action</h2>
-        <p class="section-desc" style="max-width:560px;margin:0 auto 36px;">This isn't just a proposal — it's a response to active court orders and constitutional directives.</p>
+        <div class="section-label">Evaluation Status</div>
+        <h2 class="section-title" style="max-width:700px;margin:0 auto 12px;">Independent technical research prototype</h2>
+        <p class="section-desc" style="max-width:560px;margin:0 auto 36px;">This repository is for methodological review and dialogue only. It is not affiliated with SHA and does not claim regulatory certification or validated national savings.</p>
         <div class="legal-strip">
-          <div class="legal-badge"><span class="check">✓</span> High Court ruling (Mar 2026) — 90-day repair window</div>
-          <div class="legal-badge"><span class="check">✓</span> Ombudsman direction — formula & variables disclosed</div>
-          <div class="legal-badge"><span class="check">✓</span> Awino petition — Constitutional Div. (ongoing)</div>
-          <div class="legal-badge"><span class="check">✓</span> DPA 2019 §32/35/39 compliant</div>
-          <div class="legal-badge"><span class="check">✓</span> AI Bill 2026 compliant</div>
+          <div class="legal-badge"><span class="check">•</span> Synthetic demonstration data only</div>
+          <div class="legal-badge"><span class="check">•</span> No live government APIs connected</div>
+          <div class="legal-badge"><span class="check">•</span> Experimental deductions disabled by default</div>
+          <div class="legal-badge"><span class="check">•</span> Empirical validation requires official microdata</div>
         </div>
       </div>
     </div>
@@ -483,7 +461,7 @@
 
   <footer>
     <div class="container">
-      Peter M. Kaulani · SHA PMT Reform Initiative · June 2026
+      Independent Research Prototype · SHA PMT Reform Research Initiative · 2026 (Not official SHA)
     </div>
   </footer>
 

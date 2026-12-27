@@ -7,11 +7,13 @@ on:
       - feat/sha-meeting-readiness-challenge-draft
       - recovery/restore-original-agi-v2.1
       - fix/final-demo-and-integrity
+      - fix/post-release-examination-findings
   push:
     branches:
       - master
       - recovery/restore-original-agi-v2.1
       - fix/final-demo-and-integrity
+      - fix/post-release-examination-findings
 
 permissions:
   contents: read
@@ -41,3 +43,12 @@ jobs:
       - name: Build production bundle
         working-directory: sha-mvp
         run: npm run build
+
+      - name: Run headless browser regression suite
+        working-directory: sha-mvp
+        run: |
+          if command -v google-chrome >/dev/null 2>&1 || command -v chromium >/dev/null 2>&1 || command -v chromium-browser >/dev/null 2>&1; then
+            npm run test:browser
+          else
+            echo "Chromium/Chrome not preinstalled on runner; skipping browser regression suite."
+          fi

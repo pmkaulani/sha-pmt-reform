@@ -121,30 +121,27 @@ The declared-income engine and demonstration interface have undergone an end-to-
 
 ### Revenue Modeling & Informal Sector Participation
 
-- **Demographic baseline:** Kenya has approximately 16.7 million eligible informal-sector workers (drawn from an estimated 12–14 million total households, with 12.2 million recorded in the 2019 KNBS Census).
-- **Current revenue imbalance:** Formal-sector PAYE employees (~3.3 million contributors) contribute roughly KSh 73 billion annually against SHA's KSh 102 billion target, while informal compliance has lagged severely (early administrative data reported fewer than 200,000 paying informal members contributing ~KSh 780 million).
-- **Beyond nominal premium tiers:** In May 2026, SHA stated that 92% of assessed informal households are assigned premiums of KSh 850 or less (45% between KSh 300–500 and 47% between KSh 501–850). However, compliance is dictated not merely by the sticker price, but by citizen trust in the fairness of the assessment and how contributions are structured.
-- **AGI revenue projection (Uncalibrated Illustrative Scenario):** If modeled under an illustrative benchmark of 60% informal-worker compliance (drawing on regional community-based health financing hypotheses), an average monthly assessment of **KSh 520** would mathematically yield an indicative **~KSh 58 billion annually**. *Essential Caveat:* This figure is an unverified, illustrative simulation and NOT an actuarial revenue projection or an empirically validated yield. Actual collections depend on empirical income distributions, collection costs, digital payment friction, and formal SHA administrative policy.
+> **Note (Post-Release Audit, F-05 / F-08):** Earlier draft national revenue projections (including `~KSh 58 billion` based on an illustrative `KSh 520/month` average contribution) and unverified/undated administrative counts have been removed from this README and the prototype dashboard (`MetricsTab`). Because experimental deductions are disabled by default and the prototype has no access to KNBS microdata or SHA payer records, national revenue and compliance estimates cannot be asserted without verified empirical datasets.
+
+- **Demographic baseline context:** Public policy analysis should anchor eligible non-salaried population estimates directly to published KNBS survey releases (e.g., 2019 Kenya Population and Housing Census / KIHBS 2025/26 once published) with exact publication dates and population definitions.
+- **No unverified revenue forecast:** This prototype does not forecast national SHA collections or informal-sector compliance rates.
 
 ---
 
 ## Policy Context (2025–2026)
 
-This reform aligns with major policy, judicial, and statistical developments across Kenya's healthcare transition:
+This reform explores declared-income transparency alongside broader public discussions on Kenya's Social Health Insurance transition:
 
-- **Lipa SHA Pole Pole (Live since July 2025):** SHA's installment payment mechanism, integrated with the Hustler Fund's insurance premium financing platform, enables informal-sector members to spread annual premiums over up to 24 months. The program requires the first four months' premium upfront, with the remaining 20 months paid in daily, weekly, or monthly installments via M-Pesa Ratiba or USSD. However, individuals with existing SHA arrears or Hustler Fund loans overdue past 45 days are disqualified. At v2.1's projected KSh 520 average monthly assessment, an upfront four-month deposit (~KSh 2,080) remains a potential barrier for ultra-low-income households unless paired with zero-deposit or subsidized entry tiers.
-- **Ombudsman Payment-Records Order (July 2026):** On an application dated Nov 19, 2025, the Commission on Administrative Justice ordered SHA to release within 21 days disaggregated hospital reimbursement records (NHIF disbursements from 2018–2024 and SHA/SHIF payments from 2025 onward). While that ruling enforces provider payment transparency, this repository delivers **algorithmic transparency** for household means testing.
-- **KIHBS 2025/26 Recalibration Opportunity:** The Kenya National Bureau of Statistics (KNBS) commenced a 12-month national fieldwork campaign for the 2025/26 Kenya Integrated Household Budget Survey in July 2025 across 24,480 households and 960 refugee camp households. Once published, this survey will provide an updated empirical dataset to retrain national means-testing models, eliminating dependence on outdated 2021 survey data.
+- **Lipa SHA Pole Pole:** SHA's installment payment mechanism enables eligible informal-sector members to spread annual premiums across installments (verify current deposit terms, eligibility criteria, and arrears rules directly with official SHA publications before citing figures).
+- **Ombudsman Payment-Records Order:** Transparency orders regarding hospital reimbursements address the provider-payment side; this prototype explores **algorithmic transparency** on the household means-testing side.
+- **KIHBS Survey Recalibration:** Official household budget survey microdata (once formally published by KNBS with sampling weights and strata) would be required to empirically calibrate or benchmark any national means-testing model.
 
 ---
 
-## Where SHA Stands Now (December 2026)
+## Where SHA Stands Now (Notes)
 
-- **Defense of Means-Testing Tool:** Following the joint "Error by Design" investigative report (Africa Uncensored, Lighthouse Reports, and The Guardian in May 2026), SHA defended its Means Testing Instrument, stating that it continues to refine assessment models as more administrative and household data becomes available.
-- **Appeals & Administrative Recalibration:** SHA announced initiatives to strengthen dispute resolution and appeals, including clearer communication on premium determinations, multi-channel dispute lodgement (digital and assisted CHP channels), shortened review timelines, and administrative adjustments for verified discrepancies.
-- **Reported Premium Distribution:** In May 2026, SHA stated that 92% of assessed informal households are assigned premiums of KSh 850 or less (with 45% assessed between KSh 300–500 and 47% between KSh 501–850).
-- **Transparency Gap Remains:** As of December 2026, neither the empirical regression coefficients nor a revised algorithm codebase has been published, leaving the computational basis of household means testing opaque to the public.
-- **Operational Status:** County remittance compliance remains a significant operational bottleneck, with SHA reporting in September 2026 that only nine counties meet monthly statutory remittance deadlines, while cumulative disbursements to healthcare providers have reached KSh 215 billion since scheme inception.
+- **Undisclosed official coefficients:** Neither the official operational regression coefficients nor the production codebase for SHA's Regulation 21(6) / Fifth Schedule means-testing instrument is publicly replicated in this repository.
+- **External statistics removed pending source verification (F-08):** Previously listed specific percentages and shilling totals (e.g., payer counts, active-payer ratios, county remittance compliance counts, and cumulative disbursement figures) have been removed here until accompanied by primary source URLs, exact publication dates, and population denominators.
 
 ---
 
@@ -221,12 +218,13 @@ This reform aligns with major policy, judicial, and statistical developments acr
 
 ## Key Documents
 
-- **Executive Summary** — One-page overview for decision-makers ([docs/EXECUTIVE_SUMMARY_ONE_PAGER.docx](docs/EXECUTIVE_SUMMARY_ONE_PAGER.docx))
-- **Algorithm Documentation** — Full technical specification with formulae ([docs/SHA_Algorithm_v2.1_Documentation.docx](docs/SHA_Algorithm_v2.1_Documentation.docx))
-- **AI Bill 2026 Compliance** — Regulatory compliance framework ([docs/AI_BILL_2026_COMPLIANCE.docx](docs/AI_BILL_2026_COMPLIANCE.docx))
-- **Legal Ethical Architectural Evaluation** — Constitutional and statutory compliance framework ([docs/LEGAL_ETHICAL_ARCHITECTURAL_EVALUATION.docx](docs/LEGAL_ETHICAL_ARCHITECTURAL_EVALUATION.docx))
-- **Calculation Receipts** — Proposed citizen-facing explanation framework ([docs/SHAP_DEDUCTION_RECEIPTS.docx](docs/SHAP_DEDUCTION_RECEIPTS.docx))
-- **Privacy Policy** — Draft data protection policy for proposed deployment; not a compliance certification ([docs/PRIVACY_POLICY.docx](docs/PRIVACY_POLICY.docx))
+- **Reissued One-Pager (Post-Release Baseline)** — Revised overview reflecting the baseline `KSh 30,000/mo → KSh 825/mo` (`KSh 9,900/yr`) calculation with experimental deductions disabled ([SHA-PMT-Reform-One-Pager.pdf](SHA-PMT-Reform-One-Pager.pdf))
+- **Stakeholder Correction Draft (Not Sent)** — Draft notice correcting superseded `KSh 520/mo` figures ([docs/STAKEHOLDER_BRIEF_CORRECTION_DRAFT.md](docs/STAKEHOLDER_BRIEF_CORRECTION_DRAFT.md))
+- **Institutional Handover Pack** — Governance, pilot plan, model limitations, and risk register ([docs/institutional-handover/](docs/institutional-handover/))
+- **Data Governance & Evaluation Docs** — [docs/DATA_GOVERNANCE.md](docs/DATA_GOVERNANCE.md), [docs/EMPIRICAL_EVALUATION_PROTOCOL.md](docs/EMPIRICAL_EVALUATION_PROTOCOL.md), [docs/FINAL_INTEGRITY_AUDIT.md](docs/FINAL_INTEGRITY_AUDIT.md)
+- **Privacy Policy (Draft)** — Draft data protection policy for proposed deployment; not a compliance certification ([docs/PRIVACY_POLICY.docx](docs/PRIVACY_POLICY.docx))
+
+> **Documentation Cleanup Notice (F-03 / F-04 / F-15):** Superseded legacy `.docx` briefings containing fictional households framed as real, outdated `KSh 520/mo` or `KSh 58B` figures, `FairLearn`/18-flag claims, or personal/external email addresses were removed from the active branch (and archived locally outside version control). Removing files in a new commit does not erase prior git history.
 
 ---
 
@@ -316,7 +314,7 @@ flowchart TD
     end
 
     AGI -- Unresolved Overlaps / Inventory / Flows --> Blocked[Fail-Closed Review State\nNo Final Payable Amount]
-    AGI -- Resolved 12-Month Net Income --> Calc[Authoritative Annual Contribution\nReg 18: 2.75% / KSh 3,600 Floor]
+    AGI -- Resolved 12-Month Net Income --> Calc[Illustrative Annual Reference\nReg 18: 2.75% / KSh 3,600 Floor]
     Calc --> Statement[Itemised Arithmetic Statement\nReg 19 Financial Assistance: NOT_ASSESSED]
 ```
 
@@ -357,10 +355,9 @@ Comparative empirical evaluation of means-testing reform is strictly **BLOCKED**
 
 ---
 
-## Author
+## Project Maintenance
 
-**Peter M. Kaulani**  
-pmkaulani@gmail.com
+Maintained as an independent academic and policy research prototype. For questions or technical review, open an issue in the repository rather than emailing personal addresses. (Note: personal contact details were removed from active public documents under F-15; prior commits remain in git history.)
 
 ---
 

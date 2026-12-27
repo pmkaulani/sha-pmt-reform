@@ -114,7 +114,7 @@ export function CorrectionComparisonSummary({ recalcResult }) {
 
       {(display.originalAnnual !== null || display.revisedAnnual !== null) && (
         <div style={{ fontSize: 12, color: "#475569" }}>
-          Authoritative annual reference:{" "}
+          Calculated annual reference (illustrative):{" "}
           <strong>
             {display.originalAnnual !== null ? `KSh ${formatNumericKsh(display.originalAnnual)}` : "Unavailable"}
           </strong>

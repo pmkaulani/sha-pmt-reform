@@ -286,6 +286,29 @@ export function getPresentationScenarioMeta(scenarioName) {
   };
 }
 
+/**
+ * Canonical unified household example catalog shared by Workspace and Guided Presentation (F-16).
+ */
+export function getUnifiedScenarioCatalog(scenarios = {}) {
+  const orderedScenarioKeys = Object.keys(SCENARIO_LEDGER_SEEDS).filter(
+    (name) => scenarios && Object.prototype.hasOwnProperty.call(scenarios, name)
+  );
+  return {
+    allKeys: orderedScenarioKeys,
+    earningCases: orderedScenarioKeys.filter((name) => {
+      const seed = SCENARIO_LEDGER_SEEDS[name];
+      return seed.demoType === "structured-ledger" && !seed.isSalariedControl;
+    }),
+    referenceCases: orderedScenarioKeys.filter((name) => {
+      const seed = SCENARIO_LEDGER_SEEDS[name];
+      return seed.isSalariedControl || seed.demoType === "explicit-zero";
+    }),
+    profileOnly: orderedScenarioKeys.filter(
+      (name) => SCENARIO_LEDGER_SEEDS[name].demoType === "profile-only"
+    )
+  };
+}
+
 function parseIsoMonthParts(dateStr) {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(dateStr || "").trim());
   if (!m) return null;

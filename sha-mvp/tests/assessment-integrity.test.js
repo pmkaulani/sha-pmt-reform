@@ -28,7 +28,7 @@ import {
 import { calculateProposedModel as calculateOriginalAgi } from "../src/lib/AlgorithmSimulation.original-agi-v2.1.js";
 
 // ─── SCENARIO 1 ───────────────────────────────────────────────────────────────
-test("Scenario 1: Zero-income declaration with existing earned-income records sets inactive state and 0 earned base", () => {
+test("Scenario 1: Zero-income declaration with populated earned-income records blocks contradictory calculation (F-01)", () => {
   const sources = [
     {
       id: "src-biz",
@@ -55,13 +55,14 @@ test("Scenario 1: Zero-income declaration with existing earned-income records se
 
   const calc = calculateHouseholdIncome(effective);
   assert.equal(calc.isValid, true);
-  assert.equal(calc.canPopulatePrototypeEarnedIncomeBase, true);
-  assert.equal(calc.monthlyEarnedNetKsh, 0);
-  assert.equal(calc.annualisedEarnedNetKsh, 0);
-  assert.equal(calc.lines[0].countedInEarnedIncome, false);
-  assert.equal(calc.lines[0].isActive, false);
-  assert.equal(calc.lines[1].countedInEarnedIncome, false);
-  assert.equal(calc.lines[1].isActive, false);
+  assert.equal(calc.calculationStatus, "BLOCKED_ZERO_INCOME_CONFLICT");
+  assert.equal(calc.hasZeroIncomeConflict, true);
+  assert.equal(calc.canPopulatePrototypeEarnedIncomeBase, false);
+  assert.equal(calc.monthlyEarnedNetKsh, null);
+  assert.equal(calc.annualisedEarnedNetKsh, null);
+  assert.equal(calc.lines.length, 0);
+  assert.equal(calc.reviewFlags[0].code, "ZERO_INCOME_LEDGER_CONFLICT");
+  assert.deepEqual(calc.reviewFlags[0].conflictingSourceIds, ["src-biz", "src-casual"]);
 });
 
 // ─── SCENARIO 2 ───────────────────────────────────────────────────────────────

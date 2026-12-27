@@ -65,15 +65,15 @@ export default function DemoCalculationReceipt({ results, adminParams = {}, S = 
       if (id === "turnover" && primarySource) {
         setCorrectedTurnover(String(primarySource.grossReceivedKsh));
         setCorrectionDraft(null);
-        setChallengeReason("Audited customer receipts showed lower total turnover during low season");
+        setChallengeReason("");
         setChallengeEvidenceRef("");
       } else if (id === "expenses" && primarySource) {
         setCorrectionDraft(primaryRawSource ? buildCorrectionDraft(primaryRawSource) : null);
-        setChallengeReason("Documented wholesale supplier receipts for dry goods stock were omitted");
+        setChallengeReason("");
         setChallengeEvidenceRef("");
       } else if (id === "dependants") {
         setCorrectionDraft(null);
-        setChallengeReason("Household member completed schooling and moved away to work");
+        setChallengeReason("");
         setChallengeEvidenceRef("");
       } else {
         setCorrectionDraft(null);
@@ -98,7 +98,7 @@ export default function DemoCalculationReceipt({ results, adminParams = {}, S = 
           sourceId: primarySource.sourceId,
           correctedAmountReceivedKsh: val,
           adminParams,
-          explanation: challengeReason || "Corrected gross turnover declaration",
+          explanation: challengeReason.trim(),
           evidenceRef: challengeEvidenceRef
         });
         setRecalcResult({ ...res, type: "turnover" });
@@ -116,7 +116,7 @@ export default function DemoCalculationReceipt({ results, adminParams = {}, S = 
           sourceId: primarySource.sourceId,
           ...payload,
           adminParams,
-          explanation: challengeReason || "Corrected operating costs declaration",
+          explanation: challengeReason.trim(),
           evidenceRef: challengeEvidenceRef
         });
         setRecalcResult({ ...res, type: "expenses" });
@@ -191,14 +191,14 @@ export default function DemoCalculationReceipt({ results, adminParams = {}, S = 
     const payStatus = paymentDisplay.statusLabel;
 
     return `${dividerDouble}
-                 SOCIAL HEALTH AUTHORITY (SHA) — RESEARCH EVALUATION
+                 INDEPENDENT RESEARCH PROTOTYPE — NOT OFFICIAL SHA
                  Taarifa ya Michango ya Mwanachama · Itemised Member Contribution Statement
 ${dividerDouble}
 Session Reference: ${ref.padEnd(42)} Date: ${date}
 Member Profile:    ${profile.padEnd(42)} County: ${county}
 Household Size:    ${hhSize.padEnd(42)} Classification: ${classification}
 ${dividerSingle}
-EVALUATED CONTRIBUTION:          ${isBlocked ? "ASSESSMENT PENDING REVIEW — CONTRIBUTION AMOUNT NOT YET DETERMINED" : `Authoritative Annual: KSh ${annualContrib} / year (${isMonthlyRounded ? `≈ KSh ${monthlyContrib} / month approx. · exact: KSh ${exactMonthly}/mo` : `KSh ${monthlyContrib} / month`})`}
+EVALUATED CONTRIBUTION:          ${isBlocked ? (receipt.isProvisionalHighCost && receipt.provisionalContribution?.annual != null ? `PROVISIONAL HIGH-COST ESTIMATE (NOT FINAL): KSh ${money(receipt.provisionalContribution.annual)} / year (~KSh ${money(receipt.provisionalContribution.monthly)}/mo · pending supporting records)` : "ASSESSMENT PENDING REVIEW — CONTRIBUTION AMOUNT NOT YET DETERMINED") : `Illustrative Annual Ref.: KSh ${annualContrib} / year (${isMonthlyRounded ? `≈ KSh ${monthlyContrib} / month approx. · exact: KSh ${exactMonthly}/mo` : `KSh ${monthlyContrib} / month`})`}
 ${!isBlocked && assistanceBoundary?.requiresAssistanceDisclaimer ? `Regulation 19 Boundary:        ${assistanceBoundary.obligationLabel}\n` : ""}Statutory Basis: ${STATUTORY_CITATIONS.nonSalariedContribution} of ${STATUTORY_CITATIONS.legalNotice} (${STATUTORY_CITATIONS.annualRatePct} of Evaluated AGI)
 Note: The prototype applies the statutory contribution-rate reference to an independently evaluated research AGI estimate. This estimate is not the SHA operational means-testing determination.
 ${dividerDouble}
@@ -234,7 +234,7 @@ ${dividerSingle}
   
   Statutory Rate (${STATUTORY_CITATIONS.nonSalariedRate}):       2.75%
   Annual at Statutory Rate:                KSh ${annualPrem} / year (exact monthly before floor: KSh ${monthlyBeforeFloor}/mo)
-  Authoritative Annual Contribution:       ${isBlocked ? "Not determined — assessment pending review" : `KSh ${annualContrib} / year`}
+  Calculated Annual Reference (Illustrative): ${isBlocked ? "Not determined — assessment pending review" : `KSh ${annualContrib} / year`}
   ----------------------------------------------------
   EVALUATED MONTHLY EQUIVALENT:          ${isBlocked ? "Not determined — assessment pending review" : `${isMonthlyRounded ? "~" : ""}KSh ${monthlyContrib} / month${isMonthlyRounded ? ` (exact: KSh ${exactMonthly}/mo · do not multiply rounded monthly by 12)` : ""}`}
   ${!isBlocked && assistanceBoundary?.requiresAssistanceDisclaimer ? `Regulation 19 Note:                      ${assistanceBoundary.obligationNotice}\n  ` : ""}----------------------------------------------------
@@ -277,13 +277,13 @@ Applying the KSh ${STATUTORY_CITATIONS.monthlyFloorKsh} floor does not constitut
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 12 }}>
           <div>
             <div className="statement-header-eyebrow">
-              Social Health Authority (SHA) — Research Evaluation
+              Independent Research Prototype — Not Official SHA
             </div>
             <h1 className="statement-header-title">
               Taarifa ya Michango ya Mwanachama · Itemised Member Contribution Statement
             </h1>
             <div className="statement-header-subtitle">
-              Statutory means-testing calculation under Legal Notice No. 49 of 2024
+              Illustrative declared-income calculation referencing Legal Notice No. 49 of 2024 (not SHA&apos;s official Reg. 21 formula)
             </div>
           </div>
 
@@ -373,15 +373,21 @@ Applying the KSh ${STATUTORY_CITATIONS.monthlyFloorKsh} floor does not constitut
           {receipt.isAssessmentBlocked || !receipt.isContributionAvailable ? (
             <>
               <div className="statement-summary-label">
-                {receipt.assessmentStatusTitle || "ASSESSMENT PENDING REVIEW — CONTRIBUTION AMOUNT NOT YET DETERMINED"}
+                {receipt.isProvisionalHighCost
+                  ? "PROVISIONAL HIGH-COST ESTIMATE — SUPPORTING BUSINESS RECORDS REQUIRED"
+                  : (receipt.assessmentStatusTitle || "ASSESSMENT PENDING REVIEW — CONTRIBUTION AMOUNT NOT YET DETERMINED")}
               </div>
               <div className="statement-summary-figure">
                 <span className="statement-summary-monthly">
-                  Not determined — assessment pending review
+                  {receipt.isProvisionalHighCost && receipt.provisionalContribution?.annual != null
+                    ? `Provisional: KSh ${money(receipt.provisionalContribution.annual)}/yr (≈ KSh ${money(receipt.provisionalContribution.monthly)}/mo · pending review)`
+                    : "Not determined — assessment pending review"}
                 </span>
               </div>
               <div className="statement-summary-note">
-                {receipt.assessmentPendingMessage || "ASSESSMENT PENDING REVIEW — CONTRIBUTION AMOUNT NOT YET DETERMINED."}
+                {receipt.isProvisionalHighCost
+                  ? "Triggered experimental 90% cost-ratio check. Legitimate low-margin businesses receive this provisional estimate while supporting records are reviewed."
+                  : (receipt.assessmentPendingMessage || "ASSESSMENT PENDING REVIEW — CONTRIBUTION AMOUNT NOT YET DETERMINED.")}
               </div>
             </>
           ) : (
@@ -390,7 +396,7 @@ Applying the KSh ${STATUTORY_CITATIONS.monthlyFloorKsh} floor does not constitut
                 {receipt.financialAssistanceBoundary?.requiresAssistanceDisclaimer
                   ? `${receipt.financialAssistanceBoundary.obligationLabel.toUpperCase()} — `
                   : ""}
-                AUTHORITATIVE ANNUAL CONTRIBUTION {receipt.contribution.isMonthlyEquivalentRounded ? "& APPROX. MONTHLY EQUIVALENT" : ""}
+                ILLUSTRATIVE ANNUAL REFERENCE CONTRIBUTION {receipt.contribution.isMonthlyEquivalentRounded ? "& APPROX. MONTHLY EQUIVALENT" : ""}
               </div>
               <div className="statement-summary-figure">
                 <span className="statement-summary-monthly">
@@ -445,7 +451,10 @@ Applying the KSh ${STATUTORY_CITATIONS.monthlyFloorKsh} floor does not constitut
             <div className="statement-section-heading">
               <span>1. DECLARED HOUSEHOLD NET EARNED INCOME BASE</span>
               <span className="statement-section-heading-note">
-                {receipt.commonAssessmentPeriod?.label || `${receipt.commonAssessmentPeriod?.startDate || "—"} to ${receipt.commonAssessmentPeriod?.endDate || "—"}`} · {receipt.commonAssessmentPeriod?.observedMonths ?? receipt.commonAssessmentPeriod?.windowMonths ?? "—"} months observed{receipt.commonAssessmentPeriod?.isAnnualised ? " (annualised)" : ""} · Operating expenses deducted
+                {receipt.commonAssessmentPeriod?.datesMissing
+                  ? "Observation dates not supplied (provisional)"
+                  : `${receipt.commonAssessmentPeriod?.label || `${receipt.commonAssessmentPeriod?.startDate || "—"} to ${receipt.commonAssessmentPeriod?.endDate || "—"}`} · ${receipt.commonAssessmentPeriod?.observedMonths ?? receipt.commonAssessmentPeriod?.windowMonths ?? "—"} months observed${receipt.commonAssessmentPeriod?.isAnnualised ? " (annualised)" : ""}`}
+                {" · Operating expenses deducted"}
               </span>
             </div>
 
@@ -676,11 +685,11 @@ Applying the KSh ${STATUTORY_CITATIONS.monthlyFloorKsh} floor does not constitut
                     <td>Non-salaried statutory rate</td>
                   </tr>
                   <tr>
-                    <td>Authoritative Annual Contribution:</td>
+                    <td>Calculated Annual Reference:</td>
                     <td className="num-col" style={{ fontWeight: 700 }}>
                       KSh {money(receipt.contribution.authoritativeAnnualContribution ?? receipt.contribution.illustrativeAnnualEquivalent)}
                     </td>
-                    <td>{receipt.contribution.minimumContributionFloorApplied ? `${STATUTORY_CITATIONS.nonSalariedFloor} annual floor equiv.` : "AGI × 2.75% (authoritative)"}</td>
+                    <td>{receipt.contribution.minimumContributionFloorApplied ? `${STATUTORY_CITATIONS.nonSalariedFloor} annual floor equiv.` : "AGI × 2.75% (illustrative reference)"}</td>
                   </tr>
                   <tr className="row-highlight-final">
                     <td>
@@ -1152,7 +1161,7 @@ Applying the KSh ${STATUTORY_CITATIONS.monthlyFloorKsh} floor does not constitut
                             3. Dependency Allowance: − KSh {money(receipt.depAdjustment.amount)} = KSh {money(receipt.reconciliation.adjustedGrossIncomeKsh)}<br />
                             4. Statutory Rate ({STATUTORY_CITATIONS.nonSalariedRate}): × 2.75% = KSh {money(receipt.contribution.annualContributionAtRate)} / 12 = KSh {money(receipt.contribution.monthlyEquivalentBeforeFloor)}/mo<br />
                             5. Statutory Floor ({STATUTORY_CITATIONS.nonSalariedFloor}): {receipt.contribution.minimumContributionFloorApplied ? "< KSh 300 → applied KSh 300 floor (KSh 3,600/yr equiv)" : "≥ KSh 300 → standard rate applied"}<br />
-                            6. Authoritative Annual Contribution: KSh {money(receipt.contribution.authoritativeAnnualContribution ?? receipt.contribution.illustrativeAnnualEquivalent)} / year<br />
+                            6. Calculated Annual Reference (Illustrative): KSh {money(receipt.contribution.authoritativeAnnualContribution ?? receipt.contribution.illustrativeAnnualEquivalent)} / year<br />
                             7. {receipt.contribution.isMonthlyEquivalentRounded
                               ? `Approximate Monthly Equivalent: ~KSh ${money(receipt.contribution.finalMonthlyEquivalent)}/mo (exact: KSh ${money(receipt.contribution.exactMonthlyEquivalent)}/mo · do not multiply ~KSh ${money(receipt.contribution.finalMonthlyEquivalent)} × 12)`
                               : `Exact Monthly Equivalent: KSh ${money(receipt.contribution.finalMonthlyEquivalent)}/mo`}

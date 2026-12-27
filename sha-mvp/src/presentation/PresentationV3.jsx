@@ -16,6 +16,7 @@ import {
   EVIDENCE_ROUTE_OPTIONS,
   EVIDENCE_ROUTE_PLACEHOLDER,
   EVIDENCE_ROUTE_HELPER_TEXT,
+  evaluateZeroIncomeConsistency,
   resolveEffectiveIncomeSources,
   DEFAULT_COMMON_ASSESSMENT_PERIOD
 } from "../lib/household-income.js";
@@ -70,7 +71,8 @@ import {
 } from "./PresentationGraphics.jsx";
 import {
   SCENARIO_LEDGER_SEEDS,
-  getPresentationScenarioMeta
+  getPresentationScenarioMeta,
+  getUnifiedScenarioCatalog
 } from "./scenario-ledgers.js";
 
 const ALL_ASSET_OPTIONS = [
@@ -119,21 +121,27 @@ function getStockPurchases(src) {
 }
 
 function getIncomeObservationPeriod(src) {
-  const months = Math.max(1, Math.min(12, Number(src?.monthsObserved) || 12));
-  const endDate = src?.observationEndDate || DEFAULT_COMMON_ASSESSMENT_PERIOD.endDate;
-  const [year, month] = String(endDate).split("-").map(Number);
-  const start = new Date(Date.UTC(year, month - 1 - (months - 1), 1));
-  const fallbackStartDate = [
-    start.getUTCFullYear(),
-    String(start.getUTCMonth() + 1).padStart(2, "0"),
-    "01"
-  ].join("-");
-  const startDate = src?.observationStartDate || fallbackStartDate;
+  const startDate = src?.observationStartDate || "";
+  const endDate = src?.observationEndDate || "";
+  if (!startDate || !endDate) {
+    return {
+      startDate,
+      endDate,
+      months: null,
+      isComplete: false
+    };
+  }
+  const computedMonths = calculateMonthsFromDates(startDate, endDate);
+  const manualMonths =
+    Number.isFinite(Number(src?.monthsObserved)) && Number(src.monthsObserved) > 0
+      ? Number(src.monthsObserved)
+      : null;
 
   return {
     startDate,
     endDate,
-    months: calculateMonthsFromDates(startDate, endDate) || months
+    months: manualMonths || computedMonths || null,
+    isComplete: true
   };
 }
 
@@ -218,15 +226,11 @@ export default function PresentationV3({
   const [activeCalcStep, setActiveCalcStep] = useState(1);
   const [complaintStep, setComplaintStep] = useState(1);
 
-  // Appendix A1 correction state
+  // Appendix A1 correction state (F-09: always start blank — never prefill member claim or evidence ref)
   const [selectedCorrectionSourceId, setSelectedCorrectionSourceId] = useState("");
   const [correctionDraft, setCorrectionDraft] = useState(null);
-  const [correctionReason, setCorrectionReason] = useState(
-    "A duplicated entry was found in the sales notebook."
-  );
-  const [correctionEvidenceRef, setCorrectionEvidenceRef] = useState(
-    "Sales ledger / notebook reference"
-  );
+  const [correctionReason, setCorrectionReason] = useState("");
+  const [correctionEvidenceRef, setCorrectionEvidenceRef] = useState("");
   const [showCorrectedStatement, setShowCorrectedStatement] = useState(false);
   const correctedStatementRef = useRef(null);
 
@@ -293,8 +297,11 @@ export default function PresentationV3({
 
   // Live household income ledger preview (calculation engine runs only after Review confirmation)
   const liveIncomeSnapshot = useMemo(() => {
-    if (hasStructuredSources) {
-      return calculateHouseholdIncome(effectiveSources, assessmentPeriod);
+    if (hasStructuredSources || (inputs.hasNoEarnedIncome === true && allSources.length > 0)) {
+      return calculateHouseholdIncome(effectiveSources, assessmentPeriod, {
+        hasNoEarnedIncome: inputs.hasNoEarnedIncome === true,
+        requireObservationDates: true
+      });
     }
     if (inputs.hasNoEarnedIncome) {
       return createZeroEarnedIncomeAssessment(assessmentPeriod);
@@ -304,6 +311,7 @@ export default function PresentationV3({
       isValid: true,
       calculationStatus: "PROFILE_ONLY_BASELINE",
       canPopulatePrototypeEarnedIncomeBase: true,
+      canIssueFormalStatement: false,
       monthlyEarnedNetKsh: monthly,
       reviewOnlyMonthlyEarnedNetKsh: monthly,
       annualisedEarnedNetKsh: monthly * 12,
@@ -325,7 +333,12 @@ export default function PresentationV3({
       assessmentInputMode: "PROFILE_ONLY_DEMO",
       calculationVersion: CURRENT_HOUSEHOLD_INCOME_LEDGER_VERSION
     };
-  }, [hasStructuredSources, effectiveSources, assessmentPeriod, inputs.hasNoEarnedIncome, inputs.monthlyNetEarnedIncome]);
+  }, [hasStructuredSources, allSources.length, effectiveSources, assessmentPeriod, inputs.hasNoEarnedIncome, inputs.monthlyNetEarnedIncome]);
+
+  const zeroIncomeConsistency = useMemo(
+    () => evaluateZeroIncomeConsistency(allSources, inputs.hasNoEarnedIncome === true),
+    [allSources, inputs.hasNoEarnedIncome]
+  );
 
   const verificationModelVersion =
     results?.next?.modelVersion || CURRENT_DECLARED_INCOME_MODEL_ID;
@@ -420,11 +433,15 @@ export default function PresentationV3({
     setShowFullStatement(false);
     setShowAssetsEditor(false);
     setVerifiedDeclarationRecord(null);
+    setCorrectionReason("");
+    setCorrectionEvidenceRef("");
     resetComplaintForm();
   }, [activeScenario]);
 
   useEffect(() => {
     resetComplaintForm();
+    setCorrectionReason("");
+    setCorrectionEvidenceRef("");
   }, [results]);
 
   // Reset Appendix A1 correction defaults when results update
@@ -480,7 +497,7 @@ export default function PresentationV3({
         originalResults: results,
         sourceId: selectedCorrectionSourceId,
         ...payload,
-        explanation: correctionReason || "Corrected household declaration",
+        explanation: correctionReason.trim(),
         evidenceRef: correctionEvidenceRef,
         adminParams: results.adminParamsSnapshot || adminParams
       });
@@ -541,11 +558,17 @@ export default function PresentationV3({
     isCustomWithoutDirect ||
     !inputValidation.isValid;
 
-  const handleConfirmAndCalculate = () => {
-    if (isBlockedReview || classifying) return;
+  const handleConfirmAndCalculate = (extraOpts = {}) => {
+    const allowProvisionalHighCost =
+      extraOpts?.allowProvisionalHighCostReview === true &&
+      liveIncomeSnapshot.isProvisionalHighCostReview === true;
+    if ((isBlockedReview && !allowProvisionalHighCost) || classifying) return;
     setHasAcknowledgedDemo(true);
-    onRunCalculation(() => {
-      navigate("logic");
+    onRunCalculation({
+      allowProvisionalHighCostReview: allowProvisionalHighCost,
+      onComplete: () => {
+        navigate("logic");
+      }
     });
   };
 
@@ -743,22 +766,7 @@ export default function PresentationV3({
     </div>
   );
 
-  const orderedScenarioKeys = Object.keys(SCENARIO_LEDGER_SEEDS).filter(
-    (name) => scenarios && scenarios[name]
-  );
-  const scenarioGroups = {
-    earningCases: orderedScenarioKeys.filter((name) => {
-      const seed = SCENARIO_LEDGER_SEEDS[name];
-      return seed.demoType === "structured-ledger" && !seed.isSalariedControl;
-    }),
-    referenceCases: orderedScenarioKeys.filter((name) => {
-      const seed = SCENARIO_LEDGER_SEEDS[name];
-      return seed.isSalariedControl || seed.demoType === "explicit-zero";
-    }),
-    profileOnly: orderedScenarioKeys.filter(
-      (name) => SCENARIO_LEDGER_SEEDS[name].demoType === "profile-only"
-    )
-  };
+  const scenarioGroups = getUnifiedScenarioCatalog(scenarios);
   const scenarioSelectionSummary =
     scenarioMeta.demoType === "structured-ledger"
       ? "A preloaded earned-income record is available to inspect and edit on the next screens."
@@ -1692,24 +1700,50 @@ export default function PresentationV3({
                 onChange={(e) => {
                   const checked = e.target.checked;
                   upd("hasNoEarnedIncome", checked);
-                  if (checked) upd("monthlyNetEarnedIncome", 0);
+                  const nextConsistency = evaluateZeroIncomeConsistency(allSources, checked);
+                  if (checked && !nextConsistency.hasConflict) {
+                    upd("monthlyNetEarnedIncome", 0);
+                  }
                 }}
               />
               <span>
-                <strong>Household declares zero earned income</strong>. This keeps any inactive draft
-                records auditable while evaluating explicit zero active earnings under Regulation
-                18(2).
+                <strong>Household declares zero earned income</strong>. Only applicable when the
+                household has no active positive earned-income records under Regulation 18(2).
               </span>
             </label>
 
-            {inputs.hasNoEarnedIncome ? (
+            {inputs.hasNoEarnedIncome && zeroIncomeConsistency.hasConflict ? (
+              <div className="v3-alert-box" role="alert">
+                <strong>Conflicting declaration (F-01):</strong>{" "}
+                {zeroIncomeConsistency.message}
+                <div style={{ display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap" }}>
+                  <button
+                    type="button"
+                    className="v3-btn"
+                    onClick={() => upd("hasNoEarnedIncome", false)}
+                  >
+                    Keep populated income sources (uncheck zero declaration)
+                  </button>
+                  <button
+                    type="button"
+                    className="v3-btn"
+                    onClick={() => {
+                      upd("incomeSources", []);
+                      upd("monthlyNetEarnedIncome", 0);
+                    }}
+                  >
+                    Clear earned sources &amp; confirm zero income
+                  </button>
+                </div>
+              </div>
+            ) : inputs.hasNoEarnedIncome ? (
               <div className="v3-formula-note">
-                <b>Explicit zero earned income (Mzee Kamau / zero-earnings pathway)</b>
+                <b>Zero earned income declared (Mzee Kamau / zero-earnings pathway · not independently verified)</b>
                 <p>
-                  Earned-income base is explicitly KSh 0/month. Under Regulation 18(2), non-salaried
-                  households default to the KSh 300/month minimum contribution. Paying KSh 300/month
-                  does <strong>not</strong> constitute an approval for financial assistance under
-                  Regulation 19.
+                  Earned-income base is KSh 0/month per member declaration. Under Regulation 18(2),
+                  non-salaried households default to the KSh 300/month minimum reference. Applying
+                  KSh 300/month does <strong>not</strong> constitute an approval for financial
+                  assistance under Regulation 19.
                 </p>
               </div>
             ) : earnedEntries.length > 0 ? (
@@ -1721,7 +1755,8 @@ export default function PresentationV3({
                   snapshot: liveIncomeSnapshot
                 });
                 const period = getIncomeObservationPeriod(src);
-                const months = preview.observationMonths || period.months;
+                const months = preview.observationMonths;
+                const datesMissing = !period.isComplete;
                 const gross = preview.totalReceivedKsh;
                 const showInventory = uiRules.showOperatingExpenses && (preview.hasInventory || hasInventoryLedger(src));
                 const opening = preview.openingStockKsh ?? (Number(src.openingStockKsh) || 0);
@@ -1819,14 +1854,16 @@ export default function PresentationV3({
                           <input
                             id={`income-period-start-${idx}`}
                             type="date"
-                            max={period.endDate}
+                            max={period.endDate || undefined}
                             value={period.startDate}
                             onChange={(e) => {
                               const nextDate = e.target.value;
-                              if (!nextDate) return;
-                              updListItem("incomeSources", originalIndex, "observationStartDate", nextDate);
-                              if (!src.observationEndDate) {
-                                updListItem("incomeSources", originalIndex, "observationEndDate", period.endDate);
+                              updListItem("incomeSources", originalIndex, "observationStartDate", nextDate || "");
+                              if (!nextDate || !src.observationEndDate) {
+                                updListItem("incomeSources", originalIndex, "monthsObserved", null);
+                              } else {
+                                const calcM = calculateMonthsFromDates(nextDate, src.observationEndDate);
+                                if (calcM) updListItem("incomeSources", originalIndex, "monthsObserved", calcM);
                               }
                             }}
                           />
@@ -1836,19 +1873,26 @@ export default function PresentationV3({
                           <input
                             id={`income-period-end-${idx}`}
                             type="date"
-                            min={period.startDate}
+                            min={period.startDate || undefined}
                             value={period.endDate}
                             onChange={(e) => {
                               const nextDate = e.target.value;
-                              if (!nextDate) return;
-                              updListItem("incomeSources", originalIndex, "observationEndDate", nextDate);
-                              if (!src.observationStartDate) {
-                                updListItem("incomeSources", originalIndex, "observationStartDate", period.startDate);
+                              updListItem("incomeSources", originalIndex, "observationEndDate", nextDate || "");
+                              if (!nextDate || !src.observationStartDate) {
+                                updListItem("incomeSources", originalIndex, "monthsObserved", null);
+                              } else {
+                                const calcM = calculateMonthsFromDates(src.observationStartDate, nextDate);
+                                if (calcM) updListItem("incomeSources", originalIndex, "monthsObserved", calcM);
                               }
                             }}
                           />
                         </label>
                       </div>
+                      {datesMissing && (
+                        <div className="v3-alert-box warn" style={{ marginTop: 10 }}>
+                          <strong>Observation dates missing (provisional):</strong> Both a start and end date are required. The prototype will not fabricate a 12-month window.
+                        </div>
+                      )}
                     </div>
 
                     <div className="v3-income-form-section">
@@ -1970,46 +2014,87 @@ export default function PresentationV3({
                           <span>Examples: rent, transport, labour, repairs and licence fees.</span>
                         </div>
 
-                        {nonStockExpenses.length > 0 ? (
+                        {nonStockExpenses.length > 0 ? (() => {
+                          const sigCounts = new Map();
+                          nonStockExpenses.forEach(({ expense }) => {
+                            const amt = Number(expense.amountKsh) || 0;
+                            if (amt > 0) {
+                              const sig = `${expense.category}|${amt}|${String(expense.description || "").trim().toLowerCase()}`;
+                              sigCounts.set(sig, (sigCounts.get(sig) || 0) + 1);
+                            }
+                          });
+                          return (
                           <div className="v3-income-expense-list">
-                            {nonStockExpenses.map(({ expense, expenseIndex }, itemIndex) => (
-                              <div className="v3-income-expense-row" key={expense.id || expenseIndex}>
-                                <label className="v3-income-field" htmlFor={`income-expense-category-${idx}-${itemIndex}`}>
-                                  <span>Expense category</span>
-                                  <select
-                                    id={`income-expense-category-${idx}-${itemIndex}`}
-                                    value={expense.category}
-                                    onChange={(e) => updateExpenseItemCategory(originalIndex, expenseIndex, e.target.value)}
+                            {nonStockExpenses.map(({ expense, expenseIndex }, itemIndex) => {
+                              const amt = Number(expense.amountKsh) || 0;
+                              const sig = `${expense.category}|${amt}|${String(expense.description || "").trim().toLowerCase()}`;
+                              const isDuplicateGroup = amt > 0 && (sigCounts.get(sig) || 0) > 1;
+                              return (
+                              <div key={expense.id || expenseIndex} style={{ display: "grid", gap: 6 }}>
+                                <div className="v3-income-expense-row">
+                                  <label className="v3-income-field" htmlFor={`income-expense-category-${idx}-${itemIndex}`}>
+                                    <span>Expense category</span>
+                                    <select
+                                      id={`income-expense-category-${idx}-${itemIndex}`}
+                                      value={expense.category}
+                                      onChange={(e) => updateExpenseItemCategory(originalIndex, expenseIndex, e.target.value)}
+                                    >
+                                      {OPERATING_EXPENSE_OPTIONS.map((option) => (
+                                        <option key={option.value} value={option.value}>{option.label}</option>
+                                      ))}
+                                    </select>
+                                  </label>
+                                  <label className="v3-income-field" htmlFor={`income-expense-amount-${idx}-${itemIndex}`}>
+                                    <span>Amount paid during the period (KSh)</span>
+                                    <input
+                                      id={`income-expense-amount-${idx}-${itemIndex}`}
+                                      type="number"
+                                      min={0}
+                                      step={1}
+                                      inputMode="numeric"
+                                      value={expense.amountKsh ?? ""}
+                                      placeholder="Enter expense total"
+                                      onChange={(e) => updateExpenseItemAmount(originalIndex, expenseIndex, e.target.value)}
+                                    />
+                                  </label>
+                                  <button
+                                    type="button"
+                                    className="v3-text-link v3-danger-link v3-income-expense-remove"
+                                    onClick={() => removeOperatingExpense(originalIndex, expenseIndex)}
                                   >
-                                    {OPERATING_EXPENSE_OPTIONS.map((option) => (
-                                      <option key={option.value} value={option.value}>{option.label}</option>
-                                    ))}
-                                  </select>
-                                </label>
-                                <label className="v3-income-field" htmlFor={`income-expense-amount-${idx}-${itemIndex}`}>
-                                  <span>Amount paid during the period (KSh)</span>
-                                  <input
-                                    id={`income-expense-amount-${idx}-${itemIndex}`}
-                                    type="number"
-                                    min={0}
-                                    step={1}
-                                    inputMode="numeric"
-                                    value={expense.amountKsh ?? ""}
-                                    placeholder="Enter expense total"
-                                    onChange={(e) => updateExpenseItemAmount(originalIndex, expenseIndex, e.target.value)}
-                                  />
-                                </label>
-                                <button
-                                  type="button"
-                                  className="v3-text-link v3-danger-link v3-income-expense-remove"
-                                  onClick={() => removeOperatingExpense(originalIndex, expenseIndex)}
-                                >
-                                  Remove
-                                </button>
+                                    Remove
+                                  </button>
+                                </div>
+                                {isDuplicateGroup && (
+                                  <div className="v3-alert-box warn" style={{ fontSize: 12.5, padding: "8px 12px" }}>
+                                    <div>
+                                      <strong>Possible duplicate expense row:</strong> This row matches another expense with the same category and amount (KSh {amt.toLocaleString()}). Repeated transactions can be genuine — confirm below rather than deleting if separate.
+                                    </div>
+                                    <label style={{ display: "inline-flex", alignItems: "center", gap: 6, marginTop: 6, fontWeight: 600 }}>
+                                      <input
+                                        type="checkbox"
+                                        checked={expense.confirmedSeparateTransaction === true}
+                                        onChange={(e) => {
+                                          const checked = e.target.checked;
+                                          const updated = (Array.isArray(src.expenses) ? src.expenses : []).map((row, rIdx) => {
+                                            const rowSig = `${row.category}|${Number(row.amountKsh) || 0}|${String(row.description || "").trim().toLowerCase()}`;
+                                            return rIdx === expenseIndex || rowSig === sig
+                                              ? { ...row, confirmedSeparateTransaction: checked }
+                                              : row;
+                                          });
+                                          updListItem("incomeSources", originalIndex, "expenses", updated);
+                                        }}
+                                      />
+                                      Confirm separate transaction (not an accidental duplicate)
+                                    </label>
+                                  </div>
+                                )}
                               </div>
-                            ))}
+                              );
+                            })}
                           </div>
-                        ) : !showInventory && src.directCostsKsh !== undefined && src.directCostsKsh !== null ? (
+                          );
+                        })() : !showInventory && src.directCostsKsh !== undefined && src.directCostsKsh !== null ? (
                           <label className="v3-income-field v3-income-legacy-cost" htmlFor={`income-direct-costs-${idx}`}>
                             <span>Total other reported business costs (KSh)</span>
                             <input
@@ -3071,11 +3156,21 @@ export default function PresentationV3({
               <button type="button" className="v3-btn" onClick={() => navigate("verification")}>
                 ← Declaration verification
               </button>
+              {liveIncomeSnapshot.isProvisionalHighCostReview && liveIncomeSnapshot.provisionalMonthlyContribution != null && (
+                <button
+                  type="button"
+                  className="v3-btn"
+                  disabled={classifying}
+                  onClick={() => handleConfirmAndCalculate({ allowProvisionalHighCostReview: true })}
+                >
+                  Inspect provisional outcome ({formatKsh(liveIncomeSnapshot.provisionalMonthlyContribution)}/mo · pending records review) →
+                </button>
+              )}
               <button
                 type="button"
                 className="v3-btn primary"
                 disabled={classifying || isBlockedReview}
-                onClick={handleConfirmAndCalculate}
+                onClick={() => handleConfirmAndCalculate()}
               >
                 {classifying ? "Running calculation engine..." : "Confirm & calculate contribution →"}
               </button>
@@ -3096,7 +3191,7 @@ export default function PresentationV3({
               {receipt && (
                 <span className="v3-period-chip">
                   {receipt.model.version}
-                  {receipt.model.ledgerVersion ? ` · ${receipt.model.ledgerVersion}` : ""} ·{" "}
+                  {receipt.model.ledgerVersionDisplay ? ` · ${receipt.model.ledgerVersionDisplay}` : ""} ·{" "}
                   {receipt.date}
                 </span>
               )}
@@ -3105,16 +3200,24 @@ export default function PresentationV3({
             {!results?.next || !receipt ? (
               renderCalculationGate("Calculation trace")
             ) : receipt.isAssessmentBlocked ? (
-              <div className="v3-gate-card v3-surface-red" role="status" style={{ padding: 26 }}>
-                <div className="v3-folio-badge v3-folio-badge--red">Classification exception · Blocked</div>
-                <div className="v3-slide-eyebrow" style={{ marginTop: 12, color: "var(--sha-red)" }}>
-                  {receipt.assessmentStatusTitle || "ASSESSMENT PENDING CLASSIFICATION REVIEW"}
+              <div className={`v3-gate-card ${receipt.isProvisionalHighCost ? "v3-surface-amber" : "v3-surface-red"}`} role="status" style={{ padding: 26 }}>
+                <div className={`v3-folio-badge ${receipt.isProvisionalHighCost ? "v3-folio-badge--gold" : "v3-folio-badge--red"}`}>
+                  {receipt.isProvisionalHighCost ? "Provisional high-cost review" : "Classification exception · Blocked"}
+                </div>
+                <div className="v3-slide-eyebrow" style={{ marginTop: 12, color: receipt.isProvisionalHighCost ? "var(--sha-gold)" : "var(--sha-red)" }}>
+                  {receipt.isProvisionalHighCost
+                    ? "PROVISIONAL HIGH-COST ESTIMATE — SUPPORTING BUSINESS RECORDS REQUIRED"
+                    : (receipt.assessmentStatusTitle || "ASSESSMENT PENDING CLASSIFICATION REVIEW")}
                 </div>
                 <h2 className="v3-slide-subtitle" style={{ color: "var(--sha-ink)" }}>
-                  {receipt.assessmentPendingMessage || "No final contribution amount has been calculated because one or more income classifications require review."}
+                  {receipt.isProvisionalHighCost && receipt.provisionalContribution?.monthly != null
+                    ? `Provisional ref.: ${formatKsh(receipt.provisionalContribution.annual)}/yr (~${formatKsh(receipt.provisionalContribution.monthly)}/mo · not final)`
+                    : (receipt.assessmentPendingMessage || "No final contribution amount has been calculated because one or more income classifications require review.")}
                 </h2>
                 <p className="v3-slide-copy" style={{ fontSize: 15 }}>
-                  Unverified duplicate-income overlaps, incomplete inventory records, or pending classification reviews halt automated calculation rather than deducting unverified claims or guessing a payable figure.
+                  {receipt.isProvisionalHighCost
+                    ? "An experimental 90% cost-ratio check triggered. Legitimate low-margin businesses receive this clearly labelled provisional estimate while supporting records are reviewed."
+                    : "Unverified duplicate-income overlaps, incomplete inventory records, or conflicting declarations halt automated calculation rather than deducting unverified claims or guessing a payable figure."}
                 </p>
                 <div className="v3-slide-actions">
                   <button type="button" className="v3-btn" onClick={() => navigate("income")}>
@@ -3129,7 +3232,7 @@ export default function PresentationV3({
               <>
                 <div className="v3-calculation-result">
                   <div>
-                    <span>AUTHORITATIVE ANNUAL CONTRIBUTION</span>
+                    <span>ILLUSTRATIVE ANNUAL CONTRIBUTION REFERENCE</span>
                     <strong>
                       {formatKsh(
                         receipt.contribution.authoritativeAnnualContribution ??
@@ -3230,7 +3333,7 @@ export default function PresentationV3({
                         <div><span>AGI × 2.75% · Regulation 18(1)</span><strong>{formatKshAmount(receipt.reconciliation.adjustedGrossIncomeKsh)} × 0.0275 = {formatKshAmount(receipt.contribution.annualContributionAtRate)} per year</strong></div>
                         <div><span>Annual contribution ÷ 12</span><strong>{formatKshAmount(receipt.contribution.annualContributionAtRate)} ÷ 12 = {formatKshAmount(receipt.contribution.monthlyEquivalentBeforeFloor)} per month</strong></div>
                         <div><span>KSh 300 monthly minimum · Regulation 18(2)</span><strong>{receipt.contribution.minimumContributionFloorApplied ? "The calculated amount is below KSh 300, so the minimum applies (KSh 3,600/yr equiv)." : "The calculated amount is at or above KSh 300, so the minimum does not change it."}</strong></div>
-                        <div><span>Authoritative annual contribution</span><strong>{formatKshAmount(receipt.contribution.authoritativeAnnualContribution ?? receipt.contribution.illustrativeAnnualEquivalent)} per year</strong></div>
+                        <div><span>Calculated annual reference</span><strong>{formatKshAmount(receipt.contribution.authoritativeAnnualContribution ?? receipt.contribution.illustrativeAnnualEquivalent)} per year</strong></div>
                       </div>
                     </div>
                     <div className="v3-calculation-step-value v3-calculation-step-value--final">
@@ -3414,6 +3517,25 @@ export default function PresentationV3({
                   </div>
                 </div>
 
+                {receipt.isProfileOnlyAssessment ? (
+                  <div className="v3-gate-card" role="status" style={{ padding: 26 }}>
+                    <div className="v3-folio-badge v3-folio-badge--gold">Profile-only example · Statement withheld</div>
+                    <div className="v3-slide-eyebrow" style={{ marginTop: 12 }}>
+                      NO DECLARED-INCOME LEDGER SUPPLIED
+                    </div>
+                    <h2 className="v3-slide-subtitle" style={{ color: "var(--sha-ink)" }}>
+                      Formal itemised member contribution statement withheld for profile-only example.
+                    </h2>
+                    <p className="v3-slide-copy" style={{ fontSize: 15 }}>
+                      This demonstration preset carries a synthetic baseline profile ({formatKsh(receipt.annualIncomeBaseKsh)}/yr illustrative baseline) without an itemised source-level income ledger. To generate an itemised contribution statement, add earned-income sources on Slide 06.
+                    </p>
+                    <div className="v3-slide-actions">
+                      <button type="button" className="v3-btn primary" onClick={() => navigate("income")}>
+                        Add income ledger on Slide 06 →
+                      </button>
+                    </div>
+                  </div>
+                ) : (
                 <div className="v3-receipt-exhibit-layout">
                   <div className="v3-receipt-inline-document" aria-label="Complete itemised contribution statement">
                     <ContributionStatementDocument
@@ -3434,7 +3556,11 @@ export default function PresentationV3({
                       </div>
                       <div>
                         <dt>Frozen period</dt>
-                        <dd>{assessmentPeriod.startDate} to {assessmentPeriod.endDate}</dd>
+                        <dd>
+                          {receipt.commonAssessmentPeriod?.datesMissing
+                            ? "Observation dates not supplied (provisional)"
+                            : `${receipt.commonAssessmentPeriod?.startDate || assessmentPeriod.startDate} to ${receipt.commonAssessmentPeriod?.endDate || assessmentPeriod.endDate}`}
+                        </dd>
                       </div>
                       <div>
                         <dt>Verification status</dt>
@@ -3442,7 +3568,13 @@ export default function PresentationV3({
                       </div>
                       <div>
                         <dt>Classification status</dt>
-                        <dd>{receipt.isAssessmentBlocked ? "Blocked pending review" : "Calculated"}</dd>
+                        <dd>
+                          {receipt.isProvisionalHighCost
+                            ? "Provisional (supporting records review required)"
+                            : receipt.isAssessmentBlocked
+                              ? "Blocked pending review"
+                              : "Calculated"}
+                        </dd>
                       </div>
                     </dl>
                     <p style={{ margin: 0, fontSize: 13.5, color: "var(--sha-ink-secondary)", lineHeight: 1.5 }}>
@@ -3457,6 +3589,7 @@ export default function PresentationV3({
                     </button>
                   </aside>
                 </div>
+                )}
 
                 <div className="v3-receipt-payment-disclosure">
                   <strong>Payment status: not paid</strong>
@@ -3614,6 +3747,7 @@ export default function PresentationV3({
                             <input
                               id="correction-evidence"
                               value={correctionEvidenceRef}
+                              placeholder="Optional reference (e.g. notebook, receipt book)"
                               onChange={(e) => setCorrectionEvidenceRef(e.target.value)}
                             />
                             <small style={{ color: "var(--sha-muted)", fontSize: 12 }}>
@@ -3625,6 +3759,7 @@ export default function PresentationV3({
                             <input
                               id="correction-reason"
                               value={correctionReason}
+                              placeholder="Explain why a figure changed (member-supplied)"
                               onChange={(e) => setCorrectionReason(e.target.value)}
                             />
                           </div>
@@ -3672,7 +3807,7 @@ export default function PresentationV3({
                         <b>{formatKsh(receipt.reconciliation.adjustedGrossIncomeKsh)}</b>
                       </div>
                       <div className="v3-review-line">
-                        <span>Annual (authoritative)</span>
+                        <span>Annual (illustrative ref.)</span>
                         <b>
                           {formatKsh(
                             receipt.contribution.authoritativeAnnualContribution ??
@@ -3716,7 +3851,7 @@ export default function PresentationV3({
                             <b>{formatKsh(correctionPreview.output.comparison.revisedAGI)}</b>
                           </div>
                           <div className="v3-review-line">
-                            <span>Annual (auth.)</span>
+                            <span>Annual (illustrative ref.)</span>
                             <b>
                               {compDisplay.revisedAnnual !== null
                                 ? formatKsh(compDisplay.revisedAnnual)

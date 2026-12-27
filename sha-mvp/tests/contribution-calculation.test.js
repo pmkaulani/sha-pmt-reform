@@ -462,7 +462,7 @@ test("consistent currency formatting preserves fractional cents for KSh 270,000 
     const receipt = buildReceiptViewModel({ d: inputs, next });
     const text = formatV3TextStatement({ d: inputs, next }, receipt);
 
-    assert.ok(text.includes(`AUTHORITATIVE ANNUAL CONTRIBUTION: ${expectedAnnualText}`), `Missing ${expectedAnnualText}`);
+    assert.ok(text.includes(`CALCULATED ANNUAL REFERENCE (ILLUSTRATIVE): ${expectedAnnualText}`), `Missing ${expectedAnnualText}`);
     assert.ok(text.includes(`exact: ${expectedExactMoText}`), `Missing exact ${expectedExactMoText}`);
     assert.ok(text.includes(expectedApproxMoText), `Missing approx ${expectedApproxMoText}`);
     assert.ok(text.includes("Do not multiply"), "Missing non-reconstruction rounding note");
